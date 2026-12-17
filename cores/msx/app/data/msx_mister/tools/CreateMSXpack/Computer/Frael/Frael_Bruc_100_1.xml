@@ -1,0 +1,30 @@
+<?xml version="1.0" ?>
+<!-- Frael BRUC 100 (v1) (MSX), converted from openMSX share/machines.
+     Not in the core: PrinterPort. -->
+<msxConfig>
+  <cpu>Z80</cpu>                   <!-- Z80 --> 
+  <wait_count>1</wait_count>       <!-- 0 - 3 -->  
+  <cpu_frequency>0</cpu_frequency> <!-- 0-3.58, 1-5.37, 2-10.7, 3-7.16 MHz -->  
+  <device mask="0xFE" port="0x98" MODE="PAL">TMS99xx</device>
+  <device mask="0xF8" port="0xA0" system="true" ignorePortDirections="false">PSG</device>
+  <device mask="0xF8" port="0xA8">PPI</device>
+  <kbd_layout>/yX/cWdlZv//ZP//cHMh//9iYGRhRgH///9XUCZUAv//MFUxMgQD//+AUzNRRwX//0MnNTRWBv///0I3UgcQ//8iQDZEABH//yMkQRdFEv//JSD/FRP//2Ngdxb/FP//////////df///xT//////////////3L/dv//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Yv//Yf//////////////////////////////////////////////////////////////////////////////////////////////////////////////////hIH///+Cg4b/h4X///////90//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8=</kbd_layout>
+  <kbd_chars>AQDwAAAAAAAAAAAAAAAAAAAA//////////////////8gAIAAIQABASIAIAEjAAMBJAAEASUABQEmAAcBJwAgACgAEQEpAAABKgAQASsAEwEsACIALQASAC4AIwAvACQAMAAAADEAAQAyAAIAMwADADQABAA1AAUANgAGADcABwA4ABAAOQARADoAFwE7ABcAPAAiAT0AEwA+ACMBPwAkAUAAAgFBACYBQgAnAUMAMAFEADEBRQAyAUYAMwFHADQBSAA1AUkANgFKADcBSwBAAUwAQQFNAEIBTgBDAU8ARAFQAEUBUQBGAVIARwFTAFABVABRAVUAUgFWAFMBVwBUAVgAVQFZAFYBWgBXAVsAFQBcABQAXQAWAF4ABgFfABIBYAAhAGEAJgBiACcAYwAwAGQAMQBlADIAZgAzAGcANABoADUAaQA2AGoANwBrAEAAbABBAG0AQgBuAEMAbwBEAHAARQBxAEYAcgBHAHMAUAB0AFEAdQBSAHYAUwB3AFQAeABVAHkAVgB6AFcAewAVAXwAFAF9ABYBfgAhAaEAAQWiAAQEowAEBaUABQWnAAMEqgAjBKsAIgOsAFYDsABXA7EAEwKyAAIDtQBCBLYAAwW3ADADugAkBLsAIwO8AAECvQACAr4AAwK/ACQFwwA1BcQAJgXFACIFxgA3BccAEQXJAFIF0QBDBdUAQQXWADMF3AA0Bd8ABwTgAFcE4QBWBOIARgTjADUE5AAmBOUAIgTmADcE5wARBOgAVQTpAFIE6gBUBOsAUATsADAE7QA2BO4AMgTvADEE8QBDBPIAUwTzAEQE9ABHBPUAQQT2ADME9wAkA/kAJwT6AEUE+wBRBPwANAT/AAUEKAFABSkBQAQyASAFMwEgBGgBFwVpARcEkgEBBJMDEAWUAwAFmAMTBKMDIQWmAxUFqQMWBbEDBgS0AwAEwANFBcMDIQTEAxAEyQMWBCEgAgQiIBECMCAFAn8gAwOnIAIFqSAUAAUiFQQIIhIEGSJVAxoiBwIeIhACKSIEAj0iIQJIIiEDYSITA2QiIgJlIiMCECNHAyAjBgIhIwYDACUSAgIlFAMMJUcCECVWAhQlUwIYJUMCHCUzAiQlNQIsJVECNCUnAjwlNAJxJSQCciUUAnMlVQKAJTYDgiVSAoQlNgKGJUQCiCVFAoolQQKMJUACjiU3ApAlQAOWJTUDlyUzA5glQwOaJTEDnSVTA54lMQKgJSYDrCUmAsclMALLJQAC2CURA9klAAM6JhUCOyYVAzwmVwJAJkIDQiZCAmAmFwJjJiACZSYgA2YmFwNqJhYCayYWA8onNAM=</kbd_chars>
+  <primary slot="0">
+    <secondary slot="0">
+      <block start="0" count="2">  <!-- Frael BIOS with BASIC or Firmware ROM -->
+        <memory SHA1="3abca440cba16ac5e162b602557d30169f77adab" filename="bruc100_1_basic-bios1.rom">ROM</memory>
+        <memory SHA1="e4ffe02abbda17986cb161c332e9e54d24fd053c" filename="bruc100_1_firmware.rom">ROM</memory>   <!-- firmware 1.0, 8 KB -->
+        <mapper>FRAEL</mapper>   <!-- port 90h bit 7: 0 BIOS, 1 firmware -->
+        <device mask="0xFF" port="0x90">LATCH_PORT</device>
+      </block>
+    </secondary>
+  </primary>
+  <primary slot="3">
+    <secondary slot="0">
+      <block start="0">  <!-- Main RAM -->
+        <memory size="65536" pattern="1">RAM</memory>
+      </block>
+    </secondary>
+  </primary>
+</msxConfig>

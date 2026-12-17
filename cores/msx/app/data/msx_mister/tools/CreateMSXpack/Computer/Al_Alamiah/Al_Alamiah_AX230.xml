@@ -1,0 +1,48 @@
+<?xml version="1.0" ?>
+<msxConfig>
+  <cpu>Z80</cpu>                   <!-- Z80 --> 
+  <wait_count>1</wait_count>       <!-- 0 - 3 -->  
+  <cpu_frequency>0</cpu_frequency> <!-- 0-3.58, 1-5.37, 2-10.7, 3-7.16 MHz -->
+  <engine subtype="A">T7937</engine> <!-- MSX-Engine with a CMOS Z80 -->
+  <device mask="0xFE" port="0x98" MODE="PAL">TMS99xx</device>
+  <device mask="0xF8" port="0xA0" system="true" ignorePortDirections="true">PSG</device>
+  <device mask="0xF8" port="0xA8">PPI</device>
+  <kbd_layout>/yX/cWdlZv//ZP//cHMh//9iYGRhRgH///9XUCZUAv//MFUxMgQD//+AUzNRRwX//0MnNTRWBv///0I3UgcQ//8iQDZEABH//yMkQRdFEv//JSD/FRP//2Ngdxb/FP//////////df///xT//////////////3L/dv//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////Yv//Yf//////////////////////////////////////////////////////////////////////////////////////////////////////////////////hIH///+Cg4b/h4X///////90//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8=</kbd_layout>
+  <kbd_chars>AQBiAAAAAAAAAAAAAAAAAAAA//////////////////8gAIAAIQABASIAIAEjAAMBJAAEASUABQEmAAcBJwAgACgAEQEpAAABKgAQASsAEwEsACIALQASAC4AIwAvACQAMAAAADEAAQAyAAIAMwADADQABAA1AAUANgAGADcABwA4ABAAOQARADoAFwE7ABcAPAAiAT0AEwA+ACMBPwAkAUAAAgFBACYBQgAnAUMAMAFEADEBRQAyAUYAMwFHADQBSAA1AUkANgFKADcBSwBAAUwAQQFNAEIBTgBDAU8ARAFQAEUBUQBGAVIARwFTAFABVABRAVUAUgFWAFMBVwBUAVgAVQFZAFYBWgBXAVsAFQBcABQAXQAWAF4ABgFfABIBYAAhAGEAJgBiACcAYwAwAGQAMQBlADIAZgAzAGcANABoADUAaQA2AGoANwBrAEAAbABBAG0AQgBuAEMAbwBEAHAARQBxAEYAcgBHAHMAUAB0AFEAdQBSAHYAUwB3AFQAeABVAHkAVgB6AFcAewAVAXwAFAF9ABYBfgAhAaUAFAAMBgcCqSAUAA==</kbd_chars>
+  <primary slot="0">
+    <secondary slot="0">
+      <block start="0" count="2">
+        <memory SHA1="0340707c5de2310dcf5e569b7db4c6a6a5590cb7" filename = "IC125.BIN" size="32768">ROM</memory>
+      </block>
+    </secondary>
+  </primary>
+  <primary slot="1" expander="1">  <!-- expanded, only subslot 0 is used -->
+    <secondary slot="0">
+      <block start="1" count="1">  <!-- Arabic ROM: 4th 16 KB of the EPROM -->
+        <memory SHA1="0340707c5de2310dcf5e569b7db4c6a6a5590cb7" filename = "IC125.BIN" size="16384" skip = "49152">ROM</memory>
+      </block>
+      <block start="2" count="1">  <!-- Arabic ROM: 3rd 16 KB of the EPROM -->
+        <memory SHA1="0340707c5de2310dcf5e569b7db4c6a6a5590cb7" filename = "IC125.BIN" size="16384" skip = "32768">ROM</memory>
+      </block>
+    </secondary>
+  </primary>
+  <primary slot="3">
+    <secondary slot="0">
+      <block start="0" count="4">
+        <memory fill="0x00" fill_mask="0x0006">RAM</memory>
+      </block>
+    </secondary>
+    <secondary slot="3">
+      <block>
+        <memory SHA1="620a209bdfdb65a22380031fce654bd1df61def2" filename = "IC127.BIN">ROM</memory>
+        <mapper>ASCII8</mapper>
+      </block>    
+    </secondary>
+  </primary> 
+ <!-- Location of external slots at the end of the XML definition -->
+  <primary slot="2">
+    <block>
+      <cart>A</cart>
+    </block>
+  </primary>
+</msxConfig>
