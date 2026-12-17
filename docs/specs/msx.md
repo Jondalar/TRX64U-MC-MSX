@@ -253,6 +253,9 @@ Sony ROMs are hand steps with Alex's files.
 - `tools/new_core.py msx --name "MSX" --four-cc MSXC`: `cores/msx` (ID register `MSXC`), the five documents rendered for this repository; `layer2_ports.py check msx`: 247 ports.
 - `trx64.toml`: `cores = ["msx"]`, `[vivado] host = "builder"`, `approvers = [682272]`, `[releases]` as the GameBoy fork (repository and tag_prefix empty).
 - Local checks green: `ci/lint.sh tree`, `check_ownership.py --mode fork` (0 upstream paths changed).
+- Pipeline run 50152277195 (push 9edad20): lint, builder Vivado, `.cor`, emulator round green. Bitstream `bit-msx-47b268e228b57685`: WNS 0.084, 13236 slice LUTs (40.6 %), 26.5 block RAM tiles (35.3 %). `msx.cor` sha256 `22446a8e5ba9b7c40c136de7f017d5be55cef26aac5719dca40a3b84e1b41b45` (artifact `deliver-msx`).
+- **Open:** the job "Pre-release" published nothing: upstream's `actions/download-artifact` with one match (`deliver-*`, one core) unpacks flat, so `ci/release.py prerelease "$RUNNER_TEMP"/deliver/deliver-*` finds no folder, and the step stays green (`tee` hides the exit code). A pull request to upstream is needed (the GameBoy fork has two cores and does not meet it).
+- The Gitea variable `SOURCES` carries `msx` (set and read back 2026-12-17); the fork's Actions settings are done (sweep workflow disabled).
 
 **Way of working (Alex, 2026-12-17).**
 - The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.
