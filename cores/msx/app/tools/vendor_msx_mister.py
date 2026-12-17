@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Vendor MiSTer-devel/MSX_MiSTer into cores/msx/ and prove the tree equals the upstream commit.
 
-  vendor_msx_mister.py sync   --clone DIR   copy the selected files byte for byte, rewrite app/data/MANIFEST.sha256
+  vendor_msx_mister.py sync   --clone DIR   copy the selected files byte for byte, rewrite app/data/MANIFEST.sha256 and the objects file
+                                            app/data/upstream-0aac8a5.objects (git's raw commit object and the raw tree objects of every directory
+                                            holding a vendored file; the host test chains every file's git blob id to the commit id with them)
   vendor_msx_mister.py verify --clone DIR   the clone is at the commit, its selection equals the manifest, every vendored byte equals the clone's
   vendor_msx_mister.py check                the manifest against the two vendored trees (no clone; what the app's host test does)
 
@@ -19,6 +21,7 @@ COMMIT = "0aac8a51d36db9fb8ea3cf8cafa68131946982bb"
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.dirname(os.path.dirname(HERE))                # cores/msx
 MANIFEST = os.path.join(CORE, "app", "data", "MANIFEST.sha256")
+OBJECTS = os.path.join(CORE, "app", "data", "upstream-0aac8a5.objects")
 RTL_DST = "vendor/msx_mister"                                # in the bitstream key: only compiled RTL
 DATA_DST = "app/data/msx_mister"                             # outside the key
 ROM_LIKE = (".rom", ".bin", ".dsk", ".cas", ".mx1", ".mx2", ".rbf")
@@ -44,7 +47,7 @@ SELECT = [
     (DATA_DST, p) for p in [
         "LICENSE",
         "tools/CreateMSXpack/Computer/*.xml", "tools/CreateMSXpack/Extension/CART_FW_EN.xml", "tools/CreateMSXpack/Extension/CART_FW_JP.xml",
-        "tools/CreateMSXpack/createComp.py", "tools/CreateMSXpack/tools.py", "tools/CreateMSXpack/*.json",
+        "tools/CreateMSXpack/createComp.py", "tools/CreateMSXpack/createDev.py", "tools/CreateMSXpack/tools.py", "tools/CreateMSXpack/*.json",
         "tools/CreateMSXpack/ROM/cbios/*.rom",
         "tools/CreateCRC/vampier.db", "tools/CreateCRC/createDB.py", "tools/CreateCRC/romtypes.json", "tools/CreateCRC/mappersOverride.txt",
     ]
@@ -111,6 +114,29 @@ def selection(files):
     return sorted(out.items(), key=lambda t: t[1])
 
 
+def git_raw(clone, *args):
+    r = subprocess.run(["git", "-C", clone, "-c", "core.fsmonitor=false", *args], capture_output=True)
+    if r.returncode != 0:
+        die("git %s failed: %s" % (" ".join(args), r.stderr.decode(errors="replace").strip()))
+    return r.stdout
+
+
+def objects_bytes(clone, sel):
+    """'commit <size> .\n<raw>\n' then 'tree <size> <dir>\n<raw>\n' for the root and every directory above a vendored file, sorted"""
+    dirs = {""}
+    for src, _ in sel:
+        parts = src.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            dirs.add("/".join(parts[:i]))
+    out = []
+    raw = git_raw(clone, "cat-file", "commit", COMMIT)
+    out.append(b"commit %d .\n" % len(raw) + raw + b"\n")
+    for d in sorted(dirs):
+        raw = git_raw(clone, "cat-file", "tree", COMMIT + ":" + d if d else COMMIT + "^{tree}")
+        out.append(b"tree %d %s\n" % (len(raw), (d or ".").encode()) + raw + b"\n")
+    return b"".join(out)
+
+
 def read_manifest():
     with open(MANIFEST, encoding="utf-8") as f:
         lines = f.read().split("\n")
@@ -128,7 +154,8 @@ def read_manifest():
 
 def walk(dst):
     base = os.path.join(CORE, dst)
-    for d, _, fs in os.walk(base):
+    for d, dirs, fs in os.walk(base):
+        dirs[:] = [x for x in dirs if x != "__pycache__"]       # git-ignored; made by running a vendored script
         for n in fs:
             yield os.path.relpath(os.path.join(d, n), CORE).replace(os.sep, "/")
 
@@ -153,7 +180,10 @@ def cmd_sync(clone):
         f.write("# sha256 size path (relative to cores/msx/); every vendored file of vendor/msx_mister/ and app/data/msx_mister/\n")
         for h, n, p in rows:
             f.write("%s %d %s\n" % (h, n, p))
-    print("synced %d files, %d bytes" % (len(rows), sum(r[1] for r in rows)))
+    with open(OBJECTS, "wb") as f:
+        f.write(objects_bytes(clone, sel))
+    paths = "\n".join(sorted(r[2] for r in rows))
+    print("synced %d files, %d bytes; the host test pins PATHS_SHA256 = %s" % (len(rows), sum(r[1] for r in rows), hashlib.sha256(paths.encode()).hexdigest()))
 
 
 def cmd_check():
@@ -189,6 +219,9 @@ def cmd_verify(clone):
     if [(d, ) for _, d in sel] != [(p,) for _, _, p in rows]:
         die("the selection of the commit differs from the manifest's file list")
     bad = 0
+    with open(OBJECTS, "rb") as f:
+        if f.read() != objects_bytes(clone, sel):
+            print("objects file differs from the clone's git objects"); bad += 1
     for (src, dst), (h, n, _) in zip(sel, rows):
         with open(os.path.join(clone, src), "rb") as f:
             data = f.read()

@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// S1 of the MSX core (docs/specs/msx-architecture.md 1.5): the vendored MSX_MiSTer tree is what app/data/MANIFEST.sha256 says it is.
+// S1 of the MSX core (docs/specs/msx-architecture.md 1.5): the vendored MSX_MiSTer tree is the upstream commit, offline.
 // Run from the repository root (ci/lint.sh does). No SDK, no library of the core is used; main() is this file's own.
-//   S1.1  every file of the manifest exists with its size and SHA-256 (cores/msx/vendor/msx_mister/, cores/msx/app/data/msx_mister/)
-//   S1.2  no file in either tree that the manifest does not list
-//   S1.3  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) outside tools/CreateMSXpack/ROM/cbios/*.rom
-//   S1.4  the manifest's line 1 names the upstream commit
-//   S1.5  control: one byte of one vendored file flipped, one unlisted file added, one ROM named in the list: each turns the check red
-// The proof that the tree equals the upstream commit itself needs a clone: app/tools/vendor_msx_mister.py verify --clone DIR.
+//   S1.1  every file of app/data/MANIFEST.sha256 exists with its size and SHA-256; no unlisted file in vendor/msx_mister/, app/data/msx_mister/
+//   S1.2  the set of files is the pinned one (ROWS, PATHS_SHA256): adding or removing a file together with its manifest row is red
+//   S1.3  the chain to upstream: app/data/upstream-0aac8a5.objects holds git's raw commit object and the raw tree objects. SHA-1 of the commit
+//         is COMMIT; every tree hashes to the id its parent names (the root to the commit's tree line); every vendored file's git blob id
+//         (SHA-1 of "blob <n>\0" + bytes) equals the entry of its upstream path in its tree. A changed byte stays red whatever the manifest says
+//   S1.4  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) anywhere in cores/msx/ except app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/*.rom
+//   S1.5  make_notice.py --check: NOTICE and ESE-NOTICE are what the vendored files give and every vendored file is in a licence group
+//   S1.6  control, each must turn the check red: a changed byte (manifest left alone); a changed byte with its manifest row rewritten; an added
+//         file (with and without a row); a removed file with its row; a ROM named in the list; a ROM added anywhere in cores/msx/; a bad commit line
+// What the chain does not prove: that the objects file itself is upstream's. A forger would need a SHA-1 second preimage of COMMIT or must change
+// COMMIT in this file, which is visible. app/tools/vendor_msx_mister.py verify --clone DIR compares with a real clone.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +32,8 @@ static int fails;
 
 static const char *CORE = "cores/msx";
 static const char *COMMIT = "0aac8a51d36db9fb8ea3cf8cafa68131946982bb";
+static const size_t ROWS = 453;
+static const char *PATHS_SHA256 = "d435086d898bcdbb67910f25b91b967088d3c31f21060dfe5d26f223d3739685";   // vendor_msx_mister.py sync prints it
 
 // ---- SHA-256 (FIPS 180-4)
 struct Sha256 {
@@ -70,9 +77,37 @@ struct Sha256 {
 };
 static std::string sha256(const std::string &d) { Sha256 s; s.add((const uint8_t *)d.data(), d.size()); return s.done(); }
 
+// ---- SHA-1 (FIPS 180-4), for git object ids
+static std::string sha1(const std::string &d) {
+    uint32_t h[5] = {0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0};
+    std::string m = d; m += (char)0x80;
+    while (m.size() % 64 != 56) m += (char)0;
+    uint64_t bits = (uint64_t)d.size() * 8;
+    for (int i = 7; i >= 0; i--) m += (char)(bits >> (8 * i));
+    auto rl = [](uint32_t x, int k) { return (x << k) | (x >> (32 - k)); };
+    for (size_t o = 0; o < m.size(); o += 64) {
+        uint32_t w[80];
+        for (int i = 0; i < 16; i++) w[i] = (uint32_t)(uint8_t)m[o + 4 * i] << 24 | (uint32_t)(uint8_t)m[o + 4 * i + 1] << 16 | (uint32_t)(uint8_t)m[o + 4 * i + 2] << 8 | (uint8_t)m[o + 4 * i + 3];
+        for (int i = 16; i < 80; i++) w[i] = rl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+        uint32_t a = h[0], b = h[1], c = h[2], dd = h[3], e = h[4];
+        for (int i = 0; i < 80; i++) {
+            uint32_t f, k;
+            if (i < 20) { f = (b & c) | (~b & dd); k = 0x5A827999; } else if (i < 40) { f = b ^ c ^ dd; k = 0x6ED9EBA1; }
+            else if (i < 60) { f = (b & c) | (b & dd) | (c & dd); k = 0x8F1BBCDC; } else { f = b ^ c ^ dd; k = 0xCA62C1D6; }
+            uint32_t t = rl(a, 5) + f + e + k + w[i]; e = dd; dd = c; c = rl(b, 30); b = a; a = t;
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += dd; h[4] += e;
+    }
+    char s[41]; for (int i = 0; i < 5; i++) snprintf(s + 8 * i, 9, "%08x", h[i]);
+    return s;
+}
+static std::string hex(const std::string &raw) { static const char *x = "0123456789abcdef"; std::string o; for (unsigned char c : raw) { o += x[c >> 4]; o += x[c & 15]; } return o; }
+static std::string git_id(const char *kind, const std::string &raw) { return sha1(std::string(kind) + " " + std::to_string(raw.size()) + '\0' + raw); }
+
 // ---- the tree as the check sees it: a list of paths and a reader (the control changes both)
 struct Tree {
-    std::vector<std::string> files;                                // relative to cores/msx, '/' separated
+    std::vector<std::string> files;                                // vendor/msx_mister and app/data/msx_mister, relative to cores/msx, '/' separated
+    std::vector<std::string> all;                                  // every file of cores/msx (the ROM rule)
     std::function<bool(const std::string &, std::string &)> read;
 };
 
@@ -83,15 +118,19 @@ static bool read_disk(const std::string &rel, std::string &out) {
     return true;
 }
 
+static bool pycache(const fs::path &p) { return p.generic_string().find("/__pycache__/") != std::string::npos; }   // git-ignored, made by running a vendored script
+
 static Tree disk_tree() {
     Tree t; t.read = read_disk;
     for (const char *root : {"vendor/msx_mister", "app/data/msx_mister"}) {
         fs::path base = fs::path(CORE) / root;
         if (!fs::exists(base)) continue;
         for (auto &e : fs::recursive_directory_iterator(base))
-            if (e.is_regular_file()) t.files.push_back(fs::relative(e.path(), CORE).generic_string());
+            if (e.is_regular_file() && !pycache(e.path())) t.files.push_back(fs::relative(e.path(), CORE).generic_string());
     }
     std::sort(t.files.begin(), t.files.end());
+    for (auto &e : fs::recursive_directory_iterator(CORE))
+        if (e.is_regular_file() && !pycache(e.path())) t.all.push_back(fs::relative(e.path(), CORE).generic_string());
     return t;
 }
 
@@ -123,23 +162,99 @@ static bool cbios(const std::string &p) {
     return p.compare(0, pre.size(), pre) == 0 && p.find('/', pre.size()) == std::string::npos && p.size() > 4 && p.compare(p.size() - 4, 4, ".rom") == 0;
 }
 
+// ---- the chain to the upstream commit
+struct Obj { std::string kind, dir, raw; };
+static bool read_objects(const std::string &text, std::vector<Obj> &out) {
+    size_t p = 0;
+    while (p < text.size()) {
+        size_t nl = text.find('\n', p);
+        if (nl == std::string::npos) return false;
+        std::istringstream h(text.substr(p, nl - p)); std::string kind, dir; size_t n;
+        if (!(h >> kind >> n >> dir) || nl + 1 + n + 1 > text.size() || text[nl + 1 + n] != '\n') return false;
+        out.push_back({kind, dir, text.substr(nl + 1, n)});
+        p = nl + 1 + n + 1;
+    }
+    return !out.empty();
+}
+struct Entry { std::string mode, id; };
+static std::map<std::string, Entry> tree_entries(const std::string &raw) {
+    std::map<std::string, Entry> m; size_t p = 0;
+    while (p < raw.size()) {
+        size_t sp = raw.find(' ', p), z = raw.find('\0', sp);
+        if (sp == std::string::npos || z == std::string::npos || z + 21 > raw.size()) break;
+        m[raw.substr(sp + 1, z - sp - 1)] = {raw.substr(p, sp - p), hex(raw.substr(z + 1, 20))};
+        p = z + 21;
+    }
+    return m;
+}
+
+static int chain(const std::string &objtext, const std::vector<Row> &rows, const Tree &t, bool quiet) {
+    int bad = 0;
+    auto red = [&](const std::string &m) { if (!quiet) printf("%s\n", m.c_str()); bad++; };
+    std::vector<Obj> objs;
+    if (!read_objects(objtext, objs)) { red("objects file unreadable"); return bad; }
+    std::map<std::string, std::string> tree_raw;                   // dir -> raw tree
+    std::string root_id;
+    for (auto &o : objs) {
+        if (o.kind == "commit") {
+            if (git_id("commit", o.raw) != COMMIT) red("commit object does not hash to the commit id");
+            if (o.raw.compare(0, 5, "tree ") != 0) red("commit object has no tree line"); else root_id = o.raw.substr(5, 40);
+        } else if (o.kind == "tree") tree_raw[o.dir] = o.raw;
+        else red("unknown object kind " + o.kind);
+    }
+    for (auto &kv : tree_raw) {                                    // every tree hashes to the id its parent names
+        const std::string &dir = kv.first; std::string want;
+        if (dir == ".") want = root_id;
+        else {
+            size_t sl = dir.rfind('/');
+            std::string parent = sl == std::string::npos ? "." : dir.substr(0, sl), name = sl == std::string::npos ? dir : dir.substr(sl + 1);
+            auto pt = tree_raw.find(parent);
+            if (pt == tree_raw.end()) { red("no parent tree stored for " + dir); continue; }
+            auto es = tree_entries(pt->second); auto e = es.find(name);
+            if (e == es.end() || e->second.mode != "40000") { red("tree " + dir + " is not an entry of its parent"); continue; }
+            want = e->second.id;
+        }
+        if (git_id("tree", kv.second) != want) red("tree " + dir + " does not hash to the id its parent names");
+    }
+    for (auto &r : rows) {                                         // every vendored file is a blob of its upstream path
+        std::string up = r.path;
+        for (const char *pre : {"vendor/msx_mister/", "app/data/msx_mister/"})
+            if (up.compare(0, strlen(pre), pre) == 0) { up = up.substr(strlen(pre)); break; }
+        size_t sl = up.rfind('/');
+        std::string dir = sl == std::string::npos ? "." : up.substr(0, sl), name = sl == std::string::npos ? up : up.substr(sl + 1);
+        auto tr = tree_raw.find(dir);
+        if (tr == tree_raw.end()) { red("upstream tree not stored for " + r.path); continue; }
+        auto es = tree_entries(tr->second); auto e = es.find(name);
+        std::string d;
+        if (e == es.end() || e->second.mode != "100644") { red("not a blob of the upstream commit: " + r.path); continue; }
+        if (!t.read(r.path, d) || git_id("blob", d) != e->second.id) red("differs from the upstream blob: " + r.path);
+    }
+    return bad;
+}
+
 // returns the number of problems, prints each
-static int verify(const std::string &manifest_text, const Tree &t, bool quiet) {
+static int verify(const std::string &manifest_text, const std::string &objtext, const Tree &t, bool quiet) {
     std::string commit; std::vector<Row> rows; int bad = 0;
     if (!read_manifest(manifest_text, commit, rows)) { if (!quiet) puts("manifest unreadable"); return 1; }
     if (commit != COMMIT) { if (!quiet) printf("manifest commit %s\n", commit.c_str()); bad++; }
     std::set<std::string> listed;
+    std::vector<std::string> paths;
     for (auto &r : rows) {
-        listed.insert(r.path);
+        listed.insert(r.path); paths.push_back(r.path);
         std::string d;
         if (!t.read(r.path, d)) { if (!quiet) printf("missing: %s\n", r.path.c_str()); bad++; continue; }
         if (d.size() != r.size || sha256(d) != r.sha) { if (!quiet) printf("changed: %s\n", r.path.c_str()); bad++; }
         if (rom_like(r.path) && !cbios(r.path)) { if (!quiet) printf("ROM-like in the list: %s\n", r.path.c_str()); bad++; }
     }
-    for (auto &f : t.files) {
+    for (auto &f : t.files)
         if (!listed.count(f)) { if (!quiet) printf("unlisted: %s\n", f.c_str()); bad++; }
+    for (auto &f : t.all)
         if (rom_like(f) && !cbios(f)) { if (!quiet) printf("ROM-like: %s\n", f.c_str()); bad++; }
-    }
+    std::sort(paths.begin(), paths.end());
+    std::string joined;
+    for (size_t i = 0; i < paths.size(); i++) joined += (i ? "\n" : "") + paths[i];
+    if (rows.size() != ROWS || sha256(joined) != PATHS_SHA256) { if (!quiet) puts("the set of files is not the pinned one"); bad++; }
+    bad += chain(objtext, rows, t, quiet);
     return bad;
 }
 
@@ -149,35 +264,63 @@ int main() {
     CHECK(sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     CHECK(sha256(std::string(1000, 'a')) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
 
-    std::string manifest;
+    std::string manifest, objects;
     CHECK(read_disk("app/data/MANIFEST.sha256", manifest));
+    CHECK(read_disk("app/data/upstream-0aac8a5.objects", objects));
     Tree t = disk_tree();
     std::string commit; std::vector<Row> rows;
     CHECK(read_manifest(manifest, commit, rows));
-    CHECK(commit == COMMIT);                                       // S1.4
-    CHECK(rows.size() > 400 && t.files.size() == rows.size());
-    CHECK(verify(manifest, t, false) == 0);                        // S1.1, S1.2, S1.3
+    CHECK(commit == COMMIT);
+    CHECK(rows.size() == ROWS && t.files.size() == rows.size());
+    CHECK(verify(manifest, objects, t, false) == 0);                   // S1.1 to S1.4
+    CHECK(system("python3 -I cores/msx/app/tools/make_notice.py --check") == 0);   // S1.5
 
-    // S1.5 control: each change must turn the check red
-    if (!rows.empty()) {
-        const std::string victim = rows[rows.size() / 2].path;
-        Tree flip = t;
-        flip.read = [&](const std::string &rel, std::string &out) {
+    // S1.6 control: each change must turn the check red
+    if (rows.size() == ROWS) {
+        const size_t vi = rows.size() / 2;
+        const std::string victim = rows[vi].path;
+        auto flipping = [&](const std::string &rel, std::string &out) {
             if (!read_disk(rel, out)) return false;
             if (rel == victim && !out.empty()) out[out.size() / 2] ^= 0x01;
             return true;
         };
-        CHECK(verify(manifest, flip, true) == 1);                  // exactly that file
-        Tree extra = t; extra.files.push_back("vendor/msx_mister/rtl/stray.sv");
-        CHECK(verify(manifest, extra, true) >= 1);
+        Tree flip = t; flip.read = flipping;
+        CHECK(verify(manifest, objects, flip, true) == 2);             // the manifest row and the upstream blob both name the changed file
+        // a changed byte with its manifest row rewritten: only the chain to upstream catches it
+        std::string fd; flipping(victim, fd);
+        std::string m3 = manifest, old_row = rows[vi].sha + " " + std::to_string(rows[vi].size) + " " + victim;
+        size_t at = m3.find(old_row);
+        CHECK(at != std::string::npos);
+        if (at != std::string::npos) m3.replace(at, old_row.size(), sha256(fd) + " " + std::to_string(fd.size()) + " " + victim);
+        CHECK(verify(m3, objects, flip, true) == 1);
+        // an added file with a manifest row
+        const std::string add = "vendor/msx_mister/rtl/extra/evil.sv";
+        Tree extra = t; extra.files.push_back(add);
+        extra.read = [&](const std::string &rel, std::string &out) { if (rel == add) { out = "module evil; endmodule\n"; return true; } return read_disk(rel, out); };
+        std::string m4 = manifest + sha256("module evil; endmodule\n") + " 23 " + add + "\n";
+        CHECK(verify(m4, objects, extra, true) >= 1);
+        CHECK(verify(manifest, objects, extra, true) >= 1);            // without a row
+        // a removed file together with its manifest row
+        Tree gone = t; gone.files.erase(std::find(gone.files.begin(), gone.files.end(), victim));
+        gone.read = [&](const std::string &rel, std::string &out) { return rel != victim && read_disk(rel, out); };
+        std::string m5 = manifest; m5.erase(at, old_row.size() + 1);
+        CHECK(verify(m5, objects, gone, true) >= 1);
+        CHECK(verify(manifest, objects, gone, true) >= 1);             // row left in
+        // ROMs: named in the list; added anywhere in cores/msx
         Tree rom = t; rom.files.push_back("app/data/msx_mister/tools/CreateMSXpack/ROM/ocm/ocm_iplrom.rom");
-        CHECK(verify(manifest, rom, true) >= 1);
-        Tree rom2 = t; rom2.files.push_back("vendor/msx_mister/rtl/cbios_main_msx1.rom");           // a C-BIOS name in the wrong place
-        CHECK(verify(manifest, rom2, true) >= 1);
-        Tree gone = t; gone.read = [&](const std::string &rel, std::string &out) { return rel != victim && read_disk(rel, out); };
-        CHECK(verify(manifest, gone, true) == 1);
+        rom.all.push_back("app/data/msx_mister/tools/CreateMSXpack/ROM/ocm/ocm_iplrom.rom");
+        CHECK(verify(manifest, objects, rom, true) >= 1);
+        Tree rom2 = t; rom2.all.push_back("lib/anywhere.rom");
+        CHECK(verify(manifest, objects, rom2, true) >= 1);
+        Tree rom3 = t; rom3.all.push_back("app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/sub/x.rom");   // a C-BIOS name one level too deep
+        CHECK(verify(manifest, objects, rom3, true) >= 1);
+        std::string m6 = manifest + sha256("") + " 0 app/data/msx_mister/tools/CreateMSXpack/ROM/ocm/ocm_iplrom.rom\n";
+        CHECK(verify(m6, objects, t, true) >= 1);                      // a ROM row in the manifest
+        // the commit line, and the objects file
         std::string m2 = manifest; m2.replace(m2.find(COMMIT), 8, "deadbeef");
-        CHECK(verify(m2, t, true) >= 1);
+        CHECK(verify(m2, objects, t, true) >= 1);
+        std::string o2 = objects; o2[o2.find("tree ") + 7] ^= 1;          // a byte of the commit object
+        CHECK(verify(manifest, o2, t, true) >= 1);
     }
     printf("%s\n", fails ? "test_vendor: RED" : "test_vendor: green");
     return fails ? 1 : 0;
