@@ -31,7 +31,7 @@ section 11 lists those found wrong.
 The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.toml` (`ci/keys.py:38-41`). So:
 
 - **`cores/msx/vendor/msx_mister/`** (in the key): only the RTL that is compiled, at its upstream relative path.
-- **`cores/msx/app/data/msx_mister/`** (outside): machine XMLs, `createComp.py`, `tools.py`, `*.json`, `Extension/CART_FW_{EN,JP}.xml`,
+- **`cores/msx/app/data/msx_mister/`** (outside): machine XMLs, `createComp.py`, `createDev.py`, `tools.py`, `*.json`, `Extension/CART_FW_{EN,JP}.xml`,
   `tools/CreateCRC/{vampier.db,createDB.py,romtypes.json,mappersOverride.txt}`, the 19 C-BIOS 0.34 ROMs, the upstream `LICENSE`.
 - **`cores/msx/app/data/`**: `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE` (C-BIOS's BSD-2 text from the C-BIOS project, not in MSX_MiSTer),
   `MANIFEST.sha256` (sha256 + size of every vendored file of both trees, the commit on line 1). Our tools: `cores/msx/app/tools/`.
@@ -89,10 +89,11 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
   These files go into the core folder through `.cor` record 8 and are linked from the release text.
 - Root `PROVENANCE.md`: one row per group; vampier.db: no data licence found, the source dump is not in the repository because it holds
   personal data (`tools/CreateCRC/README.md:139-140`), removed if the author objects (D4).
-- Root `LICENSING.md`: GPL-3.0 combination (TC8566AF and modem are GPL-3.0-only); ESE parts no sale and no commercial use without
-  written permission; BSD/MIT parts keep their notices; `tape.sv` GPL-2.0-or-later combines under GPL-3.0.
-- **Open, before the release text is final:** `vdp_access_slots.sv` (no header, fitted after openMSX) is asked of MSX_MiSTer upstream;
-  until answered it is read as GPL-3.0-or-later (the repository `LICENSE`). Asking is an outward step: the orchestrator does it with Alex's OK.
+- Root `LICENSING.md`: licence per group (TC8566AF and modem are GPL-3.0-only); ESE parts no sale and no commercial use without
+  written permission; BSD/MIT parts keep their notices; `tape.sv` is GPL-2.0-or-later. The ESE terms against GPL-3.0 §10/§12 in one
+  bitstream is an open question with the owner, not decided.
+- **Open, before the release text is final:** `vdp_access_slots.sv` (no header; Molekula's file, slot tables generated from openMSX's measured cycle
+  lists, logic his own; openMSX is GPL-2.0-only) is asked of MSX_MiSTer upstream; until answered it is read as GPL-3.0-or-later. Asking is an outward step: the orchestrator does it with Alex's OK.
 
 ### 1.5 S1
 

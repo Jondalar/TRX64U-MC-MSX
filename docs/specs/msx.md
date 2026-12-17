@@ -246,10 +246,11 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 
 In the order the work needs them. None is decided.
 1. Before WP2, cartridge types (asked 2026-12-17, answer pending). Proposal: in ROM/flash, FDC, SCC, SCC+, FM-PAC, GM2, MegaSCC, MegaRAM; out MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
-2. Before WP3a, how published bitstreams carry the licence notices.
-3. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
-4. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
-5. Before WP19, whether savestates (P14) stay in scope.
+2. Before WP3a, ESE licence terms (no commercial use) against GPL-3.0 §10/§12 in one bitstream. Q1 was answered without this conflict being named.
+3. Before WP3a, how published bitstreams carry the licence notices.
+4. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
+5. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
+6. Before WP19, whether savestates (P14) stay in scope.
 
 ### Progress
 
@@ -271,7 +272,9 @@ In the order the work needs them. None is decided.
 - **Architecture and review committed** (design `docs/specs/msx-architecture.md`, revised twice; review `docs/specs/msx-architecture-review.md` with its second pass).
 - The Gitea variable `SOURCES` carries `msx` (set and read back 2026-12-17); the fork's Actions settings are done (sweep workflow disabled).
 
-**WP1 (vendor and provenance), 2026-12-17.** MSX_MiSTer `0aac8a5` vendored byte for byte (453 files, 3,229,197 bytes; `cores/msx/vendor/msx_mister/` 162, `app/data/msx_mister/` 291 with the 19 C-BIOS 0.34 ROMs and `createDev.py`), `MANIFEST.sha256`, `upstream-0aac8a5.objects` (git's raw commit and tree objects, 29 KB), `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, root `PROVENANCE.md` and `LICENSING.md`. S1: `vendor_msx_mister.py verify --clone` green; `app/tests/test_vendor.cc` in `ci/lint.sh core:msx` chains every file's git blob id to the commit id offline, pins the file set, walks `cores/msx/` for ROMs and runs `make_notice.py --check` (licence coverage). Red on a copy for a changed byte with a matching manifest row, an added file and a removed file. Open: licence of `vdp_access_slots.sv` (header asked of upstream, needs Alex's OK); the ESE no-commercial-use terms against GPL-3.0 section 10/12 in one bitstream (decision for Alex, before WP3a).
+**WP1 (vendor and provenance), 2026-12-17. Accepted after review (`09dfdd2`, `638dc73`; `docs/reviews/wp1-review.md`).** MSX_MiSTer `0aac8a5` vendored byte for byte (453 files, 3,229,197 bytes; `cores/msx/vendor/msx_mister/` 162, `app/data/msx_mister/` 291 with the 19 C-BIOS 0.34 ROMs and `createDev.py`), `MANIFEST.sha256`, `upstream-0aac8a5.objects` (git's raw commit and tree objects, 29 KB), `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, root `PROVENANCE.md` and `LICENSING.md`. S1: `vendor_msx_mister.py verify --clone` green; `app/tests/test_vendor.cc` in `ci/lint.sh core:msx` chains every file's git blob id to the commit id offline, pins the file set, walks `cores/msx/` for ROMs and runs `make_notice.py --check` (licence coverage). Red on a copy for a changed byte with a matching manifest row, an added file and a removed file. Open: licence of `vdp_access_slots.sv` (header asked of upstream, needs Alex's OK); the ESE no-commercial-use terms against GPL-3.0 section 10/12 in one bitstream (decision for Alex, before WP3a).
+
+**WP8 (machine table and pack writer), 2026-12-17, `c09115a`.** 252 machines, table 97,619 bytes. S5 compares 895 packs byte for byte against MSX_MiSTer's `createComp.py` / `createDev.py`: the 24 C-BIOS machines with the real ROMs, all 252 with stand-in ROMs in four variants, both firmware packs. Run green. Review pending.
 
 **Way of working (Alex, 2026-12-17).**
 - The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.
