@@ -247,7 +247,6 @@ Sony ROMs are hand steps with Alex's files.
   - Both are the same as in the GameBoy fork.
   - The builder's fine-grained tokens T1 `BUILDS_UPLOAD_TOKEN` and T2 `SRC_API_TOKEN` are extended to the repository (token values unchanged).
 - **Builder:** the row `msx` (variables `MX_`, caches `/cache/msx/{bit,runs,trx}`, key code list `pull/keycode-mx.txt`) is live on `TREX/trx64mc-builder` `main` `1ba07f6`. `pull/run_tests.sh`: 228 tests green.
-- **Open:** the Gitea variable `SOURCES` (`multicore,fw,kawari,gameboy`) gets `msx` only after this repository's first push brings `.github/workflows/pipeline.yml`. Before that GitHub answers 404 for its runs, and the row would fail every poll and turn the poll job red.
 
 **Step 1 (fork path), 2026-12-17.**
 - `tools/new_core.py msx --name "MSX" --four-cc MSXC`: `cores/msx` (ID register `MSXC`), the five documents rendered for this repository; `layer2_ports.py check msx`: 247 ports.
