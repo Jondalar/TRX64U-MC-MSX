@@ -355,12 +355,19 @@ accepted and `:380` steps on `ready && ~rd`; the tape uses the same `ready` (`ms
   (SHA1, openMSX name, skip, size attribute, mirror flag, position), the keyboard tables deduplicated (2 layouts, 29 character tables,
   ~23 KB). ~100 KB of the 1 MiB app image. CIEL_TURBO, OPM and YM2148 records are left out.
 - `app/lib/msxpack.cc` reproduces the ROM-dependent steps and streams the pack into staging in steps (`slot_steps`, SDK base 4.2).
-- **Firmware pack:** a directory indexed by fixed IDs (`memory_upload.sv:1044`, `:1070-1071`: `DDR3_BASE_FW_ADDR + 0x10 + FW_ID*4`; IDs
-  from `vampier.db` byte 4, fixed by `cart_device.json`); it holds every ROM-mapper configuration, not only firmware ROMs. The writer keeps
-  the directory and marks a missing firmware as `createComp.py` does.
-- **S5:** byte-for-byte against the vendored `createComp.py` (same runner): the 24 C-BIOS machines with the real files, every other machine
-  with generated stand-in ROMs of several sizes, both firmware packs (EN, JP) with all, none and some firmware ROMs present; a missing file
-  is named. Control: one changed record fails.
+- **Firmware pack:** not made by `createComp.py` (it skips `fwConfig` files) but by `tools/CreateMSXpack/createDev.py` (vendored by the WP1 fix): 16 byte
+  header, a 256-entry directory by fixed IDs (`memory_upload.sv:1044`, `:1070-1071`: `DDR3_BASE_FW_ADDR + 0x10 + FW_ID*4`; IDs from `vampier.db` byte 4, fixed by
+  `cart_device.json`; an ID without a configuration points at the empty one), the configurations (6 byte records), the ROM address table, the ROMs, a name table.
+  It holds every ROM-mapper configuration, not only firmware ROMs. A firmware ROM that is missing is not marked: `createDev.py` leaves that ROM record out and the
+  writer does the same and names the file (open: it is a cartridge that then has no ROM). Which configurations are in is `msxscope.FIRMWARE_OUT` (decision 1, open).
+- Table as built (WP8): 252 machines, 97,619 bytes (ops 32,373; ROM references 20,448; strings 15,312; keyboard 23,404; firmware 1,754; names 1,304).
+  `app/tools/msxscope.py` holds what is out (machines by device, devices, firmware).
+- **S5:** `app/tools/s5_oracle.py` runs the vendored `createComp.py` / `createDev.py` in process (`msxoracle.py`, `runpy`; the pack folder on `sys.path`) and
+  `app/tests/test_pack.cc` compares the writer with its output byte for byte in five variants: the 24 C-BIOS machines with the real files (they also equal the
+  packs MSX_MiSTer ships in `tools/CreateMSXpack/MSX/C-BIOS/`), and all 252 machines with generated stand-in ROMs of usual sizes, odd sizes and empty files, and with
+  every third ROM not offered; both firmware packs (EN, JP) with all, one, none of the firmware ROMs. The oracle gets the definition with the out devices and
+  firmware configurations removed and each stand-in's SHA1 written in. A missing file is named; a pack the oracle does not write is not written. Controls: one
+  changed byte, two swapped records, a cut byte, a stale table.
 
 ### 4.2 Load sequence (the app)
 
