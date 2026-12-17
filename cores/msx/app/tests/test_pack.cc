@@ -13,7 +13,7 @@
 //   S5.6  Q2's scope rule (the out devices): the oracle also writes every pack from the definition as vendored; what the strip took out is exactly the pinned
 //         records of the 9 machines (8 Yamahas: OPM and YM2148; CIEL Expert-Turbo: CIEL_TURBO) and the 4 firmware configurations of decision 1. Controls: a strip
 //         that also takes the PPI, a strip that also takes the SFG block's ROM and mapper: both differ from the pinned list
-//   S5.7  a ROM that is gone, shorter, or of another size while the pack streams is an error, never a short pack; a ROM file shorter than skip + size is an
+//   S5.7  a ROM that is gone, or whose size change changes the pack's size (grown, or shorter by a block), while the pack streams is an error, never a short pack; a ROM file shorter than skip + size is an
 //         error that names the file; the oracle's pack of such a file is broken (its ROM record promises more than follows) or not, the writer refuses both
 #include <stdint.h>
 #include <stdio.h>
@@ -519,20 +519,23 @@ int main()
             CHECK(writer_error(&w) != nullptr);
             files.resize.clear();
         }
-        // a ROM file that is longer or shorter than when the pack was measured, every read succeeding, the caller reading exactly writer_size bytes
-        // (no read past the end that could notice): an error all the same, for every step size
+        // a ROM file that is longer (+1, +16384) or a block shorter than when the pack was measured, every read succeeding: an error, for every step size.
+        // (A change inside the last 16 KiB block gives the pack of the file as it is now, of the same size: not tested as an error, it is none.)
+        // `capped`: the caller reads exactly writer_size bytes (nothing reads past the end); not capped: it reads in fixed steps until it has writer_size bytes
         {
             files.pad = true;
             const int64_t deltas[] = {1, 16384, -16384};
+            for (int pass = 0; pass < 2; pass++)
             for (int64_t d : deltas) {
                 for (uint32_t cap : {4096u, 1000u, 7u}) {
+                    const bool capped = pass == 0;
                     CHECK(writer_machine(&w, idx, &io, miss, 8, &n) == PACK_OK);
                     files.resize[bios] = d;
                     const uint64_t total = writer_size(&w);
                     std::vector<uint8_t> buf(cap);
                     uint64_t given = 0;
                     while (given < total) {
-                        const uint32_t k = writer_read(&w, buf.data(), cap < total - given ? cap : (uint32_t)(total - given));
+                        const uint32_t k = writer_read(&w, buf.data(), !capped || cap < total - given ? cap : (uint32_t)(total - given));
                         if (!k) break;
                         given += k;
                     }

@@ -371,8 +371,8 @@ accepted and `:380` steps on `ready && ~rd`; the tape uses the same `ready` (`ms
   with all, one, none of the firmware ROMs. The oracle gets the definition with the out devices and firmware configurations removed and each stand-in's SHA1 written
   in. A missing file is named (and only files that are not offered); a pack the oracle does not write is not written. A ROM file shorter than skip + size is a
   `PACK_ERROR` that names the file and both sizes (the oracle writes a pack from it that is whole when the file is a byte short and has a ROM record that promises more
-  than follows when it is a block short); a ROM that goes away, changes size or gets shorter while the pack streams is an error, and a stream ends at exactly the measured
-  size or fails. Scope (S5.6): the oracle also writes every pack from the definition as vendored; the records the strip of Q2's devices took out are pinned (9 machines:
+  than follows when it is a block short); a ROM that goes away while the pack streams, or whose size change changes the pack's size (grown, or a block shorter), is an error, and a stream ends at exactly the
+  measured size or fails; a size change inside the ROM's last 16 KiB block gives the pack of the file as it now is. Scope (S5.6): the oracle also writes every pack from the definition as vendored; the records the strip of Q2's devices took out are pinned (9 machines:
   8 Yamahas, CIEL Expert-Turbo) and so are the 4 firmware configurations that are out. Controls go through the writer or the table: a changed byte of the writer's
   output, two of its records swapped, one byte short, an Io that flips a ROM byte (shows at that offset), an Io that cuts a file, machine i against the pack of machine j,
   a stale table, a strip of more than Q2 (the PPI; the SFG block's ROM and mapper), a firmware directory entry changed.

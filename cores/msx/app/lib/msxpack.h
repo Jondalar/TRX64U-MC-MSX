@@ -7,8 +7,8 @@
 //           PACK_MISSING and the list of the ROMs that were not found, each with its openMSX file name and its SHA1. The firmware pack is written without the
 //           cartridge ROMs that are missing (createDev.py's behaviour); those are listed, the result is PACK_OK.
 //   stream: writer_read(dst, cap) gives the next bytes of the pack, 0 at its end. It can be called with any cap, between any two other things the caller does.
-//           A ROM that is gone, of another size or shorter than at open is an error (writer_error), never a short pack: the stream ends at exactly
-//           writer_size bytes or fails. A ROM file shorter than its definition's skip + size is an error at open (PACK_ERROR) that names the file.
+//           A ROM that is gone at streaming time, or whose size change changes the pack's size, is an error (writer_error), never a short pack: the stream
+//           ends at exactly writer_size bytes or fails. A size change inside the ROM's last 16 KiB block gives the pack of the file as it now is (same size). A ROM file shorter than its definition's skip + size is an error at open (PACK_ERROR) that names the file.
 #pragma once
 #include <stdint.h>
 
