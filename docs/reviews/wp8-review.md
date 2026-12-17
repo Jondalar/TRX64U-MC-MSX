@@ -219,3 +219,143 @@ I4 and I6 is for WP9/WP11 and the owner. It does not hold WP8.
   - The new text still has errors: I3, I5, M4.
 - Streaming with changing chunk sizes, the dedup of keyboard tables and the firmware directory are proven equal on all 1,032 machine cases and
   all 10 firmware packs.
+
+## Fix check (2026-12-18)
+
+Reviewer (a new one; the first one's context ran out), 2026-12-18. Checked `7f4dc65` against the code, not against its message. The mutations ran on
+a clone in the scratchpad, each one built and run (`test_pack.cc` with `msxpack.cc`), and where the table depends on the change it was
+regenerated with `mkmachines.py` first.
+
+### Verdict
+
+**Not accepted yet. Accept after two small fixes:**
+- **B1 rest:** one line, plus two S5.7 cases.
+- **The I4 comment.**
+
+Everything else of the first verdict is fixed. I2, I1, I5, I3 text and M1 to M4 hold.
+
+### Run
+
+- `ci/lint.sh core:msx` on a clean clone of `7f4dc65` is green (2:31).
+  - `S5: 1127 packs compared byte for byte, 137 refused as the oracle refuses, 20 short-file machines refused (11 of them broken in the oracle's pack)`.
+- CI run 50181422480 (head `7f4dc65`) is a success. It has the same S5 line, and `Lint (core:msx)` is green.
+
+### Findings
+
+**B1: fixed for a ROM that vanishes, not for one that grows.**
+- Fixed: every failed lookup while streaming is now `fail()`, through `lost()` (`msxpack.cc:143-147`).
+  - It is called from OP_ROM `:210`, OP_LIST `:240` and OP_DEVROM `:266`.
+- Restoring the old behaviour (`lost()` names the ROM as missing, and the end checks `:558`, `:600`, `:602` are removed) gives 3 FAIL (`test_pack.cc:496`, `:497`, `:508`).
+- Not fixed: a stream that is longer than measured is caught only when the caller reads past `writer_size`.
+  - `:602` checks for more of the table only when `segk == SEG_NONE`.
+  - When the measured size is reached inside a segment, nothing is checked.
+  - Shown with my own Io:
+    - The machine is HB-10 in s0. Its BIOS has no `size`.
+    - After open, the BIOS grows by 1 byte or by 16,384 bytes. Reads of the new file succeed.
+    - The caller reads exactly `writer_size` (34,408) in steps of 4,096, 1,000 and 7: in all 6 runs there is no error.
+    - The BIOS record now promises 3 blocks, and the tail of the pack is cut off. That is B1's harm, and it breaks `msxpack.h:10-11`
+      ("ends at exactly writer_size bytes or fails").
+    - Only a read past the size gives "the pack is longer than it was measured".
+  - A file that shrinks fails correctly at `:558`.
+- Fix:
+  - At `:602`, write `w->given == w->total && (w->segk != SEG_NONE || next_seg(w))`. I tried it on a copy: all 6 runs error, and S5 stays green.
+- The test gap:
+  - With only the end checks removed, S5 stays **green**. S5.7's "grows" case (`:511-519`) fails through a read error, because the file behind it did not grow, so the size check is never reached.
+  - With only `lost()` reverted, S5 also stays green, because the end check catches the vanished ROM.
+  - So each of the two defences is untested on its own.
+- Add to S5.7:
+  - a file that grows with reads that succeed, read to exactly `writer_size`;
+  - a file that shrinks with reads that succeed.
+
+**I1: fixed.**
+- The oracle still runs the vendored `createComp.py` / `createDev.py` unchanged through `runpy` (`msxoracle.py:44-45`). The `$MSX_CREATEDEV` fallback is gone.
+- The one thing it adds is `watch()` (`s5_oracle.py:151-169`):
+  - It wraps `add_block_type_to_file` in the module's globals and calls the original with the same arguments.
+  - The original returns nothing (`createComp.py:212-229`).
+  - Its packs are byte-identical with and without the wrapper (s0, short; firmware too).
+- The drop is applied outside the oracle (`strip_devices_out`, `strip_firmware_out`) and is itself pinned:
+  - S5.6 runs the oracle on the definitions as vendored and as stripped. `scope.txt` must equal `SCOPE` (`test_pack.cc:239-249`): the 9 machines and their records.
+  - The firmware directory must be 45 in, 41 out, and the IDs out exactly {3, 13, 14, 37} (`:270-282`).
+- Mutations, each with the table regenerated:
+
+  | Change | Result |
+  |---|---|
+  | `DEVICES_OUT` plus PPI | 1 FAIL (`:450`), S5.2 green |
+  | `DEVICES_OUT` without CIEL_TURBO | 1 FAIL (`:450`) |
+  | the strip body also takes the block's `memory`/`mapper` | 1 FAIL (`:450`) |
+  | `FIRMWARE_OUT` without MEGA_FLASH_ROM | 6 FAIL: `:467`, and `:216`/`:218` (`short` firmware, result 2) |
+
+- Note: the oracle now calls the strip with explicit arguments (`s5_oracle.py:226`), and `mkmachines.py:276` uses the defaults. A changed default
+  splits them, but S5.2 catches that (36 FAIL).
+
+**I2: fixed.**
+- `lookup()` (`msxpack.cc:123`) gives `PACK_ERROR` with "ROM file NAME has N bytes, its definition needs M (skip + size)". This covers machine, device and
+  firmware references.
+- `short_refs()` (`s5_oracle.py:129-148`) builds the expected message from the XML and the stand-in sizes, without the writer's table.
+- Mutations:
+
+  | Change | Result |
+  |---|---|
+  | the guard removed | 20 FAIL (`:174`) |
+  | the name dropped from the message | 20 FAIL |
+  | the needed size off by one | 20 FAIL |
+
+- Where the files are whole, the writer is still byte-equal: 1,127 packs compared. That includes 232 of the `short` variant.
+- Of the 20 refused machines, 9 have an oracle pack that is intact in structure: their file is a byte short, and createComp pads it with 0xFF.
+  - Refusing those is the I2 fix as asked, and it is right: the file cannot be the ROM the definition names.
+- `fail_promise` (`:215`) cannot be reached while `fail_short` is in place, and no in-scope reference has a `skip` without a `size`. Removing it
+  leaves S5 green. It is a second guard, acceptable.
+- `msxpack.h:22-23` now matches design 8.
+
+**I5: the three controls asked for now go through the writer.**
+- The three are an Io that flips a byte (`:377-391`), an Io that cuts a file (`:393-404`) and machine i against machine j (`:406`).
+- There is also a firmware ROM flip through the Io (`:414-437`).
+- Mutation: a short read padded with 0xFF instead of an error gives 2 FAIL (`:402`, `:527`).
+- The flipped byte, the swapped records, the one-byte-short output and the firmware directory entry (`:357-375`, `:411-413`) still change a
+  *copy* of the writer's output and test `diff()`.
+  - They are harmless, and their positions are now exact.
+  - But design 4.1 ("Controls go through the writer or the table: a changed byte of the writer's output, ...") and the S5.5 header count them
+    as going through the writer.
+  - Text only, not blocking.
+
+**I3 text: fixed.**
+- Design 4.1 now states what `memory_upload.sv` does. I checked this in the code:
+  - the layout default `lay_d = '0` at `:422`;
+  - `lay_d = lay_q0` at `:346`;
+  - `BLOCK_MAPPER` -> `STATE_SET_LAYOUT` at `:796-804`.
+- msx.md section 5 has open point 7.
+
+**I4 comment: not fixed.** The first verdict made it a text fix that WP8 waits on.
+- `msxscope.py:12-16` still says "nothing else holds the list".
+- `vendor_msx_mister.py:58-61` also excludes `mfrsd.sv`, `yamanooto.sv`, `opl4.sv` and `msx_midi.sv`.
+- The tuple split is the owner's decision. The wrong sentence is not, and it must go.
+
+**M1 to M4: fixed.**
+- M1: the docstring `:19`, `:21` matches `:248`.
+- M2: `createdev_path` is removed.
+- M3: `test_pack.cc:194`. Mutation: the writer also names a neighbouring reference, which gives 101 FAIL.
+- M4: no C-BIOS pack claim any more. The breakdown with the machine records adds up to 97,619 bytes. The 4 MiB limit is stated.
+
+**M5 to M7: leaving them is acceptable.**
+- No in-scope definition reaches them:
+  - I found no `rom_skip` in `Computer/` or `Extension/`;
+  - every memory ROM with a `skip` also has a `size`.
+- The vendored tree is pinned by S1 and the table by `--check`.
+- M7's table is a compile-time constant and cannot come from the user.
+
+**The firmware short-file guard needs no synthetic table entry.**
+- The only sized firmware ROMs are MEGA_FLASH_ROM's (`CART_FW_*.xml`), and MEGA_FLASH_ROM is out.
+- The `short` variant shortens every sized firmware ROM (`collect_fw` -> `SIZED`).
+- Taking MEGA_FLASH_ROM back in turns S5.3 `short` red with `PACK_ERROR` (see I1). So the gap announces itself on the day it can be reached.
+
+**Ownership: clean.**
+- 7 files changed, all under `cores/msx/app/` and `docs/specs/`. No file was added.
+- The vendored tree is untouched: `test_vendor` is green.
+- No ROM was added: the stand-ins are generated at test time.
+
+### What WP8 still needs
+
+1. `msxpack.cc:602`: `(w->segk != SEG_NONE || next_seg(w))`.
+2. S5.7: a file that grows with reads that succeed, read to exactly `writer_size`; a file that shrinks with reads that succeed.
+3. `msxscope.py:12-16`: the false "nothing else holds the list" removed. The comment names the vendor EXCLUDE list, design 1.2 and design 3.2.
+4. Optional, text: design 4.1 and the S5.5 header separate the controls on a copy of the output from those through the writer.
