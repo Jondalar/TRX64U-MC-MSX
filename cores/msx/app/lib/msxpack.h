@@ -7,6 +7,8 @@
 //           PACK_MISSING and the list of the ROMs that were not found, each with its openMSX file name and its SHA1. The firmware pack is written without the
 //           cartridge ROMs that are missing (createDev.py's behaviour); those are listed, the result is PACK_OK.
 //   stream: writer_read(dst, cap) gives the next bytes of the pack, 0 at its end. It can be called with any cap, between any two other things the caller does.
+//           A ROM that is gone, of another size or shorter than at open is an error (writer_error), never a short pack: the stream ends at exactly
+//           writer_size bytes or fails. A ROM file shorter than its definition's skip + size is an error at open (PACK_ERROR) that names the file.
 #pragma once
 #include <stdint.h>
 
@@ -17,7 +19,8 @@ enum Region { REGION_EN = 0, REGION_JP = 1 };
 enum { MAX_ID = 80, MAX_FW_ROMS = 16, MAX_PARTS = 8 };
 
 // The caller's files. find(): is there a ROM file for this openMSX name and SHA1 (40 lower-case hex digits)? Then its size and a token that read() takes.
-// The SHA1 decides; the name is for the message. read(): `len` bytes at `offset` of the file; fewer only at its end.
+// The ROM is looked up by name and SHA1 as the caller's index sees fit (Io::find); the name and SHA1 go into the message when it is missing. A file shorter than
+// its definition needs (skip + size) makes the pack an error that names the file (writer_error). read(): `len` bytes at `offset` of the file; fewer only at its end.
 struct Io {
     void *ctx;
     bool (*find)(void *ctx, const char *name, const char *sha1, uint32_t *size, uint32_t *token);
@@ -52,7 +55,9 @@ struct Writer {
     bool dry;                      // measuring: nothing is read
     int err;
     const char *errmsg;
-    uint64_t total;
+    char errbuf[240];              // the message of an error that names a file
+    uint64_t total, given;         // the measured size; what writer_read has handed out
+
     // the table position
     const uint8_t *ops;
     uint32_t pc, sub;

@@ -26,18 +26,6 @@ sys.path.insert(0, HERE)
 import msxscope  # noqa: E402
 
 
-def createdev_path(pack_dir):
-    """createDev.py at its vendored path (WP1 fix, being added by another Coder). Until it is there: $MSX_CREATEDEV, a file read from a clone of MSX_MiSTer at
-    0aac8a51d36db9fb8ea3cf8cafa68131946982bb (tools/CreateMSXpack/createDev.py)."""
-    p = os.path.join(pack_dir, "createDev.py")
-    if os.path.isfile(p):
-        return p
-    p = os.environ.get("MSX_CREATEDEV", "")
-    if os.path.isfile(p):
-        return p
-    sys.exit("msxoracle: createDev.py is neither in %s nor named by $MSX_CREATEDEV" % pack_dir)
-
-
 class Tools:
     """createComp (cc) and createDev (cd) as module namespaces, and the constants (tools.load_constants()) read in the work directory."""
 
@@ -54,7 +42,7 @@ class Tools:
             # a "tools" module of another folder (the repository's tools/) must not shadow the vendored one
             sys.modules.pop("tools", None)
             self.cc = runpy.run_path(os.path.join(pack_dir, "createComp.py"), run_name="oracle_createComp")
-            self.cd = runpy.run_path(createdev_path(pack_dir), run_name="oracle_createDev")
+            self.cd = runpy.run_path(os.path.join(pack_dir, "createDev.py"), run_name="oracle_createDev")
             self.constants = self.cc["load_constants"]()
         finally:
             sys.path.remove(pack_dir)
@@ -94,12 +82,18 @@ def machine_is_out(root):
     return bool(device_names(root) & set(msxscope.MACHINES_OUT_BY_DEVICE))
 
 
-def strip_devices_out(root):
-    """Q2: the out devices leave the definition before anything reads it (the oracle gets the same stripped XML)."""
+def strip_devices_out(root, devices=msxscope.DEVICES_OUT, whole_block=False):
+    """Q2: the out devices leave the definition before anything reads it (the oracle gets the same stripped XML; mkmachines.py strips by this function too).
+    `devices` and `whole_block` (the ROM and mapper of the device's block go too) are parameters only for the controls of S5.6, which strip more than Q2
+    allows and must be caught."""
     for parent in list(root.iter()):
         for ch in list(parent):
-            if ch.tag == "device" and (ch.text or "").strip() in msxscope.DEVICES_OUT:
+            if ch.tag == "device" and (ch.text or "").strip() in devices:
                 parent.remove(ch)
+                if whole_block:
+                    for sib in list(parent):
+                        if sib.tag in ("memory", "mapper"):
+                            parent.remove(sib)
     return root
 
 

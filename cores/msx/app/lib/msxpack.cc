@@ -58,6 +58,35 @@ bool fail(Writer *w, const char *why)
     return false;
 }
 
+struct Msg {
+    char *p;
+    size_t n, cap;
+    void s(const char *t) { while (*t && n + 1 < cap) p[n++] = *t++; p[n] = 0; }
+    void u(uint64_t v)
+    {
+        char d[24];
+        int k = 0;
+        do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+        while (k && n + 1 < cap) p[n++] = d[--k];
+        p[n] = 0;
+    }
+};
+
+// a ROM file that is shorter than its definition needs
+bool fail_short(Writer *w, uint32_t ref, uint32_t have, uint64_t need)
+{
+    if (w->err) return false;
+    Msg m = {w->errbuf, 0, sizeof w->errbuf};
+    m.s("ROM file ");
+    m.s(k_pool + k_refs[ref].name);
+    m.s(" has ");
+    m.u(have);
+    m.s(" bytes, its definition needs ");
+    m.u(need);
+    m.s(" (skip + size)");
+    return fail(w, w->errbuf);
+}
+
 // What a ROM file makes of a reference (createComp.py: the size attribute or the file size, the bytes from `skip`, rounded to 16 KiB).
 struct Calc {
     uint32_t token, fsz, file_size, skip, dlen;
@@ -91,7 +120,30 @@ bool lookup(Writer *w, uint32_t ref, Calc *c)
     if (!w->io.find(w->io.ctx, k_pool + r.name, hex, &c->fsz, &c->token)) return false;
     c->skip = r.skip;
     c->file_size = r.size != NONE32 ? r.size : c->fsz;
+    if (r.size != NONE32 && (uint64_t)c->fsz < (uint64_t)r.skip + r.size) return fail_short(w, ref, c->fsz, (uint64_t)r.skip + r.size);
     return true;
+}
+
+// a ROM without a size in its definition, whose record (blocks of the whole file) would promise more than the data after `skip` holds
+bool fail_promise(Writer *w, uint32_t ref, uint32_t have)
+{
+    if (w->err) return false;
+    Msg m = {w->errbuf, 0, sizeof w->errbuf};
+    m.s("ROM file ");
+    m.s(k_pool + k_refs[ref].name);
+    m.s(" has ");
+    m.u(have);
+    m.s(" bytes: after its skip of ");
+    m.u(k_refs[ref].skip);
+    m.s(" the data is shorter than the blocks its record would promise");
+    return fail(w, w->errbuf);
+}
+
+// A lookup that fails. While measuring it is a missing ROM, to be named. While streaming the file was there when the pack was measured: that is an error.
+bool lost(Writer *w, uint32_t ref)
+{
+    if (!w->dry) return fail(w, "a ROM file vanished after the pack was measured");
+    return note_missing(w, ref);
 }
 
 // plain ROM / part of a list. `expand`: createComp.py's `(parts or mirror)` of a list part after the first, else the mirror flag alone.
@@ -155,12 +207,12 @@ bool next_machine(Writer *w)
             Calc c;
             if (w->sub == 0) {
                 if (!rom_calc(w, ref, false, false, &c)) {
-                    if (w->err) return false;
-                    note_missing(w, ref);
+                    if (w->err || !lost(w, ref)) return false;
                     w->pc += 4;
                     continue;
                 }
                 const uint32_t blocks = (c.file_size + BLK - 1) / BLK;
+                if ((uint64_t)blocks * BLK != c.size) return fail_promise(w, ref, c.fsz);
                 record8(w, o[1], 1, blocks & 0xFF, blocks >> 8);
                 if (w->err) return false;
                 seg_bytes(w, w->rec, 8);
@@ -185,8 +237,7 @@ bool next_machine(Writer *w)
                     Calc c;
                     const uint32_t ref = u16(o + 3 + 2 * i);
                     if (!rom_calc(w, ref, true, i > 0, &c)) {
-                        if (w->err) return false;
-                        note_missing(w, ref);
+                        if (w->err || !lost(w, ref)) return false;
                         missing = true;
                     } else {
                         total += c.size;
@@ -212,8 +263,7 @@ bool next_machine(Writer *w)
             const uint32_t ref = u16(o + 9);
             Calc c;
             if (!lookup(w, ref, &c)) {
-                if (!w->dry && w->sub) return fail(w, "a ROM file vanished between the lookup and the read");
-                note_missing(w, ref);
+                if (w->err || !lost(w, ref)) return false;
                 w->pc += 11;
                 continue;
             }
@@ -375,6 +425,7 @@ void reset_cursor(Writer *w)
     w->pc = w->sub = 0;
     w->segk = SEG_NONE;
     w->fw_phase = 0;
+    w->given = 0;
     w->err = 0;
     w->errmsg = nullptr;
 }
@@ -452,6 +503,7 @@ int writer_firmware(Writer *w, int region, const Io *io, Missing *miss, uint32_t
                 const uint32_t ref = u16(o + 2);
                 Calc cc;
                 if (!lookup(w, ref, &cc)) {
+                    if (w->err) { *miss_n = w->mn; return PACK_ERROR; }
                     note_missing(w, ref);
                 } else {
                     nrec++;
@@ -502,7 +554,10 @@ uint32_t writer_read(Writer *w, uint8_t *dst, uint32_t cap)
     uint32_t n = 0;
     while (n < cap && !w->err) {
         if (w->segk == SEG_NONE) {
-            if (!next_seg(w)) break;
+            if (!next_seg(w)) {
+                if (!w->err && w->given + n != w->total) fail(w, "the pack ended at another size than it was measured");
+                break;
+            }
             continue;
         }
         if (w->segk == SEG_BYTES) {
@@ -541,6 +596,10 @@ uint32_t writer_read(Writer *w, uint8_t *dst, uint32_t cap)
             if (w->spos == w->seglen) w->segk = SEG_NONE;
         }
     }
+    w->given += n;
+    if (!w->err && w->given > w->total) fail(w, "the pack is longer than it was measured");
+    // everything handed out: the table must be at its end too (a stream that is longer than measured is an error, not a silent cut)
+    if (!w->err && w->given == w->total && w->segk == SEG_NONE && next_seg(w)) fail(w, "the pack is longer than it was measured");
     return n;
 }
 

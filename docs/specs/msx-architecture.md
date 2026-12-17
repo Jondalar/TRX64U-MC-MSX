@@ -354,21 +354,28 @@ accepted and `:380` steps on `ready && ~rd`; the tape uses the same `ready` (`ms
   its folder on `sys.path` explicitly (`runpy`): `-I` drops the script's folder and `createComp.py:8` imports `tools`. It writes
   `app/lib/machines.inc`: per machine name, vendor, generation, region, VDP, the ROM-independent records as bytes, each ROM reference
   (SHA1, openMSX name, skip, size attribute, mirror flag, position), the keyboard tables deduplicated (2 layouts, 29 character tables,
-  ~23 KB). ~100 KB of the 1 MiB app image. CIEL_TURBO, OPM and YM2148 records are left out.
+  ~23 KB). About 98 KB of constants plus about 8 KB of code in the app image (limit of a large core's app: 4 MiB, `cor_pack.py` `LARGE_APP_MAX`; the 1 MiB of `U2A3_IMAGE_MAX` is the limit of a `.u2a` library image, not of this app). Not linked yet: WP9 measures the real image end. CIEL_TURBO, OPM and YM2148 records are left out.
 - `app/lib/msxpack.cc` reproduces the ROM-dependent steps and streams the pack into staging in steps (`slot_steps`, SDK base 4.2).
 - **Firmware pack:** not made by `createComp.py` (it skips `fwConfig` files) but by `tools/CreateMSXpack/createDev.py` (vendored by the WP1 fix): 16 byte
   header, a 256-entry directory by fixed IDs (`memory_upload.sv:1044`, `:1070-1071`: `DDR3_BASE_FW_ADDR + 0x10 + FW_ID*4`; IDs from `vampier.db` byte 4, fixed by
   `cart_device.json`; an ID without a configuration points at the empty one), the configurations (6 byte records), the ROM address table, the ROMs, a name table.
   It holds every ROM-mapper configuration, not only firmware ROMs. A firmware ROM that is missing is not marked: `createDev.py` leaves that ROM record out and the
-  writer does the same and names the file (open: it is a cartridge that then has no ROM). Which configurations are in is `msxscope.FIRMWARE_OUT` (decision 1, open).
-- Table as built (WP8): 252 machines, 97,619 bytes (ops 32,373; ROM references 20,448; strings 15,312; keyboard 23,404; firmware 1,754; names 1,304).
+  writer does the same and names the file. The cartridge does **not** then have no ROM: in `memory_upload.sv` the blocks of the cartridge were cleared to RAM entry 0, no ROM
+  record sets their address, and the mapper record (`BLOCK_MAPPER` -> `STATE_SET_LAYOUT`) maps that entry, which is the first memory of the machine pack (normally its BIOS ROM); no
+  error is raised. What the app does with the list of missing files is open (msx.md section 5, with decision 1). Which configurations are in is `msxscope.FIRMWARE_OUT` (decision 1, open).
+- Table as built (WP8): 252 machines, 97,619 bytes (ops 32,373; ROM references 20,448; strings 15,312; keyboard 23,404; firmware 1,754; names 1,304; machine records 3,024).
   `app/tools/msxscope.py` holds what is out (machines by device, devices, firmware).
 - **S5:** `app/tools/s5_oracle.py` runs the vendored `createComp.py` / `createDev.py` in process (`msxoracle.py`, `runpy`; the pack folder on `sys.path`) and
-  `app/tests/test_pack.cc` compares the writer with its output byte for byte in five variants: the 24 C-BIOS machines with the real files (they also equal the
-  packs MSX_MiSTer ships in `tools/CreateMSXpack/MSX/C-BIOS/`), and all 252 machines with generated stand-in ROMs of usual sizes, odd sizes and empty files, and with
-  every third ROM not offered; both firmware packs (EN, JP) with all, one, none of the firmware ROMs. The oracle gets the definition with the out devices and
-  firmware configurations removed and each stand-in's SHA1 written in. A missing file is named; a pack the oracle does not write is not written. Controls: one
-  changed byte, two swapped records, a cut byte, a stale table.
+  `app/tests/test_pack.cc` compares the writer with its output byte for byte in six variants: the 24 C-BIOS machines with the real files, and all 252 machines with generated stand-in ROMs of
+  usual sizes, odd sizes and empty files, with every third ROM not offered, and with ROMs shorter than their definition's skip + size; both firmware packs (EN, JP)
+  with all, one, none of the firmware ROMs. The oracle gets the definition with the out devices and firmware configurations removed and each stand-in's SHA1 written
+  in. A missing file is named (and only files that are not offered); a pack the oracle does not write is not written. A ROM file shorter than skip + size is a
+  `PACK_ERROR` that names the file and both sizes (the oracle writes a pack from it that is whole when the file is a byte short and has a ROM record that promises more
+  than follows when it is a block short); a ROM that goes away, changes size or gets shorter while the pack streams is an error, and a stream ends at exactly the measured
+  size or fails. Scope (S5.6): the oracle also writes every pack from the definition as vendored; the records the strip of Q2's devices took out are pinned (9 machines:
+  8 Yamahas, CIEL Expert-Turbo) and so are the 4 firmware configurations that are out. Controls go through the writer or the table: a changed byte of the writer's
+  output, two of its records swapped, one byte short, an Io that flips a ROM byte (shows at that offset), an Io that cuts a file, machine i against the pack of machine j,
+  a stale table, a strip of more than Q2 (the PPI; the SFG block's ROM and mapper), a firmware directory entry changed.
 
 ### 4.2 Load sequence (the app)
 
