@@ -1,0 +1,669 @@
+# MSX core: architecture and work breakdown (`cores/msx/`)
+
+**Status:** PROPOSED by the Architect, 2026-12-17, revised the same day after the review `docs/specs/msx-architecture-review.md`
+(dispositions in section 10). Input to `docs/specs/msx.md` (D1-D4, Q1-Q6). Nothing built.
+**Evidence:** file:line of code read. Upstream paths are MSX_MiSTer `0aac8a51d36db9fb8ea3cf8cafa68131946982bb` (`rtl/...`, `tools/...`,
+`MSX.sv` at its root), host paths this fork's (`blocks/host/...`, `tools/...`, `ci/...`), SDK paths the pinned 0.6.5 (`.sdk/trx64-sdk-0.6.5/...`).
+The step-1 Vivado entry `bit-msx-47b268e228b57685` (`reports.tar.gz`) was read for the measured baseline. Comments are not evidence;
+section 11 lists those found wrong.
+
+## 0. The five choices that shape everything
+
+1. **The boundary is `msx_system`** (`rtl/msx_system.sv:21`), held by a SystemVerilog shell `rtl/msx_top.sv` under `layer2_msx.v`.
+   Upstream files are vendored unchanged; the few changes we need are patched copies with a `.diff` each (`msx_system.sv`: 3 small
+   changes, 1.3), the trim is our copy of `package.sv` plus stub modules.
+2. **One clock, 21.477273 MHz exact, from the free fifth MMCM**, and the machine on a **BUFGCE-gated copy** of it. A cache miss stops the
+   whole machine; it never sees a latency (3.3). Two overrides open the gate while the menu freezes: a load (machine in reset) and the
+   SRAM save window (4.5).
+3. **VRAM in block RAM, all other system memory in DDR2** (`BRAM_WIDTH = 0`) behind a 16 KiB 2-way write-through cache on `c_*`, with
+   write-combining. The staging port is upstream's `ddram.sv`, unchanged, on the machine clock, behind an Avalon adapter (3.5).
+4. **The app is MiSTer's ARM side**: it builds the machine and firmware packs in DDR2 staging and downloads them as `ioctl_download`
+   does; it speaks Main_MiSTer's NV protocol on `hps_ext_*` and serves every block device (FDD, SRAM) from the SD card (4.5).
+5. **The full scope does not fit one bitstream by estimate, probably not two** (section 6). P3 measures every block and every split in
+   one builder run (OOC variants in our own `cores/msx/build.tcl`, 2.5); then each cut is one decision for Alex with numbers.
+
+---
+
+## 1. P1: source and provenance
+
+### 1.1 Two trees: RTL inside the bitstream key, everything else outside
+
+The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.toml` (`ci/keys.py:38-41`). So:
+
+- **`cores/msx/vendor/msx_mister/`** (in the key): only the RTL that is compiled, at its upstream relative path.
+- **`cores/msx/app/data/msx_mister/`** (outside): machine XMLs, `createComp.py`, `tools.py`, `*.json`, `Extension/CART_FW_{EN,JP}.xml`,
+  `tools/CreateCRC/{vampier.db,createDB.py,romtypes.json,mappersOverride.txt}`, the 19 C-BIOS 0.34 ROMs, the upstream `LICENSE`.
+- **`cores/msx/app/data/`**: `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE` (C-BIOS's BSD-2 text from the C-BIOS project, not in MSX_MiSTer),
+  `MANIFEST.sha256` (sha256 + size of every vendored file of both trees, the commit on line 1). Our tools: `cores/msx/app/tools/`.
+- A DB refresh, an XML fix or a notice edit then moves no bitstream key.
+
+| Group (`vendor/msx_mister/rtl/...`) | Files | Licence (headers read) |
+|---|---|---|
+| Machine | `msx_system.sv` (vendored pristine, compiled as patched copy, 1.3), `msx.sv`, `msx_cpu.sv`, `system_memory.sv`, `memory_upload.sv`, `msx_config.sv`, `nvram.sv`, `nvram_hps.sv`, `blockDevMux.sv`, `cfg_report.sv` (inside `ifdef MSX_CFG_REPORT`, `msx_system.sv:302`, not built), `clock.sv`, `lib/crc32.sv`, `lib/reset_sync.sv`, `package.sv` (pristine; compiled as our copy) | Molekula GPL-3.0-or-later; `crc32.sv` no header |
+| Slots, mappers | `msx/msx_slots.sv`, `msx/msx_slots/{subslot,mappers}.sv`, `msx/msx_slots/mappers/*.sv` except the stubbed (1.3) | GPL-3.0-or-later; `megaram.sv` ESE |
+| Devices | `msx/devices.sv`, `msx/sound_mix.sv`, `msx/devices/*.sv` except the stubbed | GPL-3.0-or-later |
+| CPU | `peripheral/CPU/tv80.sv`, `tv80a.sv`, `tv80_alu.sv`, `tv80_mcode.sv`, `tv80_reg.sv` (the core is `TV80a`, `msx_cpu.sv:274`); **not** `tv80n.sv` | **Daniel Wallner's T80 licence** (BSD-style; "Redistributions in synthesized form must reproduce the above copyright notice", `tv80a.sv` header) |
+| VDP | `peripheral/VIDEO/VDP/*.sv`, `peripheral/VIDEO/VDP18/*.sv` | VDP: ESE (14 files); `vdp_ram.sv` no header; `vdp_access_slots.sv` no header, "after openMSX" (`:1-4`): licence asked of upstream (1.4); VDP18 BSD-style (Arnim Laeuger) |
+| Sound | `peripheral/SOUND/scc_wave.sv`, `.../jt49/hdl/**` + `LICENSE`, `.../ikaopll/src/**` (without `IKAOPLL_tb.sv`) + `LICENSE` | `scc_wave.sv` ESE; jt49 GPL-3.0; IKAOPLL BSD-2 (its `LICENSE`, modules without header) |
+| Disk | `peripheral/FDC/package.sv`, `.../FDC/WD279x/*.sv`, `.../FDC/TC8566AF/*.sv`, `.../FDC/modem/*.sv`, `.../FDD/*.sv` | WD279x, FDD GPL-3.0-or-later; TC8566AF, modem **GPL-3.0-only** |
+| Peripheral | `peripheral/{jt8255.v,keyboard.sv,ps2mouse.sv,rtc.sv,tape.sv,flash.sv,ddram.sv}`, `peripheral/UART/uart_rx.sv`, `peripheral/{kbd.mif,kbd_pc.mif}` | `jt8255.v` **MIT**; `tape.sv` **GPL-2.0-or-later**; `rtc.sv` ESE; `ddram.sv` GPL-3.0-or-later (Sorgelig); `uart_rx.sv` GPL-3.0-or-later; `ps2mouse.sv` no header, "after MSX-old_MiSTer ps2mouse.v" (`:1-2`): that file's licence is read in WP1; others GPL-3.0 |
+
+`uart_rx` is vendored because `msx_system.sv:247` instantiates it; its input is tied idle.
+
+### 1.2 Left out (never copied)
+
+- MiSTer framework: `sys/`, `MSX.sv`, `MSX.qsf/qpf/sdc/srf`, `rtl/pll*`, `rtl/peripheral/sdram.sv`, `rtl/peripheral/bram.vhd` (Altera
+  `altsyncram`), `rtl/led_overlay*`, `rtl/midi_port.sv`, `rtl/spi_divmmc.sv`, every `*.qip`.
+- Out of scope (Q2): `peripheral/SOUND/{jt51,opl4}/**`, `msx/devices/{opm,ym2148,msx_midi,ocm,s1990,turbor_pcm,turbor_pause,systimer}.sv`,
+  `peripheral/UART/` except `uart_rx.sv`, `msx_slots/mappers/{mfrsd,yamanooto,ocm_ipl,turbor_fdc,dram,eseRam}.sv`. `eseRam.sv` is the OCM's
+  MegaSD (`mappers.sv:308-316`, enabled only by `ocm_megaSD_enable`); `ocm.sv` (ESE) is not in the tree.
+- `tv80n.sv` (not instantiated; it names a `tv80_core` that does not exist), every test bench (`rtl/**/tb/`), every ROM-like file except
+  the C-BIOS set (`tools/*/*.rom`, `ROM/ocm/`, `CreateKeyMap/*.bin`, `releases/*.rbf`). S1 refuses `*.rom|bin|dsk|cas|mx1|mx2|rbf`
+  outside the C-BIOS list.
+
+### 1.3 Changed copies, stubs, generated files
+
+- `cores/msx/rtl/msx_package.sv` (+ `.diff`): `package.sv` with the parameters of 2.2. Both declare `package MSX`; only ours is in `rtl`.
+- `cores/msx/rtl/patched/msx_system.sv` (+ `.diff`), three changes:
+  1. `:558` `.block_device(block_device_FDD[2*fi:2*fi+1])` becomes `.block_device(block_device_FDD)` (the slice of an interface array is
+     the construct Vivado is most likely to refuse; with one FDC it is the whole array, `:44`). Guard: a generate-if that instantiates
+     the missing module `msx_requires_n_fdc_1` when `N_FDC != 1`, which both Verilator and Vivado refuse (no reliance on `$error`).
+  2. Three outputs: `nv_busy = nv_hold || nv_pause` (`:132`, `:449-450`), `upload_busy` (`:146`) and `nv_dirty` (from the patched
+     `nvram.sv` below): the save window (4.5) and the load sequence (4.2) need them, and nothing else outside shows them.
+  3. Only if a variant without the V99 is chosen (section 6): a VRAM parameter that builds `vram_lo` with 14 address bits and no `vram_hi`
+     (`:385-400`; the TMS writes `we_lo` and reads `q_lo` only, `tms.sv:54-55,79`): 4 RAMB36.
+- `cores/msx/rtl/patched/nvram.sv` (+ `.diff`): one output `nv_dirty = |flush` (`nvram.sv:221`, dirty owners that can be saved), so the app
+  knows "something to save" without opening the gate (4.5).
+- `cores/msx/rtl/stub/*.sv`: same module name and ports, idle outputs: `dev_YM2148`, `dev_msx_midi`, `dev_ocm`, `dev_s1990`,
+  `dev_turbor_pcm`, `dev_turbor_pause`, `dev_systimer`, `dev_opm`, `dev_opl4` (`devices.sv:136,150,164,178,248,414,422,429,494`),
+  `mapper_mfrsd`, `mapper_yamanooto`, `mapper_ocm_ipl`, `mapper_turbor_fdc`, `mapper_dram`, `mapper_eseRam` (`mappers.sv:111,173,276,294,308,329`).
+- `cores/msx/rtl/msx_ram.sv`: `spram`, `dpram`, `dpram_dif` with `bram.vhd`'s names and generics, inferred, one write port each, byte
+  lanes with constant indices. `cores/msx/app/tools/mif2mem.py` makes `rtl/gen/kbd.mem`, `kbd_pc.mem`; committed, regenerated and compared by S1.
+- P14 later adds patched copies the same way. The vendored tree itself never changes.
+
+### 1.4 NOTICE, PROVENANCE, LICENSING
+
+- `NOTICE`: upstream, commit, the groups of 1.1 with each licence, what was left out, every patched copy with its diff, the header-less
+  files and how each is read. **Reproduced in full** (their binary clauses): the ESE terms (`ESE-NOTICE`, the Japanese text and the
+  reference translation, `vdp.sv:5-56`), Wallner's T80 notice, IKAOPLL's BSD-2, Laeuger's VDP18 notice, jt8255's MIT, C-BIOS's BSD-2.
+  These files go into the core folder through `.cor` record 8 and are linked from the release text.
+- Root `PROVENANCE.md`: one row per group; vampier.db: no data licence found, the source dump is not in the repository because it holds
+  personal data (`tools/CreateCRC/README.md:139-140`), removed if the author objects (D4).
+- Root `LICENSING.md`: GPL-3.0 combination (TC8566AF and modem are GPL-3.0-only); ESE parts no sale and no commercial use without
+  written permission; BSD/MIT parts keep their notices; `tape.sv` GPL-2.0-or-later combines under GPL-3.0.
+- **Open, before the release text is final:** `vdp_access_slots.sv` (no header, fitted after openMSX) is asked of MSX_MiSTer upstream;
+  until answered it is read as GPL-3.0-or-later (the repository `LICENSE`). Asking is an outward step: the orchestrator does it with Alex's OK.
+
+### 1.5 S1
+
+`ci/lint.sh core:msx` runs the app's host tests on GitHub too; `ci/` is upstream's. So S1 is `cores/msx/app/tests/test_vendor.cc`: the
+manifest over both trees, no unlisted file in `vendor/` or `app/data/msx_mister/`, the ROM-name rule, the `.mem` regeneration, every
+`.diff` applied to the vendored file equals our copy (compared by applying, not by diff text). Control: a copy with one byte flipped fails.
+
+---
+
+## 2. P2/P3: the machine, its trim, clocks, fit
+
+### 2.1 What replaces MiSTer around `msx_system`
+
+`msx_system`'s ports are interfaces, interface arrays and package structs (`msx_system.sv:22,44-45,64-67`); `tools/build_core.tcl:82`
+reads a `.v` without `-sv` and `:84` reads `layer2` as plain Verilog. So `rtl/msx_top.sv` (SV) holds the interface instances, the patched
+`msx_system`, `blockDevMux`, `clock.sv`, `ddram.sv`, and exposes flat ports; `layer2_msx.v` (Verilog) instantiates `msx_top` and our `.v` blocks.
+The `rtl` list of `core.toml` names packages first (`FDC/package.sv`, `msx_package.sv`, `vdp_package.sv`, `vdp18` packages), each file
+is read separately in list order (`build_core.tcl:81-83`).
+
+| `msx_system` port (`msx_system.sv:22-80`) | MiSTer source | Ours |
+|---|---|---|
+| `clock_bus` | `pll` + `clock.sv` | `clock.sv` vendored unchanged on the gated clock (its power-up phases `:25-26` stay as upstream's benches see them); `clk_mem` = the same clock (`flash.sv:27` never uses it) |
+| `rst_core_async`, `status[0]` | `RESET`, OSD | MMCM lock; CTRL reset hold (the app's `init`) drives `status[0]` |
+| `status[127:0]`, `osd_status`, `status_menumask`, `info_req`/`info` | hps_io OSD | 16 bytes the app writes; `status[27]` held 0 (upstream's "Pause when OSD open", `msx_config.sv:103-104` -> `devices.sv:441`; our halt replaces it, and `osd_status` also feeds it); `status_menumask` (`:150-159`) and `info` readable; `info_req` latched in STATUS until read (`nv_saved`, `:162`); `osd_status` and `status[38]` driven by the save window (4.5) |
+| `ps2_key`, `ps2_mouse`, `joy[2]` | hps_io | `rtl/msx_input.v` (P11) |
+| `ioctl_download/index/addr`, `sdram_sz` | hps_io | registers (3.5); `sdram_sz` = 32 MiB, value 1 (`memory_upload.sv:164-167`; with `BRAM_WIDTH = 0` the limit is 32 MiB + 1 byte, harmless) |
+| `rtc[64:0]` | hps_io RTC | registers from `wall_time` (P12) |
+| `hps_ext_*` (`:481-496` to `nvram_hps`) | Main_MiSTer `support/msx` on EXT_BUS | **EXT port** in `msx_regs`: 16-bit `io_din`, strobe, enable, `io_dout`/`dout_en` readback, machine side on `msx_clk`, CDC by toggles; the app plays the protocol (4.5) |
+| `block_device_FDD[2]`, `block_device_NV[3]`, `img_*` | hps_io SD sector protocol | `blockDevMux.sv` vendored; its hps side to `rtl/msx_hps.v`, a sector service through a DDR2 sector buffer (4.5, P7) |
+| `video_bus` | video mixer | `rtl/msx_fbw.v`, RGB565 on `e_*`; publishes no frame while halted |
+| `audio_L/R` | audio out | `rtl/msx_audio.v`; silent while halted |
+| `memory_bus_sdram_ch1..3`, `wave_bus_sdram_ch4`, `cpu_*` hints | `sdram.sv` | `rtl/msx_mem.v` + `rtl/msx_ddr.v` (3.4); ch4 idle |
+| `ddram` byte port | `ddram.sv` on the core clock (`MSX.sv:602`) | `ddram.sv` unchanged on `msx_clk` + `rtl/msx_avl.sv` (3.5) |
+| `uart_*`, `tape_adc`, `ext_SD_card_bus`, `led*`, `pause` (output) | MIDI, ADC, SD | idle / into STATUS |
+
+### 2.2 The trimmed device set
+
+`msx_package.sv` (our copy of `package.sv:615-637`), the full-scope set that P3 measures first:
+
+| Parameter | Upstream | Ours | Why |
+|---|---|---|---|
+| `BRAM_WIDTH` | 18 | **0** | 3.1 (`system_memory.sv:42-43`: `in_bram` false, `:214` no BRAM) |
+| `N_OPLL` | 2 | 2 | machine MSX-MUSIC (15 MSX2+) + FM-PAC; 1 is a lever (6) |
+| `N_OPM`, `N_OPL4` | 1, 1 | 0, 0 | Q2 |
+| `N_SCC` | 2 | 2 | SCC cartridges in both slots; 1 is a lever |
+| `N_PSG`, `N_MEM_MAPPER` | 2, 2 | 1, 1 | second copies only for Yamanooto / MFRSD (`CART_FW_EN.xml:94,287`) |
+| `N_DAC`, `N_LATCH_PORT`, `N_RESET_STATUS`, `N_FDC`, `N_TC8566AF` | 2, 3, 1, 1, 1 | same | |
+
+`dev_ciel_turbo` stays (shares `matsushita.sv`); the pack never enables CIEL_TURBO, OPM or YM2148 (4.1). R800 logic in `tv80a`/`msx_cpu`
+stays until a lever removes it (6).
+
+**Census of the 252 in-scope definitions** (`python3 -I` over the XMLs; the reviewer's count agrees): MSX1 131 (TMS99xx, PSG, PPI, WD2793 7,
+KANJI 3, LATCH_PORT 2); MSX2 102 (V9938, RTC 90, MEM_MAPPER 65, WD2793 59, S1985 35, KANJI 22, RENSHA 3, MATSUSHITA 2, KANJI12 2, TC8566AF 2);
+MSX2+ 19 (V9958, OPLL 15, RESET_STATUS 17, WD2793 7, TC8566AF 6, MATSUSHITA 6, RENSHA 7, KANJI 9, S1985 2, CIEL_TURBO 1). No MSX2 has OPLL.
+TC8566AF: FS-A1F, FS-A1FM, FS-A1FX, FS-A1WX, FS-A1WSX, PHC-70FD, PHC-70FD2, AX370. Every CPU Z80, `cpu_frequency` 0.
+
+### 2.3 Clocks
+
+| Clock | Source | Frequency | Holds |
+|---|---|---|---|
+| `msx_free` | fifth MMCM (host: `top.v:180,208,234`, `hdmi_out.v:107`; step-1 `utilization.rpt:167` MMCME2_ADV 4/5) from `cpu_clk`, DIVCLK 5, MULT_F 47.25, CLKOUT0_DIVIDE_F 44 (PFD 20, VCO 945 MHz), BUFG | 21.477273 MHz (0 ppm to 6 x 315/88) | cache lookup, miss handling, the gate logic, save window FSM |
+| `msx_clk` | BUFGCE of the same output, CE = `run` (3.3) | same, gated | all of `msx_top`, the capture sides of writer/audio/input/sector service/EXT port, `ddram.sv` + the adapter's machine side |
+| `ui_clk` | host, 75 MHz (`ddr2_lean.v:75-77`) | | `msx_ddr`, the adapter's and writer's DDR2 sides |
+| `cpu_clk` | host, 100 MHz | | register window, JTAG read |
+| `mclk` | host, 12.2887 MHz, `audio_sample_en` 48.003 kHz | | audio output |
+
+MMCM per core-guide: `RST = cpu_rst`, domain in reset until `LOCKED`, a status bit. `msx_free`/`msx_clk` are one clock for timing; the MMCM
+output is its own asynchronous group in `cores/msx/msx.xdc` (as `gameboy.xdc`). BUFGCTRL 16/32 used (`utilization.rpt:165`), we add 2.
+
+### 2.4 Fit: the estimate (replaced by P3)
+
+Measured baseline, step-1 entry (read): **host + example 13,236 LUT** (`utilization.rpt:35`), 17,212 FF, 26.5 tiles = 19 RAMB36 + 15 RAMB18,
+of which the example holds 2 RAMB36 (`vivado.log` final mapping: `l2/pixw/lb_reg` 128 x 128), so **the host holds 17 RAMB36 + 15 RAMB18**;
+35 DSP (`:121`); WNS +0.084 ns. The highest total that ever routed here: 87.27 % = 28,450 LUT (C128, T142); above ~80-85 % routing is luck.
+
+| Block | LUT | Basis |
+|---|---|---|
+| host + example | 13,236 | measured |
+| our glue, net of the example's it replaces (registers, writer, hub, cache, adapter, sector service, EXT port, input, audio) | +1,500 .. 2,500 | NES glue 1,569 (T142), ZX glue 2,667 (T116) |
+| `TV80a` + `msx_cpu` | 2,700 .. 3,300 | reviewer's yosys: TV80a 2,639 LUT, 1 DSP |
+| ESE V9938/V9958 | 2,000 .. 3,000 | bounded by OCM's whole `emsx_top` 6,374 (ohrz) |
+| `vdp18` | 600 .. 1,000 | |
+| IKAOPLL x2 | 2,200 .. 2,400 | reviewer's yosys: ~990 LUT + 137 SRL16, 3 DSP each |
+| jt49, SCC x2, DAC x2, `sound_mix` | 1,100 .. 1,700 | jt49 yosys 301 |
+| WD2793 + FDD + modem | 1,500 .. 2,500 | |
+| TC8566AF | 1,500 .. 3,000 | 4,520 lines |
+| `memory_upload` + CRC | 1,500 .. 2,500 | tables with one write each (`memory_upload.sv:220-226`; their `ramstyle = "MLAB"` is Altera's and Vivado ignores it) |
+| slots + 30 mappers, other devices, keyboard, mouse, nvram, nvram_hps, blockDevMux, tape | 4,800 .. 7,600 | |
+| **total** | **32,600 .. 42,700** (100-131 %) | core side 19,400 .. 29,500 against 15,214 of headroom to the best routed total |
+
+15,214 = 28,450 - 13,236 is headroom to the best routed total, not what has routed beside a host: the C128 put ~17.0k beside an 11.4k
+host (T142). The total is the ceiling. My first version (35-51k) counted the example's glue twice and IKAOPLL high. The conclusion holds and is stronger: even the low end is
+~4,200 LUT above anything that has routed. DSP: 35 + ~10 of 120, no limit.
+
+**Block RAM** (tile = 1 RAMB36 or 2 RAMB18):
+- Host 17 RAMB36 + 15 RAMB18. If every host RAMB18 sits alone in a tile, **43 whole tiles** remain for RAMB36 and 15 halves for RAMB18;
+  if they pair up, 50 whole tiles. So 50.5 tile-equivalents are left, of which only **43 whole tiles are certain**.
+- Need, full set: VRAM 32 (`msx_system.sv:385,393`, 2 x 64K x 8) + cache data 4 (512 x 256, both ways read at once) + writer line buffer 2
+  (128 x 128) + track buffer 2 (`track_buffer.sv:143`, 8K x 8) + `pc_rom` 2 (`keyboard.sv:82`, 4K x 16) = **42 RAMB36**, plus 4-9 RAMB18
+  (cache tags 512 x 30, `kbd_ram` `:73`, `chr_ram` `:92`, `nvram.sv:156`, `vdp_ram.sv`, `scc_wave.sv` if not LUTRAM). Worst case 42 of 43
+  whole tiles, the RAMB18s in the free halves: **it fits with one whole tile spare**, nothing more.
+- Levers: a direct-mapped 8 KiB cache (512 x 128 = 2 RAMB36, saves 2); an 8 KiB 2-way cache saves nothing (256 bits wide = 4 RAMB36 at any
+  depth); 16 KiB needs at least 4 RAMB36 by capacity (131,072 bits > 2 x 36,864). Keyboard character mode (`pc_rom`) saves 2. An MSX1
+  variant needs 16 KiB VRAM (4 RAMB36), saving 28.
+
+### 2.5 P3: how the per-block numbers are produced and published
+
+A green builder run publishes `timing.rpt`, `utilization.rpt`, `route_status.rpt`, `wns.txt` (`ci/bits.py:36`) and `vivado.log`
+(`reports.tar.gz` of the step-1 entry); `build_core.sh:87` copies no hierarchical report, and `utilization_hier_synth.rpt`
+(`build_core.tcl:94`) stays on the builder. A failed run publishes what it left as `bitlog-*` (`docs/upstream/pipeline.md:100`).
+
+**Chosen: our own `cores/msx/build.tcl`** (fork-owned path; `build_core.sh:76-77` takes it before `tools/build_core.tcl`):
+1. **Measurement variants first, out of context.** For each entry of `cores/msx/measure/variants.tcl` (a name, a file list delta and
+   defines: `full`, `msx1`, `msx2`, `msx2_wd`, `msx2_tc`, `full_opll1`, `msx2_wd_opll1`, `no_r800`, ...): `create_project -in_memory`, read
+   the list, `synth_design -mode out_of_context -top msx_top`, `report_utilization -hierarchical -hierarchical_depth 10`, `close_project`.
+   Each table is `puts` into `vivado.log` **before** the flat flow starts. Five to eight variants of ~20k LUT add an estimated 40-80 min to
+   the 180-min limit (`trx64.toml` `[vivado] timeout_minutes`); the list is cut if the first run shows otherwise.
+2. **Then upstream's flow unchanged,** sourced at global level (`source ../tools/build_core.tcl` at the top of `build.tcl`, a top-level
+   `catch` around it; not inside a proc: `build_core.tcl:18-20` sets `bdir`, `stop` as globals and `impl_pass` reads `$::stop`, `:106`).
+   It ends without `exit` and `return`s at `TRX_STOP synth` (`:96`).
+3. **After it:** the flat design's `report_utilization -hierarchical` (which also gives the host's own blocks: JTAG debug master,
+   network) and the OOC tables are appended to `$bdir/utilization.rpt`; on an error the error is raised again so the run stays red.
+
+**The variant the flat flow builds moves the key.** Only `blocks`, `features`, `defs`, `rtl`, `layer2_extra` of `core.toml` are key fields
+(`ci/keys.py:35`); any other field, or `build.tcl` reading the staged `core.toml`, moves no key, and `ci/builder_bits.sh:21` answers "in
+the cache already". So a variant is named by `defs` (`MSX_V_<name>`, reaching Vivado as `TRX_DEFS`, `build_core.sh:83`) plus its `rtl`
+delta (stubs in the list); `build.tcl` takes the variant from `$::env(TRX_DEFS)`; `measure/variants.tcl` lies under `cores/msx/` (keyed).
+
+**Where the numbers arrive.** The flat flow builds the variant most likely to route, but at the middle of 6.2 even `msx1` is ~2,200 LUT
+over, so a red run is planned for:
+- green: the entry `bit-msx-<key>` (`bits.py:129-135`: `utilization.rpt` with the appended tables, `vivado.log.gz`), read with
+  `gh release download bit-msx-<key> -R Jondalar/TRX64U-MC-MSX`;
+- red (place, route or WNS < 0: `build_core.sh:90-94`; `builder_bits.sh:23` then stops before `bits.py stage`): the builder's pre-release
+  `bitlog-msx-<key>-<n>` in this repository with `vivado.log.gz` and the reports (`docs/upstream/pipeline.md:99-104`); the status
+  `builder/bits-msx` links it. The OOC tables are in that log because they are written before the flat flow. This channel has never been
+  used in this fork: if a red run leaves no bitlog, the fallback is a run whose flat flow builds the example's picture path (a define
+  `MSX_V_MEASURE` in `layer2_msx.v` that leaves `msx_top` out), which routes as step 1 did, with every MSX number from OOC.
+
+**First Vivado contact in WP2, not WP4.** `build.tcl` starts in WP2 with one OOC entry (`full` against `msx_top`) and the unchanged flow on
+the example's layer2 still in place, so the run stays green (step 1 took 5 min 13 s, synthesis 2 min 46 s) and Vivado's verdict on the
+shell, the interface-array ports (`msx_system.sv:44-45`) and the packages comes before WP3 builds on them.
+
+Rejected: a failing-on-purpose build as the plan (only one configuration per run); a pull request first (it would block P3 on upstream). Requested of core-example all the same, so every fork gets it: `tools/build_core.sh:87` copy and `ci/bits.py:36` `REPORTS`
+gain `utilization_hier_synth.rpt` (section 12). Local checks before every push: Verilator `--lint-only` of the exact list
+(`cores/msx/sim/lint.sh`), `tools/build_core.sh msx --stage-only`, `ci/lint.sh core:msx`, `cores/msx/sim/l2/l2.sh`. Vivado only on the builder.
+
+---
+
+## 3. P4: memory
+
+### 3.1 BRAM or DDR2
+
+VRAM in block RAM: both VDPs share it (`devices.sv:108-116`) and read it in fixed slots; through a cache a bitmap screen (SCREEN 8 reads
+54 KB a frame) would stall the machine ~10 %. System memory (RAM, ROMs, cartridge images, SRAM, Kanji ROMs) in DDR2, `BRAM_WIDTH = 0`.
+The small RAMs stay where upstream puts them (2.4).
+
+### 3.2 The DDR2 map (byte addresses)
+
+The app reaches `0x01000000 + off` up to `0x03FFFFFF` (`api.md` 4.15.7); above `0x04000000` only the core's gateware.
+
+| Range | Size | Use |
+|---|---|---|
+| `0x00000000-0x00FFFFFF` | 16 MiB | the base: app, heap, stacks, and its fixed drive/cartridge areas `0x00EA8000-0x00EFFFFF` (`api.md` 4.15.11) |
+| `0x01000000-0x01AFFFFF` | 11 MiB | not used by this core |
+| `0x01B00000-0x01B00FFF` | 4 KiB | reserved: `DDR3_INFO` of `cfg_report`, built only with `MSX_CFG_REPORT` (`msx_system.sv:302-321`); our `defs` is empty |
+| `0x01B10000-0x01B1FFFF` | 64 KiB | sector buffer of `msx_hps` |
+| `0x01B20000-0x01BFFFFF` | 896 KiB | reserved for P14 (CPU and device state) |
+| `0x01C00000-0x01FFFFFF` | 4 MiB | four frame buffers of 1 MiB (576 x 576 x 2 = 648 KiB used each) |
+| `0x02000000-0x023FFFFF` | 4 MiB | staging: machine pack (index 1) |
+| `0x02400000-0x025FFFFF` | 2 MiB | staging: firmware pack (index 2); holds without MoonSound's 2 MiB `yrw801.rom` and MFRSD, both out |
+| `0x02600000-0x026FFFFF` | 1 MiB | staging: `vampier.db` (index 6, 65,208 bytes) |
+| `0x02700000-0x027FFFFF` | 1 MiB | staging: cassette (index 5, `msx_system.sv:500,512`) |
+| `0x02800000-0x02FFFFFF` | 8 MiB | staging: cartridge A (index 3) |
+| `0x03000000-0x037FFFFF` | 8 MiB | staging: cartridge B (index 4) |
+| `0x03800000-0x03FFFFFF` | 8 MiB | P14 transfer window (3.4: chunked copy) |
+| `0x04000000-0x05FFFFFF` | 32 MiB | system memory, core only |
+| `0x06000000-0x07FFFFFF` | 32 MiB | not used |
+
+Limits: a cartridge image up to 8 MiB a slot (upstream 16 MiB, `package.sv:612`; larger is refused with a message), a cassette up to
+1 MiB. System memory worst case: machine ~2.2 MiB + 2 x 8 MiB cartridges + firmware RAM < 21 MiB of 32. The core writes only at or above
+`0x01B00000`, so no write toggles the RISC-V cache flush (`ddr2_port.v:212`: below 16-bit word `0x0750000` = byte `0x00EA0000`), and the app reads
+the core's buffers coherently (`blocks/host/rv_dcache.vhd:33,198`: addresses from `0x00EA0000` are not cached).
+
+### 3.3 The pacer: stop the whole machine on a miss
+
+Upstream's CPU takes `memory_bus.q` without a ready (`msx.sv:227-230`); with BRAM the byte is there one clock after the address
+(`system_memory.sv:69,214`); `sdram.sv:177-183` starts ch1 on a rising `ram_cs`.
+- **`ext_wait` rejected:** it is `/WAIT` and hold of the CPU (`msx.sv:187` -> `msx_cpu.sv:269,281`): wait states move the CPU against VDP,
+  PSG and interrupts, so the result would depend on the DDR2 latency.
+- **Clock-enable pacer rejected:** every flip-flop would need our enable (`clock.sv:61-70` and the VDP make their own enables).
+- **Clock pacer chosen:** `msx_clk` is a BUFGCE copy (the host's own pattern, `top.v:195-202`). Edge k: address and `ram_cs` out. Edge k+1
+  (`msx_free`): tag and data RAMs take the address; compare after it. Hit: `q` before edge k+2, the earliest sample. Miss: `run` falls
+  before k+2, the line comes, `run` rises, edge k+2 sees the right `q`. CE path: tag RAM clock-to-out + compare + route, 46.6 ns.
+
+**The gate:** `run = locked && !(lookup && miss) && !wq_full && !(halt && !hold_reset && !nv_win)`, combinational from the compare.
+STATUS shows `gate_open = !(halt && !hold_reset && !nv_win)` (without the miss term): the app uses the EXT port only while it is set (4.5).
+- `halt = c64_halt_req | mc_halt_s[1] | machine_ctl[1] | ctrl[1]` (never `app_pause`).
+- `hold_reset` (the app's reset hold, a load): the machine is in reset, the loader works, so the gate stays open under the menu freeze.
+- `nv_win` (the save window, 4.5): the gate stays open while `nvram` saves, the CPU held by `nv_pause`.
+- Everything on `msx_free` that takes a signal from `msx_clk` acts only on clocks where `run` was 1 (no double count during a stall).
+- While `halt`: the writer publishes no frame, the audio is silent.
+- Audio is made in machine time, taken one sample per `audio_sample_en` (zero-order hold when empty); pitch and the RTC slow by the
+  held share (expected < 1 %; SNES 1.08 %, T142).
+
+### 3.4 Cache and DDR2 hub
+
+- **Cache** (`msx_mem.v`, `msx_free`): 16 KiB, 2-way, 16-byte lines (one `c_*` word), 512 sets, LRU bit; data 512 x 256 (4 RAMB36), tags
+  0.5 tile. Write-through, no allocate on a write miss, update on a hit.
+- **Channels through the one cache:** ch1 machine and loader (`memory_bus_upload`, `sdram_ready` = queue has room, `memory_upload.sv:926`),
+  ch2 the flash programmer (`flash.sv`: **busy** for flash cartridges, `ascii16x.sv:52-59`, `kuc.sv:84-87`, FW IDs 57 and 24), ch3 the
+  nvram backup; ch2/ch3 with the req/ready/done handshake of `sdram.sv:186-200`, served in clocks without a ch1 lookup. Every writer of
+  system memory goes through `system_memory` (`msx_system.sv:361`, the flash programmer `:332` included), so the channels stay coherent.
+- **Write queue, in order, with combining:** 16 entries, gray FIFO to `ui_clk`. A write to the line of the youngest queued write merges
+  into it (byte mask); it is closed by a write to another line, a fill (so a fill after a write sees it), 64 clocks of age, or a flush. A
+  loader stream of 8 MiB becomes ~0.5 M line writes instead of 8 M.
+- **Hub on `c_*`** (`msx_ddr.v`, `ui_clk`): clients cache, adapter (3.5), sector service, P14 copy engine, fixed priority. `c_*` beats video
+  and the RISC-V whenever `c_en` is up (`ddr2_port.v:148`, others only with `!c_en`, `:150-153`), so the hub drops `c_en` for one `ui_clk`
+  after every command: the video client gets its turn during a long load.
+- **P14 copy engine:** system memory <-> the 8 MiB transfer window in chunks (the app writes each chunk to the SD and asks for the next),
+  so a savestate is not limited by the window: two 8 MiB flash cartridges are copied in four chunks. It bypasses the cache, so the write
+  queue is drained before a save and the cache invalidated after a restore (WP19).
+- Address: `c_addr = (0x04000000 + sysaddr) >> 1`, low 3 bits 0. Statistics: fills, writes, held clocks, queue high water.
+- **Frame writer on `e_*`:** before video unless urgent (`ddr2_port.v:151`); 576 x 480 x 2 x 60 = 33 MB/s.
+
+### 3.5 Staging: `ddram.sv` unchanged on `msx_clk`, an Avalon adapter behind it
+
+`ddram.sv`'s contract is single-clock: `rd_rq = ~old_rd && rd` (`ddram.sv:69`); a hit updates `ram_q` on that edge, a miss sets `rd_pend`;
+`ready = state == IDLE && ~rd_pend && ~wr_pend` (`:65`). `memory_upload.sv:368-371` takes `ready && rd` one clock after its request as
+accepted and `:380` steps on `ready && ~rd`; the tape uses the same `ready` (`msx_system.sv:522`). Upstream runs it on the core clock
+(`MSX.sv:602`). Any crossing between `rd` and `ready` would let the loader take a stale byte.
+- So `ddram.sv` is vendored unchanged and runs on `msx_clk` (its 8-byte line is the read buffer).
+- `rtl/msx_avl.sv` (machine side on `msx_clk`) answers its Avalon side: `DDRAM_BUSY` while a request is open, `DDRAM_RD/WE`, 29-bit word
+  address `{4'b0011, ram_address[27:3]}`, `DDRAM_BE`, 64-bit `DIN/DOUT`, one-clock `DOUT_READY`. Requests and answers cross to `ui_clk` by
+  toggles (a stopped `msx_clk` loses nothing). It remaps the regions of `package.sv:605-611` onto 3.2 and picks the 64-bit half of a 128-bit
+  word; an address outside them reads `FF` and sets a sticky error bit.
+- **Download emulation:** the app writes the file into its region, then INDEX and SIZE, then a strobe: `ioctl_download` high with
+  `ioctl_addr = SIZE` for a few clocks, then low, the event `memory_upload.sv:84-100` takes (index 1-4 start an upload, 5 is the cassette,
+  6 only records the size).
+
+### 3.6 Benches
+
+- `cores/msx/sim/ddr/` (WP3b): adapter + `ddram.sv` + hub against the latency model; control: `ready` of the adapter path delayed one clock
+  makes a sequential read return a stale byte and must fail.
+- **S4** `cores/msx/sim/mem/` (WP7): the machine with cache, hub, adapter against an ideal model and the DDR2 model (293-693 ns random;
+  T142/GameBoy, not a board figure). C-BIOS MSX1 and MSX2 to their logo, our Z80 test program. Compared at equal machine frame numbers:
+  system memory, VRAM, frame hashes, CPU registers. Pass: identical; held share reported. Controls that must fail: a dropped write-through;
+  a writer strobe on `msx_free` without the advance rule; `ext_wait` instead of the pacer; a merge across two lines in the write queue.
+
+---
+
+## 4. P5/P6, the machine chosen at run time, saves
+
+### 4.1 Machine table at build time, packs at run time
+
+- A pack holds the ROM bytes, and its records depend on each file's size (`createComp.py:300-308`: size rounded to 16 KiB, mirror test,
+  `rom_blocks = len(data) // 16384`; `:335`, `:345`, `:361` for other record kinds). So the size-dependent part runs in the app.
+- `cores/msx/app/tools/mkmachines.py` (`python3 -I`, app build and lint) imports the vendored `createComp.py` through a runner that puts
+  its folder on `sys.path` explicitly (`runpy`): `-I` drops the script's folder and `createComp.py:8` imports `tools`. It writes
+  `app/lib/machines.inc`: per machine name, vendor, generation, region, VDP, the ROM-independent records as bytes, each ROM reference
+  (SHA1, openMSX name, skip, size attribute, mirror flag, position), the keyboard tables deduplicated (2 layouts, 29 character tables,
+  ~23 KB). ~100 KB of the 1 MiB app image. CIEL_TURBO, OPM and YM2148 records are left out.
+- `app/lib/msxpack.cc` reproduces the ROM-dependent steps and streams the pack into staging in steps (`slot_steps`, SDK base 4.2).
+- **Firmware pack:** a directory indexed by fixed IDs (`memory_upload.sv:1044`, `:1070-1071`: `DDR3_BASE_FW_ADDR + 0x10 + FW_ID*4`; IDs
+  from `vampier.db` byte 4, fixed by `cart_device.json`); it holds every ROM-mapper configuration, not only firmware ROMs. The writer keeps
+  the directory and marks a missing firmware as `createComp.py` does.
+- **S5:** byte-for-byte against the vendored `createComp.py` (same runner): the 24 C-BIOS machines with the real files, every other machine
+  with generated stand-in ROMs of several sizes, both firmware packs (EN, JP) with all, none and some firmware ROMs present; a missing file
+  is named. Control: one changed record fails.
+
+### 4.2 Load sequence (the app)
+
+1. `init`: CTRL reset hold (`status[0]`); the gate stays open (3.3). EXT hello `0x72` once per core start, before the first file.
+2. `vampier.db` (index 6, no upload), firmware pack (index 2: it starts an upload of its own, `memory_upload.sv:90`, whose error is ignored),
+   **machine pack last** (index 1). Cartridges: index 3/4 after it.
+3. Wait for `!upload_busy && !nv_busy` (patched outputs). `load_sram` rises in `STATE_RESET` (`memory_upload.sv:479`) while `upload_busy`
+   is still high (`:73`), and `nvram` then waits for the ack (`nvram.sv:303-304`); so waiting for `upload_busy` alone would release with the
+   ack still open. In every step of the wait `nv_service()` runs (4.5), the gate open by `hold_reset`: the ack comes within the 2 s, then
+   `nvram` loads the images. An 8 MiB flash image takes ~35 s at the base's ~240 KB/s SD read (GameBoy fork's figure): progress is shown.
+4. Read `info_req`/`info` (`msx_system.sv:162-163`): an `error_t` code becomes a message (`ERR_NO_CRC_FOUND`, `ERR_DEVICE_MISSING`, ...).
+5. `release`.
+
+The mapper comes from the CRC32 search in `vampier.db`; a menu override sets the cartridge type through the status bits as MiSTer's OSD does.
+
+### 4.3 What the `.cor` carries
+
+The app with table and pack writer; **record 8** (installed into the core folder, `FILES_MAX` 256 KiB a file, `cor_pack.py:93`): the 19 C-BIOS
+ROMs into `roms/`, `vampier.db`, `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`. The base writes such a file only when it is missing
+(`cor_pack.py:53`), so a changed C-BIOS or DB ships with `--files-old` (WP9). C-BIOS machines are listed first and need no user file (Q3).
+
+### 4.4 ROM lookup
+
+By openMSX file name in `roms/` first (D3; a differing SHA1 is used and marked "SHA1 differs"), then by SHA1 from `roms/.sha1index`, written by
+the task "Scan ROM folder". A missing file is named with its openMSX name and SHA1. No fall-back to C-BIOS (Q3). Package WP9, with an app test.
+
+### 4.5 SRAM, RTC and S1985 RAM: the NV protocol and the save window
+
+**What upstream needs (B1).** `nvram` loads and saves only after Main_MiSTer has spoken on EXT_BUS: `hps_ok = main_seen` (`nvram.sv:189`),
+set by hello or an ack (`:264`); after an upload it waits for the ack of the new generation for `T_ACK` = 2 s of machine time (`:82-83`,
+`:316-324`), the machine held in reset (`hold`, `:253`; `reset` `msx_system.sv:185`); `can_save` needs `valid`, set only after that load
+(`:220`, `:329`). The words are `nvram_hps.sv:63-86`: `0x72` hello; `0x70` read: `'NV'`, `{gen, 3}`, per owner `{vd, kind}`, sectors,
+CRC32 low, high, 16 words of the ID; `0x71` write: the mounted generation. Owners: 0 machine (`kind` 1, ID = machine ID, RTC/S1985/
+Matsushita/SRAM), 1 and 2 slots A/B (`kind` 2 ROM with key = ROM CRC32, `kind` 3 firmware cartridge with ID = cart type;
+`msx_system.sv:423-430`). A flash cartridge's image is 8 MiB + 1 sector (`nvram.sv:98`, `:105-106`).
+
+**The app's `nv_service()`** (one function, its own mutex; called from a 1 ms poll with `when_frozen`, from the load wait of 4.2 and from
+`media_flush`; it never waits for the others). `nvram_hps` acts only on `msx_clk` edges (`msx_system.sv:483`, `nvram_hps.sv:69-90`), so
+`nv_service()` uses EXT only while STATUS `gate_open` is set; `gen` moves only on `load_rise`, which needs a running clock, so nothing is
+missed meanwhile. The EXT port runs each command as `io_enable` high, its words, `io_enable` low, also when the app abandons it, so
+`byte_cnt` is cleared before the next command (`nvram_hps.sv:72-77`).
+1. Read `0x70`; when `gen` differs from the last acked one: for each owner with `kind != 0` derive the file in `saves/`:
+   `<machine ID>.nv`; ROM: `<ROM file stem>-<CRC32>.sav`; firmware cartridge: `<cart ID>.sav` (`-B` added when both slots hold the same type).
+2. Mount it in `msx_hps` at its `vd` with its size (0 when missing: nothing is loaded, `nvram.sv:322`; the file is created at the first
+   write, `sectors` long), read-only when the medium is.
+3. Write `0x71` with `gen`. Typical cost: one EXT read of ~62 words and three file opens, well under the 2 s.
+4. Serve sector requests of `block_device_NV` (and FDD) through the sector buffer.
+A late answer gives "not loaded" (`valid` stays 0, nothing saved) and a notice; S6 has it as a control.
+
+**The save window (B2).** Every SRAM byte leaves through `nvram` -> backup channel -> `block_device_NV` -> `msx_hps`, all on `msx_clk`; the app
+cannot read system memory (above `0x03FFFFFF`). Upstream saves when the OSD opens (`msx_system.sv:453` `save_dirty(!status[28] && osd_q[1])`)
+or on `status[38]` (`save_all`, `:452`) — under our menu freeze `msx_clk` would stand still. So:
+- The app writes SAVE with a kind (DIRTY or ALL) and a mode (AUTO or EXIT). On `msx_free` the window FSM sets `nv_win`: the gate opens
+  under halt (3.3); it drives `osd_status` (DIRTY, `status[28]` held 0) or `status[38]` (ALL) for 3 advanced clocks (both latched on
+  their edge, `nvram.sv:260-261`); "started" = `nv_busy` **high** at any advanced clock of the start limit (it may already be high,
+  `:253`); then it waits for `nv_busy` low, closes (`nv_win` = 0) and toggles STATUS with the outcome (done / not started / cut).
+- **AUTO** (autosave on menu open): start limit 64 clocks, whole window at most 5 s; cut or not started, the request stays latched in
+  `nvram` and finishes when the machine runs again. The FDC being busy (`disk_ok = !disk_busy || disk_t == 0`, `nvram.sv:197,307-310`) is
+  the usual "not started"; the CPU then runs those 64 clocks (~10 T states) under the frozen menu. Harmless.
+- **EXIT** (`media_flush`): the machine is about to be let go, so the start limit is `T_DISK` (1 s of machine clocks, `nvram.sv:84`,
+  counted only while the clock runs, `:282-283`) plus 64 clocks, and the window stays open until `nv_busy` falls; the app bounds the
+  whole by `T_DISK` + the dirty images at the SD write rate, then answers the reason. Without this a machine frozen mid-disk-access keeps
+  `fdc_busy` high (`msx_system.sv:454`), every short window advances `disk_t` by 64 of 21.5 M, and the base refuses the reset, reload,
+  return or power-off (`engines.cc:55`; callers `boot.cc:501`, `engines.cc:185`, `power.cc:29`, `mediamounts.cc:1143`). Under EXIT the CPU
+  may run until the disk access ends (at most `T_DISK`).
+- The CPU is held by `nv_pause` (`nvram.sv:254` -> `cpu_held`, `msx_system.sv:373`) from the clock after the save starts. The VDP and sound
+  run on during a window; the writer publishes nothing and the audio is silent while halted.
+- **When:** the poll sees `CTX_MENU_OPEN` rise and sends DIRTY/AUTO when "Autosave SRAM" is on and STATUS `nv_dirty` is set (upstream's
+  autosave on OSD open); the task "Save SRAM" sends ALL/AUTO; `media_flush` sends DIRTY/EXIT when `nv_dirty` is set and serves sectors until
+  the toggle. `media_pending` answers `nv_dirty` (exact, so the 90 machines with an RTC show "Saving media..." only when something changed).
+- Rejected: running `nvram`, `nvram_hps`, `blockDevMux` on `msx_free`. `nvram` reads device RAMs (`dev_q`, `nvram.sv:78-79`) and the backup
+  channel through `system_memory`, which answer on `msx_clk`; moving it means patching devices too.
+- Rejected: the base's sector-server media kind (`.sdk/.../menusim/coreapp/src/sectors.h:1-8`): at most 3 units mounted from menu slots;
+  MSX needs 2 FDD + 3 NV devices named by the core's protocol.
+
+**Proof:** `cores/msx/sim/nv/` (WP10): `nvram` + `nvram_hps` + `blockDevMux` + `msx_hps` + EXT port + window FSM with a scripted app: load
+after the ack, release only after `!nv_busy`; a save ALL under halt writes the image and `msx_clk` stops again after it; EXIT with the FDC
+busy at the freeze completes; no EXT word is issued while `gate_open` is low; controls: window forced off (the save never ends under halt),
+an ack after 2 s (nothing loaded) and EXIT with the AUTO limits (the FDC-busy save fails) must fail their checks. App host test: the EXT sequence, the names, `media_flush`.
+
+---
+
+## 5. P7-P14: what they demand of P1-P4
+
+- **P6 cartridges:** cartridge types offered per slot by `msx_config.sv:49-79` (ROM, FDC, SCC, SCC+, FM-PAC, MegaSCC 1/2, MFRSD, GM2,
+  MoonSound, MSX-MIDI, MegaRAM ASCII-8/16); in/out is decision 1 (8). Flash cartridges (`ASCII16X`, `KUC`) are ROM types from `vampier.db`:
+  ch2 programs them and their save image is 8 MiB + 1 sector; the sector service and `saves/` must take that.
+- **P7 disk:** FDD sectors through `msx_hps`; `.DSK` 720/360 KB; the app writes back after a write. A `.DSK` builder tool is part of WP12.
+  WD2793 is tested with C-BIOS's disk ROM; TC8566AF by our Z80 program driving its registers (read ID, read and write a sector) in the
+  machine bench, and with a Panasonic ROM on the board (S15).
+- **P8 tape:** `tape.sv` reads the CAS region through `ddram.sv` at run time.
+- **P9 picture:** frame buffer 576 x 576 (PAL's 288 visible lines doubled; NTSC uses 480 of it); V99 pixel every 2 clocks (`v99.sv:50`),
+  TMS every 4 (`tms.sv:48`), so TMS pixels are doubled; interlace weaves its fields.
+- **P10 sound:** `sound_mix` mixes; ours decimates and hands over (3.3).
+- **P11 input:** events into `keyboard.sv`; C64 keys (`c64_keys`, the base's USB keyboard merged as C64 positions, `app_input.v`) through a
+  table; raw USB HID only if the SDK gives it (`keys_read` returns the C64 matrix only, `api.md` 4.15.15): risk 6. KANA on USB only (Q5).
+- **P12:** `rtc[64:0]` from `wall_time`; RTC RAM through NV (4.5).
+- **P13:** machine choice in F5; slots Cartridge 1/2, Disk A/B, Tape; "Persist medium mounts"; Reset; power cycle = a new index-1 download.
+- **P14 savestates:** no upstream support; every stateful module needs a state path (patched copies with `.diff`), a VRAM port, the chunked
+  copy engine (3.4). Largest package, last.
+
+---
+
+## 6. Fit strategy
+
+### 6.1 Verdict
+
+- **The full scope (252 machines, every in-scope device) does not fit one bitstream** by estimate: the core side needs 19,400-29,500 LUT
+  and the headroom to the best routed total is 15,214 (2.4). D2's condition ("unless MSX1 and MSX2+ cannot share one") is met by estimate.
+- **What a split buys:** MSX1 drops the V99, TC8566AF, the machine OPLL and the MSX2 devices; MSX2/2+ drops only `vdp18`. The parts that make
+  MSX2/2+ large (CPU, V99, loader, slots and mappers) are needed by every MSX2 machine, so no grouping of machines shrinks them.
+- **Covering all 252 is possible only if P3 lands in the lower third of the estimates**, and then with at least three bitstreams and
+  feature cuts. At the middle of the estimates MSX1 is ~2,200 LUT over and MSX2/2+ ~5,000 over in every split by machines; then the only
+  way left is a smaller implementation of upstream parts (a patched or rewritten `memory_upload`, slots and mapper set), which leaves D1's
+  "vendored unchanged" and is Alex's.
+
+### 6.2 Estimated core-side LUT per variant (P3 measures each, 2.5)
+
+Budget: 15,214 (87.3 %, best ever routed) / 14,474 (85 %). Columns: low .. high of 2.4.
+
+| Variant | Machines | Drops (against full) | Core side |
+|---|---|---|---|
+| `full` | 252 | | 19,400 .. 29,500 |
+| `msx1` | 131 | V99, TC8566AF, one OPLL, RTC/S1985/Matsushita/Kanji12/rensha/reset status/mapper RAM; VRAM 16 KiB | 14,000 .. 20,800 |
+| `msx2` | 121 | `vdp18` | 18,800 .. 28,500 |
+| `msx2_wd` (+ no FDC) | 113 | `vdp18`, TC8566AF | 17,300 .. 25,500 |
+| `msx2_wd_opll1` | 113 | + one OPLL | 16,200 .. 24,300 |
+| `msx2_tc_opll1` | 8 | `vdp18`, WD279x controller, one OPLL | 17,000 .. 26,100 |
+| `msx2_noopll` (MSX2 only) | 102 | `vdp18`, both OPLL (FM-PAC lost) | 16,600 .. 26,100 |
+
+### 6.3 The ladder
+
+Order: measure, then cuts that lose nothing, then cuts that lose a feature, then splits; each step re-measured; each feature cut and each
+split one question to Alex with the numbers.
+0. **Measure** (WP4): all variants of 6.2 plus the lever variants below, OOC, in one builder run; the host's own blocks from the flat run.
+1. **No loss (my decisions):** R800 paths out of `msx_cpu`/`tv80a` (patched copies; no in-scope machine has an R800); `eseRam` stubbed
+   (done in 1.3); writer line buffer and VDP buffers placed where the BRAM/LUT balance is best.
+2. **Feature levers (Alex, one at a time):** `N_OPLL = 1` (FM-PAC together with built-in MSX-MUSIC stops); host switches in our `core.toml`:
+   `features` without `jtag` (no JTAG debug master: `NO_JTAG_DBG`, `build_core.tcl:32-37`), `defs = "NO_NET"` (no network: `top.v:126,780`);
+   keyboard character mode; `N_SCC = 1`; cartridge types of decision 1 (8).
+3. **Splits (Alex):** by generation (MSX1 | MSX2/2+), then by FDC type inside MSX2/2+ (WD2793 or none | TC8566AF), or MSX2 without OPLL |
+   MSX2+ — whichever measured set covers all 252 with the fewest bitstreams.
+4. **Still over:** smaller implementations of upstream parts, or machines left out. Alex's.
+
+**Smallest set covering all 252, by estimate:** two bitstreams (MSX1 | MSX2/2+) only if P3 comes in well under the low end; three
+(MSX1 | MSX2/2+ WD-or-none | MSX2/2+ TC8566AF, each with `N_OPLL = 1`) at the low end, and only if the host switches save at least
+1,000 (`msx2_wd_opll1`, 16,200) and 1,800 LUT (`msx2_tc_opll1`, 17,000) — not measured yet; WP4's flat table gives the JTAG debug master's
+and the network's share; none at the middle without step 4.
+
+### 6.4 What a split costs
+
+- `tools/build_core.sh` stages only `cores/<id>/` (`:58`), one `core.toml` per id: a second bitstream is a second core id with its own
+  copy of the vendored tree, or an upstream feature (section 12). Fallback inside the fork: `cores/msx/app/tools/make_variant.py` generates
+  `cores/msx1/` etc. from `cores/msx/`, committed, and S1 checks the copies equal.
+- The user sees one core per bitstream in the host menu (MSX1, MSX2 ...), each listing its machines, unless MultiCore adds a switch from
+  one core's app to another core's bitstream (section 12). The app is the same code with a variant filter.
+- An MSX1 variant uses the patched VRAM depth (1.3) and frees 28 tiles.
+
+---
+
+## 7. Risks and unknowns, ranked
+
+| # | Risk | Resolved by |
+|---|---|---|
+| 1 | **Fit:** the full scope does not fit one bitstream; at the middle of the estimates MSX2/2+ does not fit in any split by machines (6) | WP4 measures every variant in one run; the ladder of 6.3; Alex decides each cut |
+| 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy |
+| 3 | NV protocol and save window: the 2 s deadline, EXT only with the gate open, the window under halt, the FDC busy at an exit | `sim/nv/` with three controls, app host test, S6/S12/S15 on the board |
+| 4 | Block RAM: 42 RAMB36 of 43 certain whole tiles | WP4 measures; levers of 2.4 |
+| 5 | Pacer exactness: a `msx_free` consumer that ignores the advance rule, the CE path timing | S4 with four controls; CE path in `timing.rpt` |
+| 6 | No raw USB keyboard for a core (`keys_read` gives the C64 matrix, `api.md` 4.15.15): MSX keys without a C64 twin have no way in | request to MultiCore before WP16 (12) |
+| 7 | Board DDR2 latency differs from the model; held share too high | statistics registers read over JTAG on the board |
+| 8 | Several bitstreams: duplicated trees, several cores in the host menu | requests of section 12; fallback generator of 6.4 |
+| 9 | Licences: header-less files, `vdp_access_slots.sv` after openMSX, binary notices | WP1; the upstream question (12) |
+| 10 | Pack drift from `createComp.py` | S5 |
+| 11 | P14 touches ~40 vendored modules | patched copies with diffs, one XL package last |
+| 12 | Audio pitch and RTC drift under stalls | held share < 1 % expected; RTC set from the wall clock |
+
+---
+
+## 8. Decisions for Alex, in the order the work needs them
+
+1. **Before WP2 — cartridge types** (asked 2026-12-17, answer pending; nothing is decided): I recommend in: ROM (flash types included), FDC
+   cartridges, SCC, SCC+, FM-PAC, Game Master 2, MegaSCC 1/2, MegaRAM ASCII-8/16; out: MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
+2. **Before WP3a — notices with published bitstreams:** a `bit-msx-<key>` entry holds `msx.bit`, `key`, `wns.txt`, reports and log, no
+   notice (`bits.py:129-137`), while Wallner's T80 licence and the ESE terms want the notice with a synthesized redistribution; WP3a's push
+   is the first entry with TV80a and the VDP inside. I recommend the request to core-example (12) and, until it ships, entries whose release
+   text names their commit (`bits.py:178`), whose tree carries `NOTICE`.
+3. **Before WP5, with WP4's numbers, one question at a time — the cuts and the split:** I recommend `N_OPLL = 1` first, then the JTAG debug
+   master off, then a split by generation, then by FDC type, and network or keyboard character mode only if still short.
+4. **Before WP5, only if a split is chosen — how it reaches the user:** I recommend one core per bitstream in the host menu now and the
+   core-to-core switch asked of MultiCore (12) for later.
+5. **Before WP19 — savestates:** I recommend keeping P14 in scope as specified, with patched copies of ~40 vendored files, last.
+
+Decided here (technical defaults): cartridge images up to 8 MiB a slot; a ROM found by name with a differing SHA1 is used and marked; cache
+16 KiB 2-way; frame buffer 576 x 576; "Autosave SRAM" on by default; save names of 4.5; R800 paths and `eseRam` removed; benches local under
+`nice -n 15` with timeouts.
+
+---
+
+## 9. Work breakdown
+
+Step 1 (fork path, pipeline green) is done. S = one agent session, M = one to two, L = two to four, XL = more. Every package ends with
+`ci/lint.sh core:msx` green, `msx.md` progress updated, own paths committed (context rule: past ~250k tokens finish, commit, hand over).
+
+| # | Package | Inputs | Outputs (paths under `cores/msx/`) | Proven by | Size |
+|---|---|---|---|---|---|
+| WP1 | Vendor and provenance (P1) | upstream `0aac8a5`; 1.1-1.4 | `vendor/msx_mister/**`, `app/data/**`, `app/tools/vendor_msx_mister.py`, root `PROVENANCE.md`, `LICENSING.md`, `app/tests/test_vendor.cc` | S1 + byte-flip control | M |
+| WP2 | Trim, RAMs, shell | WP1; 1.3, 2.1, 2.2 | `rtl/msx_package.sv`+`.diff`, `rtl/patched/msx_system.sv`+`.diff`, `rtl/stub/*.sv`, `rtl/msx_ram.sv`, `rtl/gen/*.mem`, `app/tools/mif2mem.py`, `rtl/patched/nvram.sv`+`.diff`, `rtl/msx_top.sv`, `sim/lint.sh`, `core.toml` `rtl`, `build.tcl` (one OOC entry, 2.5) | Verilator `--lint-only` clean; `--stage-only`; a green builder run whose log shows `msx_top` synthesized OOC | M |
+| WP3a | Clock, gate, registers, layer2 | WP2; 2.3, 3.3, 4.5 | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v` (status, download, EXT command port with enable framing and readback FIFO, STATUS `gate_open`/`nv_busy`/`upload_busy`/`nv_dirty`, save window FSM with kind and mode AUTO/EXIT, `info` latch, menumask, statistics), `rtl/msx_jrd.v`, `msx.xdc`, `app/gateware.toml` | `layer2_ports.py check msx`; `sim/l2/l2.sh` with its controls (halt rule, gate under halt with hold/window) | M |
+| WP3b | DDR2 hub, uncached bridge, staging | WP3a; 3.2, 3.4, 3.5 | `rtl/msx_ddr.v` (combining, `c_en` gap), `rtl/msx_mem.v` (uncached), `rtl/msx_avl.sv`, `sim/ddr/` | sim/ddr: order, combining, regions, download strobe; control `ready` one clock late fails | M |
+| WP3c | Writer, audio, input, sector service skeletons | WP3a | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v`, `rtl/msx_hps.v` | `l2.sh` writer checks at 576 x 576 | M |
+| WP4 | P3 measurement | WP3a-c | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
+| WP5 | Fit | WP4, decisions 3-4 | levers applied (R800 patch, switches), variant ids or generator (6.4), green bitstream(s) | S3 per bitstream: LUT, tiles, WNS >= 0 | M-L |
+| WP6 | Machine bench (P2) | WP3 | `sim/machine/` (ideal memory), our Z80 test program and generator | S2: C-BIOS MSX1/MSX2/MSX2+ logo hashes, test program signature; control: one opcode wrong fails | L |
+| WP7 | Cache (P4) | WP3b, WP6 | `rtl/msx_mem.v` cache, queue, ch2/ch3, flush, statistics; `sim/mem/` | S4, four controls; held share | L |
+| WP8 | Machine table and pack writer (P5) | WP1; 4.1 | `app/tools/mkmachines.py`, `app/lib/machines.inc`, `app/lib/msxpack.cc`, `app/tests/test_pack.cc` | S5 incl. both firmware packs; control | L |
+| WP9 | App core | WP7, WP8 | `app/lib/msx.cc` (hooks, F5 list, 4.2, errors), ROM lookup + "Scan ROM folder" (4.4), `app/desc.toml`, `app/sdk.toml`, record 8 list, `--files-old` | app host tests (load order, lookup); emulator round `ue2emu.toml` | L |
+| WP10 | NV: SRAM, RTC RAM, S1985 RAM | WP3a, WP9 | `nv_service()`, `msx_hps` NV path, save window use, `media_flush`/`media_pending`, Autosave setting, `sim/nv/` | `sim/nv/` + three controls (4.5); app test of the EXT sequence, gate rule, names | L |
+| WP11 | Cartridges (P6) | WP10, decision 1 | ROM A/B, mapper override, firmware cartridges, flash images of 8 MiB + 1 sector | S6: generated banked ROMs per mapper (bench); ASCII8-SRAM save only after a change; a flash case | L |
+| WP12 | Disk (P7) | WP10 | `msx_hps` FDD path, app `.DSK` service, `app/tools/mkdsk.py` | S7: C-BIOS MSX-DOS 1 boot, read, write (WD2793); TC8566AF by the test program in `sim/machine/` | M-L |
+| WP13 | Cassette (P8) | WP9 | CAS load, tape controls | S8: our `.CAS` with C-BIOS | S-M |
+| WP14 | Picture (P9) | WP6 | geometry, TMS doubling, interlace, PAL/NTSC, `video_set_system` | S9: TMS screen 2, V9938 screens 5/7/8 hashes | M |
+| WP15 | Sound (P10) | WP3c | decimator, silence under halt | S10: PSG, SCC, OPLL tones; silent when halted | S-M |
+| WP16 | Input (P11) | WP9; MultiCore's answer (12) | C64 key table, USB keys, joysticks, pad, mouse | S11: every key's row/column; joystick and mouse bits | M |
+| WP17 | Clock (P12) | WP10 | RTC vector from `wall_time` | S12: time after start; RTC RAM across a restart (board) | S |
+| WP18 | Menu and media (P13) | WP9-WP17 | icon, slots, persist, progress, Reset, power cycle | S13 on the board | M |
+| WP19 | Savestates (P14) | all; decision 5 | patched copies + diffs, chunked copy engine (queue drained before a save, cache invalidated after a restore), VRAM port, app save/load | S14: RAM, VRAM, registers equal after restore; control | XL |
+| WP20 | Board session | WP18 | photos, notes into `msx.md` | S15 (with Alex's ROMs) | S (Alex) |
+
+**22 packages** (WP3 counted as three). Parallel where inputs allow: WP8 beside WP3-WP7; WP15 beside WP14.
+
+---
+
+## 10. Review findings and their disposition
+
+Review: `docs/specs/msx-architecture-review.md`. Every finding was checked against the code before it was taken or refused.
+
+| Finding | Disposition | Where |
+|---|---|---|
+| B1 NV protocol on `hps_ext_*` missing | **Accepted.** Checked `nvram.sv:189,253-254,264,316-329`, `nvram_hps.sv:63-86`, `msx_system.sv:155,423-430,481-496`. EXT port + `nv_service()` | 2.1, 4.2, 4.5, WP3a, WP10 |
+| B2 no save under the menu freeze | **Accepted.** Checked `msx_system.sv:452-453`, `nvram.sv:254`; also the base's exits (`engines.cc:35-58`). Save window in the gate; the `msx_free` alternative refused (4.5) | 3.3, 4.5 |
+| B3 staging on `ui_clk` breaks `ddram.sv`'s contract | **Accepted.** Checked `ddram.sv:65,69`, `memory_upload.sv:368-371,380`, `MSX.sv:602`. `ddram.sv` unchanged on `msx_clk` + adapter | 3.5 |
+| I1 LUT basis | **Accepted** (step-1 report read: 13,236 LUT). **Partly refused:** "MSX1 fits": at the middle of the estimates MSX1 is ~2,000 over; it fits only at the low end. FDC split taken as a lever | 2.4, 6 |
+| I2 BRAM figure | **Accepted** (vivado.log mapping read: host 17 RAMB36 + 15 RAMB18). **Partly refused:** a direct-mapped 16 KiB cache at 128 bits needs 4 RAMB36, not 2 (131,072 bits > 2 x 36,864); only 8 KiB direct-mapped saves | 2.4 |
+| I3 Verilog wrapper cannot hold `msx_system` | **Accepted** (`build_core.tcl:82,84`). `rtl/msx_top.sv` | 2.1 |
+| I4 `uart_rx` | **Accepted** (`msx_system.sv:247`). Vendored, input idle | 1.1 |
+| I5 no per-block numbers from a green run | **Accepted** (`build_core.sh:87`, `bits.py:36`). Own `build.tcl` with OOC variants; upstream request | 2.5, 12 |
+| I6 data inside the key | **Accepted** (`keys.py:38-41`). Two trees | 1.1 |
+| I7 flash cartridges | **Accepted** (`ascii16x.sv:52-59`, `kuc.sv:84-87`, `nvram.sv:98`) | 3.4, 5, WP11 |
+| I8 licences | **Accepted** (headers read: Wallner, MIT, GPL-2.0-or-later, `vdp_access_slots.sv:1-4`, `ps2mouse.sv:1-2`; C-BIOS 508,768 bytes, no licence file) | 1.1, 1.4 |
+| I9 interface-array slice `:558` | **Accepted**; patched with an `N_FDC == 1` guard that both tools refuse | 1.3, risk 2 |
+| I10 firmware pack by fixed IDs | **Accepted** (`memory_upload.sv:1044,1070-1071`) | 4.1 |
+| I11 cartridge types without a decision | **Accepted** (`msx_config.sv:49-79`) | decision 1 |
+| I12 ROM lookup package, `.DSK` tool, TC test, menumask, `nv_saved` | **Accepted.** P14 8 MiB limit **refused by design:** the copy engine works in chunks through the window | WP9, WP12, 2.1, 3.4 |
+| I13 write-combining on `c_*` | **Accepted** (`ddr2_port.v:148,150-153`); plus a `c_en` gap after each command | 3.4 |
+| Minor: `python3 -I createComp.py` | Accepted (`createComp.py:8`): `runpy` runner | 4.1 |
+| Minor: vendor `clock.sv` | Accepted (`clock.sv:25-26`) | 2.1 |
+| Minor: cassette index 5; firmware download starts an upload | Accepted (`msx_system.sv:500`, `memory_upload.sv:90`) | 3.5, 4.2 |
+| Minor: DSP; base areas in `0x00...`; PAL lines; `mem_limit`; `eseRam` | Accepted: 35 + ~10 DSP; `api.md` 4.15.11; 576 lines; noted; `eseRam` stubbed (OCM-only, `mappers.sv:308-316`) | 2.4, 3.2, 5, 2.1, 1.2 |
+
+**Second pass** (no blocking findings; all checked against the code):
+
+| Finding | Disposition | Where |
+|---|---|---|
+| S1 EXT traffic while the gate is shut; release with the ack open | **Accepted** (`msx_system.sv:483`, `nvram_hps.sv:72-77`, `memory_upload.sv:73,479`, `nvram.sv:303-304`): STATUS `gate_open`, EXT only then, enable framing; release after `!upload_busy && !nv_busy` | 3.3, 4.2, 4.5, WP3a |
+| S2 FDC busy blocks reset, return, power-off | **Accepted** (`nvram.sv:84,197,282-283`, `msx_system.sv:454`, `engines.cc:55`): EXIT mode with `T_DISK`; `nv_dirty` from a patched `nvram.sv` | 1.3, 4.5, WP10 |
+| S3 variant selection must move the key | **Accepted** (`keys.py:35`, `builder_bits.sh:21`): variants by `defs` + `rtl`; the `[[variant]]` request follows the same rule | 2.5, 12 |
+| S4 a red run publishes only through the bitlog | **Accepted** (`build_core.sh:90-94`, `builder_bits.sh:23`, `pipeline.md:99-104`): both channels named, `MSX_V_MEASURE` fallback | 2.5, WP4 |
+| S5 first Vivado elaboration too late | **Accepted**: one OOC entry with WP2's push | 2.5, WP2, risk 2 |
+| M1 "rise" vs already high; M2 `osd_status` feeds `osd_pause`; M3 no upper bound for the autosave; M4 CPU runs 64 clocks | **Accepted** (`nvram.sv:253`, `msx_config.sv:103-104`): "high within", `status[27]` held 0, AUTO 5 s, text corrected | 2.1, 4.5 |
+| M5 source at global level; M6 the guard must stop Vivado | **Accepted** (`build_core.tcl:18-20,106`): global `source`; missing-module guard | 2.5, 1.3 |
+| M7 wording of 15,214; M8 6.1/6.2 optimistic | **Accepted**: "headroom to the best routed total"; MSX1 ~2,200 over at the middle; host-switch savings named as unmeasured | 2.4, 6 |
+| M9 copy engine bypasses the cache | **Accepted** | 3.4, WP19 |
+| M10 bitstream entries carry no notice | **Accepted** (`bits.py:129-137`): decision 2 and a request | 8, 12 |
+| VRAM parameter must drop `vram_hi` | **Accepted** (`tms.sv:54-55,79`) | 1.3 |
+
+---
+
+## 11. Code against comments: what was found
+
+- `package.sv:604`, `:618` point to `doc/konfigurace.md`, `doc/pocty-zarizeni.md`; there is no `doc/` folder.
+- `package.sv:637` "Every other device type is a single copy": true, but always built (`devices.sv` instantiates them); a trim needs stubs.
+- `Computer/Sony/Sony_HB-F700P.xml:3` "Not in the core: S1985"; lines 8-9 declare the S1985 engine and device, and `dev_s1985` exists.
+- `peripheral/flash.sv:27` declares `clk_sdram`; nothing uses it.
+- `memory_upload.sv:220-226` mark tables `ramstyle = "MLAB"`: an Altera attribute, ignored by Vivado (not wrong, but no evidence of mapping here).
+- `msx.md` Q2 "Fit (computed)": "logic is not the limit" rests on OCM's size; MSX_MiSTer is larger (2.4, 6). `msx.md` 1.1: the ESE `rtc.sv` is
+  `rtl/peripheral/rtc.sv` (`rtl/msx/devices/rtc.sv` is Molekula's GPL wrapper); the CPU is TV80a under Wallner's T80 licence, there is no T80.
+
+---
+
+## 12. Requests outside this fork
+
+The fork never edits `tools/`, `ci/`, `.github/` (`ci/upstream.toml`). What it needs there goes through the MultiCore coordinator:
+- **core-example, report publication** (wanted, not blocking): `tools/build_core.sh:87` copies `utilization_hier_synth.rpt` too, and
+  `ci/bits.py:36` `REPORTS` and the builder's `reports.tar.gz` publish it, so every core's entry carries per-block numbers.
+- **core-example, variants** (needed if decision 3 splits): several bitstreams from one `cores/<id>/` folder: `core.toml` `[[variant]]`
+  (`id`, `short`, `defs`, `rtl` additions and removals), each with its own key, `.cor` and release asset, `build_core.sh` staging the shared
+  folder. The variant's fields must be key fields (`ci/keys.py:35` `CORE_KEYS`), or a variant switch is answered from the cache.
+- **core-example, notices** (before WP3a, decision 2): a `core.toml` list `notices` whose files `bits.py stage` copies into every
+  `bit-<id>-<key>` entry (beside `msx.bit`, `bits.py:129-137`) and names in the release text.
+- **MultiCore base, core switch** (wanted if split): a call from a core's app that loads another installed core's bitstream with a
+  start argument (the chosen machine), so one MSX menu can offer every machine across bitstreams.
+- **MultiCore base, USB keyboard** (needed before WP16): raw USB HID key events (usage code, down/up) for a core's app.
+- **MultiCore host, scaler** (only if WP4 shows it is worth it): a host switch that leaves the C64 VIC scaler out of frame-buffer cores
+  (`houti_8/scaler` `ring_reg` 32K x 4 = 4 RAMB36 in the step-1 mapping, plus its logic).
+- **MSX_MiSTer upstream** (outward; with Alex's OK): the licence of `vdp_access_slots.sv`, `vdp_ram.sv`, `crc32.sv`, `ps2mouse.sv`.
