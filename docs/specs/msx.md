@@ -128,7 +128,7 @@ The proposals below are the coordinator's (2026-12-17). Each becomes a decision 
 | # | Proposal |
 |---|---|
 | D1 | One core `msx`, from MSX_MiSTer. The machine is chosen at run time, as MiSTer does. opengateware is the same code at an older state, so it is not used. |
-| D2 | A large core on core-example (MultiCore ADR-0065), one `.cor`. A second build variant only if P3 shows that MSX1 and MSX2+ do not fit one bitstream. |
+| D2 | A large core on core-example (MultiCore ADR-0065), one `.cor`. A second build variant only if P3 shows that MSX1 and MSX2+ do not fit one bitstream. The design expects that the full scope does not fit one bitstream. Covering all 252 machines would take three bitstreams (MSX1 / MSX2/2+ with WD2793 or no disk / MSX2/2+ with TC8566AF), each with `N_OPLL=1`, and only if P3 lands in the lower third of the estimates. Otherwise upstream modules must be rewritten. Every cut and split is a decision for Alex with measured numbers (design 6.3, the ladder). D2 stays a proposal until then. |
 | D3 | Accept openMSX's ROM file names beside the SHA1 lookup (the rule of MultiCore T289, transferred). |
 | D4 | Provenance as in MultiCore: every source and licence named. If an author objects, their code goes. |
 
@@ -186,10 +186,12 @@ Background the answer rests on:
   - No MSX2+ (Japan only). Philips was the main other brand (Netherlands).
 - **Japan:** no per-model sales figures found. Sony was the most popular brand after the launch. In the 1988 year-end season the disk MSX2s HB-F1XD and Panasonic FS-A1F sold 220,000 together (Weekly ASCII, MSX 30th anniversary article). From 1990 only Panasonic made MSX.
 - **Fit (computed, not measured):**
-  - About 19,000–21,000 LUT and 48–62 block RAM tiles are left beside the host.
-  - Logic is not the limit: OCM's `emsx_top` (MSX2+) is about 6,400 LUT on 7-series per ohrz; MultiCore's CPC is 5,938 LUT routed.
-  - Block RAM is the limit. MSX1 needs about 32 tiles and fits whole in BRAM. MSX2/2+ need main RAM and ROMs in DDR2 (P4), because the 128 KB VRAM alone is 32 tiles.
-  - P3 replaces these numbers with measured ones.
+  - **Superseded (design `docs/specs/msx-architecture.md` 2.4 and 6, review `docs/specs/msx-architecture-review.md`): logic IS the limit.** All numbers below are estimates until P3 measures them.
+    - Architect: the core side needs 19,400–29,500 LUT. The headroom to the best routed total on this part is about 15,200 LUT (28,450 LUT routed, C128). Host plus example measured 13,236 LUT in step 1.
+    - Reviewer: 32,600–42,700 LUT in total with the host, against the part's 32,600.
+    - Block RAM: 50.5 tile-equivalents are left beside the host, but only 43 whole tiles in the worst case. The core needs about 42 RAMB36 plus 4–9 RAMB18.
+  - The old text said: about 19,000–21,000 LUT and 48–62 tiles left, logic not the limit, block RAM the limit. Reason it is superseded: the basis was OCM's `emsx_top` (about 6,400 LUT), and that is not the size of MSX_MiSTer's machine.
+  - What stays: MSX1 fits whole in BRAM at about 32 tiles. MSX2/2+ need main RAM and ROMs in DDR2 (P4), because the 128 KB VRAM alone is 32 tiles.
 - **A Sony HitBit and a Philips MSX1 differ only in their definition.** Compared: `Sony_HB-75P.xml` against `Philips_VG_8020-00.xml`.
   - Same: Z80, TMS99xx PAL, PSG, PPI, ports, wait count, key matrix.
   - Different: the BIOS ROMs, the Sony's 16 KB Personal Data Bank, RAM in slot 2 against slot 3, cartridge slots 1+3 against 1+2, a few character-table entries.
@@ -238,6 +240,17 @@ Sony ROMs are hand steps with Alex's files.
 3. P2 and P4 (benches S2 and S4), then P5 to P13, then P14. The board steps go to Alex in one session (MultiCore practice: board sessions
    bundled).
 
+The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-architecture.md`). The list above stays as the short form.
+
+### Decisions open for Alex
+
+In the order the work needs them. None is decided.
+1. Before WP2, cartridge types (asked 2026-12-17, answer pending). Proposal: in ROM/flash, FDC, SCC, SCC+, FM-PAC, GM2, MegaSCC, MegaRAM; out MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
+2. Before WP3a, how published bitstreams carry the licence notices.
+3. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
+4. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
+5. Before WP19, whether savestates (P14) stay in scope.
+
 ### Progress
 
 **Setup, done 2026-12-17.** Alex asked "kannst du das bitte mit safari MCP machen ?" [can you please do this with Safari MCP?] and, for the builder row, "Mach du das hier gerne." [feel free to do that one here].
@@ -253,7 +266,9 @@ Sony ROMs are hand steps with Alex's files.
 - `trx64.toml`: `cores = ["msx"]`, `[vivado] host = "builder"`, `approvers = [682272]`, `[releases]` as the GameBoy fork (repository and tag_prefix empty).
 - Local checks green: `ci/lint.sh tree`, `check_ownership.py --mode fork` (0 upstream paths changed).
 - Pipeline run 50152277195 (push 9edad20): lint, builder Vivado, `.cor`, emulator round green. Bitstream `bit-msx-47b268e228b57685`: WNS 0.084, 13236 slice LUTs (40.6 %), 26.5 block RAM tiles (35.3 %). `msx.cor` sha256 `22446a8e5ba9b7c40c136de7f017d5be55cef26aac5719dca40a3b84e1b41b45` (artifact `deliver-msx`).
-- **Open:** the job "Pre-release" published nothing: upstream's `actions/download-artifact` with one match (`deliver-*`, one core) unpacks flat, so `ci/release.py prerelease "$RUNNER_TEMP"/deliver/deliver-*` finds no folder, and the step stays green (`tee` hides the exit code). A pull request to upstream is needed (the GameBoy fork has two cores and does not meet it).
+- **Step 1 is done and pushed.** The first run is green (`bit-msx-47b268e228b57685`, WNS +0.084, 13,236 LUT, 26.5 tiles).
+- **No pre-release**, because of a core-example bug with one-core forks: download-artifact v8 unpacks flat with one match, and a step is kept green by `| tee`. Reported to MultiCore and fixed upstream in core-example PR #15 (`f3170d8`). The fork merges it with the next core-example release tag.
+- **Architecture and review committed** (design `docs/specs/msx-architecture.md`, revised twice; review `docs/specs/msx-architecture-review.md` with its second pass).
 - The Gitea variable `SOURCES` carries `msx` (set and read back 2026-12-17); the fork's Actions settings are done (sweep workflow disabled).
 
 **Way of working (Alex, 2026-12-17).**
