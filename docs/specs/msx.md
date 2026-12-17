@@ -1,6 +1,6 @@
 # Spec: MSX and Sony HitBit core (`cores/msx/`)
 
-**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Nothing of the core is built yet; the repository and the builder are set up (section 5, Progress). Step 1 of section 5 is next.
+**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 in progress. The decisions listed in section 5 are pending with Alex.
 
 **Origin:** Alex, 2026-12-17 (translated): "Note this down as a test project for the SDK:
 https://github.com/opengateware/computer-msx. Build the possible Sony HitBit and MSX computers as FPGA, not in the MultiCore folder but in
@@ -76,7 +76,7 @@ RS-232C (HB-G900), the modem (HB-T600), the tape deck (HB-501P), the RAM mirror 
 ### 1.4 What our board gives a core
 
 - XC7A50T beside the host. In the GameBoy fork, host + example core measured 13,097 LUT and 26.5 of 75 block RAM tiles
-  (`gameboy.md` section 1). That leaves about 19,000 LUT and 48 RAMB36 for the core.
+  (`gameboy.md` section 1). That leaves about 19,000 LUT and 48 RAMB36 for the core. **Superseded:** this MSX fork's host + example measured 13,236 LUT and 26.5 tiles in step 1, and the design's estimates (`msx-architecture.md` 2.4) show logic as the limit; see section 3, Q2 background.
 - DDR2 behind a request/answer port with latency (GameBoy `rtl/gb_cartmem.v`).
 - HDMI through the host's scaler.
 - C64 keyboard, USB keyboard, USB pad, the two C64 joystick ports.
