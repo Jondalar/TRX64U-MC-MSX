@@ -1,6 +1,6 @@
 # Spec: MSX and Sony HitBit core (`cores/msx/`)
 
-**Status:** PROPOSED (2026-12-17). Nothing built yet. The questions in section 3 are asked to Alex first, one at a time.
+**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Nothing of the core is built yet; the repository and the builder are set up (section 5, Progress). Step 1 of section 5 is next.
 
 **Origin:** Alex, 2026-12-17 (translated): "Note this down as a test project for the SDK:
 https://github.com/opengateware/computer-msx. Build the possible Sony HitBit and MSX computers as FPGA, not in the MultiCore folder but in
@@ -9,14 +9,14 @@ https://github.com/MiSTer-devel/MSX_MiSTer, the MiSTer stuff."
 
 **What this repository is:**
 - A fork of `trx64-mc/core-example`, like `Jondalar/TRX64U-MC-GameBoy`. It was set up on 2026-12-17 as a clone of core-example main
-  `c7ab838` in `~/Development/TRX64U-MC-MSX`, with the remote `upstream`. There is no `origin` yet and no GitHub repository.
+  `c7ab838` in `~/Development/TRX64U-MC-MSX`, with the remote `upstream`. The GitHub repository `Jondalar/TRX64U-MC-MSX` exists since 2026-12-17 (public, empty until the first push); there is no `origin` remote set yet.
 - It is a test project for the SDK and the fork kit (MultiCore T321). Whatever the SDK or core-example lacks is reported to MultiCore
   as an issue, or built there on a branch that the MultiCore coordinator reviews and pushes, as the GameBoy session does.
 
 **Start here:**
 1. Read `docs/upstream/fork.md` and `docs/upstream/core-guide.md`. Read the GameBoy fork's spec
-   (`~/TRX64U-MC-GameBoy/docs/specs/gameboy.md`): it walks the same path, from a DDR2 cartridge port to saves and the menu.
-2. Ask Alex the questions of section 3, one at a time. Record each answer, quoted, in section 3.
+   (`~/Development/TRX64U-MC-GameBoy/docs/specs/gameboy.md`): it walks the same path, from a DDR2 cartridge port to saves and the menu.
+2. Done: the questions of section 3 are answered and recorded there, quoted.
 3. Then build in the order of section 5.
 4. Context rule: past about 250k tokens of context, finish the step, commit (own paths only), write a hand-over (done, next step, paths,
    open points) and stop.
@@ -123,7 +123,7 @@ The arithmetic for MSX1 (from the sizes above, not measured): VRAM 16 KB = 4 RAM
 
 ## 3. Decisions and the questions for Alex
 
-The proposals below are the coordinator's (2026-12-17). Each becomes a decision only with Alex's answer, quoted here.
+The proposals below are the coordinator's (2026-12-17). Each becomes a decision only with Alex's answer, quoted here. D1–D4 were not asked separately and stay proposals (D2's "one `.cor`" was explained to Alex, who went on without objection). Q1–Q6 are answered in "The answers" below.
 
 | # | Proposal |
 |---|---|
@@ -146,6 +146,66 @@ Questions, in this order:
 - **Q5 Japanese keyboards.** Kana on a USB keyboard only, or a C64 key layout too?
 - **Q6 The cartridge database.** `vampier.db` is built from romdb.vampier.net. May its data go into the core, or does the user put it into
   the core folder?
+
+### The answers (2026-12-17)
+
+Alex's words are quoted in German, with a translation in brackets.
+
+**Q1 Licence.** Alex: "A" (take the ESE parts with a `NOTICE`).
+- Decided: take MSX_MiSTer's ESE-licensed parts with a `NOTICE` that quotes the terms, as MultiCore does for atari800 and defender.
+- The question as first written named only the VDP, SCC and RTC. The full ESE set is: V9938/V9958 (`rtl/peripheral/VIDEO/VDP/*`), `scc_wave.sv`, `rtc.sv`, `eseRam.sv`, `megaram.sv`. `ocm.sv` belongs to the 1chipMSX, which is out (Q2).
+
+**Q2 Machine set.** Alex first asked: "Was wurde in Europa/USA verkauft ? was war der meistverkaufte in JP und was passt "rein" in den Artix7 50T. In der Reihenfolge legen wir die Prio fest. Ich denke Hitbit MSX1 und 2 sind sicher das wichtigste, aber ich kann mich brutal irren" [What was sold in Europe/USA? What was the best seller in Japan, and what fits into the Artix7 50T? We set the priority in that order. I think HitBit MSX1 and 2 are surely the most important, but I may be badly wrong]. Then: "ok, im Grunde geht es dann um MSX1 und MSX2 und MSX2+" [so it is basically MSX1, MSX2 and MSX2+]. On the eight Yamahas, first put "raus" (out) under the misunderstanding that they would be mute, Alex corrected: "nein. Ich meinte "stumme" rechner. Wenn sie sound ausgeben dann rein" [no. I meant "mute" machines. If they give sound, they are in].
+- **In:** every MSX1, MSX2 and MSX2+ definition of MSX_MiSTer `0aac8a5`: 252 of the 256 files in `tools/CreateMSXpack/Computer/`.
+- **Out:** the turbo R machines (Aucnet NIA-2001, Panasonic FS-A1ST, FS-A1GT) and the 1chipMSX (OCM).
+- **In, without one device each:**
+  - The eight Yamahas with the SFG FM unit run with their PSG but without the OPM (YM2151) and the MIDI UART YM2148: CX5M, CX5MU, CX5F (MSX1, TMS99xx) and CX5MII, CX5MII-128, CX7M-128, CX11, AX200 (V9938 per their definitions).
+  - The CIEL Expert-Turbo runs without its turbo (device CIEL_TURBO).
+- **Rule behind it (Alex's):** a machine that gives sound is in.
+- **Devices in scope:** all devices the 252 definitions name, except OPM, YM2148 and CIEL_TURBO. Every CPU tag is Z80.
+
+Device count over all 256 definitions (the `<device>` tags, counted 2026-12-17):
+
+| Device | Count | Device | Count | Device | Count |
+|---|---|---|---|---|---|
+| PSG | 256 | KANJI | 38 | YM2148 | 8 |
+| PPI | 256 | S1985 | 37 | OPM | 8 |
+| TMS99xx | 131 | RESET_STATUS | 21 | MATSUSHITA | 8 |
+| V99xx | 125 | OPLL | 19 | SYSTIMER | 4 |
+| RTC | 113 | RENSHA_TURBO | 12 | TURBOR_PCM | 3 |
+| MEM_MAPPER | 88 | TC8566AF | 10 | TURBOR_PAUSE | 3 |
+| WD2793 | 73 | S1990 | 3 | SCC | 2 |
+| LATCH_PORT | 2 | KANJI12 | 2 | OCM_BOOT | 1 |
+| MSX_MIDI | 1 | CIEL_TURBO | 1 | | |
+
+Background the answer rests on:
+- **USA:** MSX barely sold there. The Yamaha CX5M/CX5MII and the Spectravideo SVI-738 were sold; no Sony.
+- **Europe:** Sony's European models carry P (QWERTY), D (German), F (French, SECAM), S (Spanish).
+  - MSX1: HB-10P, HB-20P, HB-55P, HB-75P/D, HB-101P, HB-201P, HB-501P.
+  - MSX2: HB-F9P/S, HB-F500P, HB-F700P/D/F/S, HB-G900P/D/AP.
+  - No MSX2+ (Japan only). Philips was the main other brand (Netherlands).
+- **Japan:** no per-model sales figures found. Sony was the most popular brand after the launch. In the 1988 year-end season the disk MSX2s HB-F1XD and Panasonic FS-A1F sold 220,000 together (Weekly ASCII, MSX 30th anniversary article). From 1990 only Panasonic made MSX.
+- **Fit (computed, not measured):**
+  - About 19,000–21,000 LUT and 48–62 block RAM tiles are left beside the host.
+  - Logic is not the limit: OCM's `emsx_top` (MSX2+) is about 6,400 LUT on 7-series per ohrz; MultiCore's CPC is 5,938 LUT routed.
+  - Block RAM is the limit. MSX1 needs about 32 tiles and fits whole in BRAM. MSX2/2+ need main RAM and ROMs in DDR2 (P4), because the 128 KB VRAM alone is 32 tiles.
+  - P3 replaces these numbers with measured ones.
+- **A Sony HitBit and a Philips MSX1 differ only in their definition.** Compared: `Sony_HB-75P.xml` against `Philips_VG_8020-00.xml`.
+  - Same: Z80, TMS99xx PAL, PSG, PPI, ports, wait count, key matrix.
+  - Different: the BIOS ROMs, the Sony's 16 KB Personal Data Bank, RAM in slot 2 against slot 3, cartridge slots 1+3 against 1+2, a few character-table entries.
+
+**Q3 C-BIOS.** Alex asked: "Der Hitbit läd dann aber sein Bios noch ?" [The HitBit then still loads its BIOS?] and "wieviele Cores haben als .cor files am Ende ?" [how many cores do we have as .cor files in the end?]. Answered: one `msx.cor`; the machine is chosen in the menu. C-BIOS is its own set of 24 machine definitions in `Computer/C-BIOS/`: MSX1/2/2+ x INT/EU/JP/BR x with/without disk; the disk ones use C-BIOS's own `cbios_disk.rom`. Then Alex: "jo" [yes].
+- Decided: C-BIOS is built into `msx.cor`.
+- The HitBits and every other machine load the user's ROM files from `roms/`.
+- A missing file is named. There is no silent fall-back to C-BIOS.
+
+**Q4 Repository.** Alex: "ja" [yes]. `Jondalar/TRX64U-MC-MSX`, public, created 2026-12-17 (empty until the first push).
+
+**Q5 Japanese keyboards.** Alex: "Nur USB" [USB only]. The KANA key on the USB keyboard only; no C64-keyboard mapping for it.
+
+**Q6 Cartridge database.** Alex: "a". `vampier.db` goes into the core.
+- It is MSX_MiSTer's `tools/CreateCRC/vampier.db` (65,208 bytes), made by `createDB.py` from the public romdb.vampier.net SQL dump.
+- No licence for the data was found. `PROVENANCE.md` says so, and by D4 the data goes if the author objects.
 
 ## 4. Scenarios
 
@@ -178,13 +238,28 @@ Sony ROMs are hand steps with Alex's files.
 3. P2 and P4 (benches S2 and S4), then P5 to P13, then P14. The board steps go to Alex in one session (MultiCore practice: board sessions
    bundled).
 
+### Progress
+
+**Setup, done 2026-12-17.** Alex asked "kannst du das bitte mit safari MCP machen ?" [can you please do this with Safari MCP?] and, for the builder row, "Mach du das hier gerne." [feel free to do that one here].
+- **GitHub:** repository `Jondalar/TRX64U-MC-MSX` public; default workflow permissions read; the GitHub App `trx64-builder` installation extended to it.
+  - Environment `vivado`: required reviewer Jondalar (id 682272), no admin bypass.
+  - Environment `bitstreams`: custom protection rule of the App `trx64-builder` (integration 5845742), no admin bypass.
+  - Both are the same as in the GameBoy fork.
+  - The builder's fine-grained tokens T1 `BUILDS_UPLOAD_TOKEN` and T2 `SRC_API_TOKEN` are extended to the repository (token values unchanged).
+- **Builder:** the row `msx` (variables `MX_`, caches `/cache/msx/{bit,runs,trx}`, key code list `pull/keycode-mx.txt`) is live on `TREX/trx64mc-builder` `main` `1ba07f6`. `pull/run_tests.sh`: 228 tests green.
+- **Open:** the Gitea variable `SOURCES` (`multicore,fw,kawari,gameboy`) gets `msx` only after this repository's first push brings `.github/workflows/pipeline.yml`. Before that GitHub answers 404 for its runs, and the row would fail every poll and turn the poll job red.
+
+**Way of working (Alex, 2026-12-17).**
+- The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.
+- An agent at about 250k context commits its own paths, writes a hand-over, and a new agent continues.
+
 ## 6. Later, and out
 
 Out until decided otherwise:
-- turbo R and the 1chipMSX (Q2);
+- turbo R and the 1chipMSX (decided out, Q2);
 - muhanpong's V9968, V9990 and MSX-AUDIO;
 - the Sony features no source emulates (section 1.3);
-- MIDI, OPL4/MoonSound, OPM;
+- MIDI, OPL4/MoonSound, OPM (decided out, Q2): the Yamahas' FM unit (OPM) and its MIDI (YM2148) stay out, the machines run without them;
 - tape recording.
 
 Each line moves into scope only by a decision with Alex.
