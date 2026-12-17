@@ -48,12 +48,49 @@ OHNAKA = ["peripheral/VIDEO/VDP/vdp%s.sv" % n for n in ("", "_colordec", "_comma
 ESE_EN = ["msx/msx_slots/mappers/megaram.sv", "peripheral/SOUND/scc_wave.sv", "peripheral/rtc.sv"]
 
 
+def coverage():
+    """every vendored file of the manifest is in exactly one licence group of NOTICE; a file in none (a new one after a bump) turns this red.
+    The group 'spdx' holds what NOTICE calls Molekula's and the others whose own header carries SPDX GPL-3.0-or-later; the check reads the header."""
+    import fnmatch
+    groups = [
+        ("ese", OHNAKA + ESE_EN),
+        ("t80", T80),
+        ("laeuger", ["peripheral/VIDEO/VDP18/*"]),
+        ("ikaopll", ["peripheral/SOUND/ikaopll/*"]),
+        ("jt49", ["peripheral/SOUND/jt49/*"]),
+        ("jt8255", ["peripheral/jt8255.v"]),
+        ("tape", ["peripheral/tape.sv"]),
+        ("ddram", ["peripheral/ddram.sv"]),
+        ("fdc-gpl3only", ["peripheral/FDC/TC8566AF/*", "peripheral/FDC/modem/*"]),
+        ("no-header", ["lib/crc32.sv", "peripheral/VIDEO/VDP/vdp_ram.sv", "peripheral/VIDEO/VDP/vdp_access_slots.sv", "peripheral/ps2mouse.sv",
+                       "peripheral/kbd.mif", "peripheral/kbd_pc.mif"]),
+    ]
+    rows = [ln.split(" ", 2)[2] for ln in open(os.path.join(DATA, "MANIFEST.sha256"), encoding="utf-8").read().split("\n") if ln and not ln[0] == "#"]
+    pre, bad = "vendor/msx_mister/rtl/", []
+    for p in rows:
+        if not p.startswith(pre):
+            continue
+        rel = p[len(pre):]
+        hit = [n for n, gl in groups if any(fnmatch.fnmatchcase(rel, g) for g in gl)]
+        if len(hit) > 1:
+            bad.append("%s is in several groups: %s" % (rel, hit))
+        elif not hit:
+            text = open(os.path.join(CORE, p), encoding="utf-8", errors="replace").read(4000)
+            if "SPDX-License-Identifier: GPL-3.0-or-later" not in text:
+                bad.append("%s is in no licence group of make_notice.py and has no SPDX GPL-3.0-or-later header" % rel)
+        elif hit[0] == "fdc-gpl3only":
+            if "SPDX-License-Identifier: GPL-3.0-only" not in open(os.path.join(CORE, p), encoding="utf-8").read(4000):
+                bad.append("%s: not GPL-3.0-only any more" % rel)
+    if bad:
+        raise SystemExit("make_notice: licence coverage RED:\n  " + "\n  ".join(bad))
+
+
 def block(title, ls):
     return ["", "-" * 78, title, "-" * 78] + ls + [""]
 
 
 def ese():
-    jp_en = same_terms(OHNAKA, r"^//  本ソフトウェア", r"POSSIBILITY OF SUCH DAMAGE", r"^//  ?")
+    jp_en = same_terms(OHNAKA, r"^//  本ソフトウェア", r"POSSIBILITY OF SUCH DAMAGE", r"^// {0,2}")
     en = same_terms(ESE_EN, r"^// Redistribution and use of this source code", r"ADVISED OF THE POSSIBILITY OF SUCH DAMAGE", r"^// ?")
     o = ["ESE terms of use (carried by 17 vendored files)", "=" * 50, "",
          "These are the terms in the headers of the files below, reproduced from them. Both texts forbid sale and any commercial",
@@ -62,11 +99,20 @@ def ese():
          "are taken, with this notice.", "",
          "A. Kunihiko Ohnaka's ESE-VDP (Copyright (C) 2000-2006; rtl/peripheral/VIDEO/VDP/):"]
     o += ["   " + f for f in OHNAKA]
+    groups = {}
+    for f in OHNAKA:
+        ls = lines(f)
+        k = next(i for i, ln in enumerate(ls) if "Copyright (C)" in ln)
+        groups.setdefault((re.sub(r"^//\s*", "", ls[k]).rstrip(), re.sub(r"^//\s*", "", ls[k + 1]).rstrip()), []).append(f)
+    o += ["", "The copyright notices as the files state them:"]
+    for (c1, c2), fl in sorted(groups.items()):
+        o += ["   " + c1, "   " + c2, "      in: " + ", ".join(os.path.basename(x) for x in fl)]
     o += ["", "The Japanese text is the formal document; the English translation is for reference only (as the files say).", ""] + jp_en
     o += ["", "", "B. The same terms in the English wording of the files that carry only that:",
           "   msx/msx_slots/mappers/megaram.sv  Copyright (c) 2006 Kazuhiro Tsujikawa (ESE Artists' factory)",
           "   peripheral/SOUND/scc_wave.sv      Copyright (c) 2006 Kazuhiro Tsujikawa (ESE Artists' factory)",
-          "   peripheral/rtc.sv                 Copyright (c) 2008 Takayuki Hara", ""] + en
+          "   peripheral/rtc.sv                 Copyright (c) 2008 Takayuki Hara",
+          "   (each file also has the line 'All rights reserved.' after its copyright line)", ""] + en
     return "\n".join(o) + "\n"
 
 
@@ -86,7 +132,9 @@ This core is built on MiSTer-devel/MSX_MiSTer (https://github.com/MiSTer-devel/M
 %s, by Molekula and the authors named below. The files are vendored byte for byte
 (cores/msx/vendor/msx_mister/ for the RTL, cores/msx/app/data/msx_mister/ for the data); app/data/MANIFEST.sha256 lists every file with its
 SHA-256 and the commit, and app/tools/vendor_msx_mister.py proves the tree equals the commit. The repository's own LICENSE (GPL-3.0) is
-app/data/msx_mister/LICENSE. The licence of each file is the one in its own header; a header IS the licence text, this list only groups them.
+app/data/msx_mister/LICENSE. This tree is MSX_MiSTer's combination: its GPL-licensed and ESE-licensed files are built into one bitstream there too.
+The ESE terms forbid commercial use; GPL-3.0 section 10 forbids further restrictions and section 12 says a work that cannot meet the GPL and another
+obligation at once may not be conveyed. Whether this combination may be conveyed is an open question with the owner (2026-12-17); this file does not decide it. The licence of each file is the one in its own header; a header IS the licence text, this list only groups them.
 
 Files and their licences (rtl/ = vendor/msx_mister/rtl/)
 --------------------------------------------------------
@@ -109,7 +157,7 @@ ESE parts, 17 files: peripheral/VIDEO/VDP/ (14 files, Kunihiko Ohnaka), msx/msx_
   (Kazuhiro Tsujikawa), peripheral/rtc.sv (Takayuki Hara)
                                                          the ESE terms in ESE-NOTICE: NO SALE, NO COMMERCIAL USE without written permission
 C-BIOS 0.34 ROMs (app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/, 19 files)   BSD-2-Clause style, text below
-tools/CreateMSXpack/ (machine XMLs, createComp.py, tools.py, *.json) and tools/CreateCRC/ (createDB.py, romtypes.json, mappersOverride.txt)
+tools/CreateMSXpack/ (machine XMLs, createComp.py, createDev.py, tools.py, *.json) and tools/CreateCRC/ (createDB.py, romtypes.json, mappersOverride.txt)
                                                          Molekula / MiSTer-devel, repository LICENSE (GPL-3.0); no header of their own
 tools/CreateCRC/vampier.db                                 no licence found for the data (see below)
 
@@ -117,16 +165,21 @@ Files without a licence text of their own
 -----------------------------------------
 rtl/lib/crc32.sv, rtl/peripheral/VIDEO/VDP/vdp_ram.sv: no header; read as the repository's GPL-3.0-or-later.
 rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv, vdp18_pack-p.sv: no header; vdp18_col_pack-p.sv has only "Copyright (c) 2006, Arnim Laeuger" and
-  "All rights reserved". All three are read as part of Arnim Laeuger's TMS9918 core (BSD-style text below); that reading is ours, the files do not say it.
+  "All rights reserved". All three are read as part of Arnim Laeuger's TMS9918 core (BSD-style text below): the VHDL originals say so (vdp18_clk_gen.vhd carries the full
+  text; vdp18_pack-p.vhd and vdp18_col_pack-p.vhd only the copyright line; read by the reviewer in TI-99_4A_MiSTer), the SystemVerilog files do not.
 rtl/peripheral/SOUND/ikaopll/src/ (9 files): no header; the directory's LICENSE (BSD-2-Clause, Raki) applies.
-rtl/peripheral/ps2mouse.sv: its header says "after MSX-old_MiSTer ps2mouse.v". That file (MiSTer-devel/MSX-old_MiSTer, rtl/peripheral/ps2mouse.v,
-  by Sorgelig per git history, repository commit 2b093a7f) has no header and the repository has no licence file besides IKAOPLL's.
-  Neither file states a licence; read as GPL-3.0-or-later (this repository's LICENSE). Open.
-rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv: no header; it says it is fitted "after openMSX" (VDPAccessSlots.cc, VDPCmdEngine.cc, VDP.cc).
-  openMSX's README (as read 2026-12-17) puts every source file without its own notice under "the GNU Public License (GPL)", with doc/GPL.txt,
-  which is version 2, and does not say "or later". If the file derives from that code it may be GPL-2.0-only, which does not combine with the
-  GPL-3.0-only floppy files (TC8566AF, modem). Not decided: the question goes to MSX_MiSTer upstream (needs Alex's OK); until answered, read as
-  GPL-3.0-or-later. Open.
+rtl/peripheral/ps2mouse.sv: its header says "after MSX-old_MiSTer ps2mouse.v" (MiSTer-devel/MSX-old_MiSTer, rtl/peripheral/ps2mouse.v, by Sorgelig
+  per git history, repository commit 2b093a7f). Neither file has a header. That repository's MSX.sv (Sorgelig) states GPL-2.0-or-later; read
+  ps2mouse.sv as GPL-2.0-or-later (which combines under GPL-3.0). The reading is ours.
+rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv: no header. Its author is Molekula (upstream commits 2e648963, 91299361), as of the other files
+  whose SPDX line says GPL-3.0-or-later. It models the VRAM access timing "after openMSX" (VDPAccessSlots.cc, VDPCmdEngine.cc, VDP.cc). Its slot
+  tables are generated by upstream's rtl/peripheral/VIDEO/VDP/gen_access_slots.py from the cycle lists of openMSX's VDPAccessSlots.cc, which are
+  measurements of a real V9938; the arbiter and token logic around them is Molekula's own. openMSX declares itself GPL-2.0-only (README: GPL,
+  copy in doc/GPL.txt, version 2); 44 of Molekula's SPDX GPL-3.0-or-later files cite openMSX as their model. No openMSX source text is in this
+  file as far as read. Read as GPL-3.0-or-later like the repository's other files; the question for a header goes to MSX_MiSTer upstream
+  (needs Alex's OK). Open, and it does not change the combination.
+rtl/peripheral/kbd.mif, kbd_pc.mif: keyboard tables generated by upstream's CreateKeyMap (no ROM content); read as the repository's GPL-3.0-or-later.
+rtl/peripheral/SOUND/jt49/hdl/jt49.yaml: a description file of JT49; part of JT49 (GPL-3.0-or-later).
 
 Data
 ----
@@ -154,7 +207,7 @@ this list gets one line per copy.
     o += block("Arnim Laeuger's licence (peripheral/VIDEO/VDP18/vdp18_*.sv)", ["Copyright (c) 2006, Arnim Laeuger (arnim.laeuger@gmx.net)", ""] + lae)
     o += block("IKAOPLL (peripheral/SOUND/ikaopll/LICENSE)", ika)
     o += block("JT8255 (peripheral/jt8255.v): the file gives the MIT licence by name and by link; the standard text follows, added by us",
-               jt8255 + ["", "MIT License", "", "Copyright (c) Jose Tejada Gomez", "",
+               jt8255 + ["", "MIT License", "", "(copyright holder: the author named above; the file gives no year and no copyright line)", "",
                          "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated",
                          "documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the",
                          "rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit",
@@ -173,6 +226,7 @@ this list gets one line per copy.
 
 
 def main():
+    coverage()
     want = {"NOTICE": notice(), "ESE-NOTICE": ese()}
     bad = 0
     for n, text in want.items():

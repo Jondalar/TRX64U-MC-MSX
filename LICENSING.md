@@ -12,7 +12,7 @@ Files copied from elsewhere keep their own notices:
 | the other files of `blocks/`, `ci/`, `tools/`, `tests/` | TRX64U MultiCore and [trx64-mc/core-example](https://github.com/trx64-mc/core-example): GPL-3.0 |
 | `cores/msx/` | GPL-3.0 unless a file says otherwise |
 
-The MSX core is a combination under the GNU General Public License version 3. Its vendored parts keep their own terms
+The MSX core's own files are under the GNU General Public License version 3. Its vendored parts keep their own terms
 (`cores/msx/app/data/NOTICE` has the full texts, `PROVENANCE.md` the table):
 
 | Files | Terms |
@@ -26,9 +26,12 @@ The MSX core is a combination under the GNU General Public License version 3. It
 | `peripheral/jt8255.v` | MIT (Jose Tejada Gomez) |
 | the C-BIOS ROMs | BSD-2-clause style, `cores/msx/app/data/CBIOS-LICENSE` |
 | `tools/CreateCRC/vampier.db` | no licence found; removed on the author's request |
-| `vdp_access_slots.sv`, `ps2mouse.sv` | no header; **open**, see `NOTICE` (openMSX's GPL text is version 2) |
+| `vdp_access_slots.sv` | no header; Molekula's file, read as GPL-3.0-or-later; its slot tables come from measurements listed in openMSX (GPL-2.0-only); a header is asked of upstream (open), see `NOTICE` |
+| `ps2mouse.sv` | no header; a modified copy of Sorgelig's `ps2mouse.v`; read as GPL-2.0-or-later (his MSX-old_MiSTer `MSX.sv`), see `NOTICE` |
 
-The ESE terms and the GPL are not reconciled by this file: the combination is distributed on the ESE holders' terms as a non-commercial release.
+**Open question, with the owner (2026-12-17).** The combination of these files in one bitstream is MSX_MiSTer's own. The ESE terms forbid commercial
+use; GPL-3.0 section 10 forbids further restrictions and section 12 says a work that cannot meet the GPL and another obligation at once may not be
+conveyed. Whether and how this core may be conveyed is not decided here.
 This is a statement of what the headers say, not legal advice.
 
 A `.cor` holds a bitstream made with AMD Vivado from these sources and an app linked from the SDK of TRX64U MultiCore.
