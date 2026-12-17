@@ -53,6 +53,7 @@ struct Files {
     std::vector<F> list;
     std::set<std::string> hidden;                 // sha1s taken away for a control
     std::map<std::string, int64_t> resize;        // sha1 -> what find() adds to the size it reports (a file that changed under the writer)
+    bool pad = false;                             // read() hands out zeros past the end of a file (a file that grew under the writer, reads succeed)
     std::map<uint32_t, uint32_t> cut;             // token -> the file ends here for read() (a file that got shorter)
     std::map<uint32_t, std::pair<uint32_t, uint8_t>> flip;   // token -> (offset, xor mask): read() hands out that byte changed
     std::map<uint32_t, FILE *> open_;
@@ -93,7 +94,8 @@ static uint32_t io_read(void *ctx, uint32_t token, uint32_t off, uint8_t *dst, u
         if (off >= end) return 0;
         if (len > end - off) len = end - off;
     }
-    const uint32_t got = (uint32_t)fread(dst, 1, len, fp);
+    uint32_t got = (uint32_t)fread(dst, 1, len, fp);
+    if (f->pad && got < len) { memset(dst + got, 0, len - got); got = len; }
     if (f->flip.count(token)) {
         const auto fl = f->flip[token];
         if (fl.first >= off && fl.first < off + got) dst[fl.first - off] ^= fl.second;
@@ -494,7 +496,7 @@ int main()
             files.hidden.insert(bios);
             Bytes got;
             CHECK(!drain(w, got, {4096}));
-            CHECK(writer_error(&w) != nullptr && got.size() < total);
+            CHECK(writer_error(&w) != nullptr && strstr(writer_error(&w), "vanished") && got.size() < total);
             CHECK(writer_read(&w, got.data(), 1) == 0);         // it stays an error
             files.hidden.clear();
         }
@@ -505,7 +507,7 @@ int main()
             CHECK(writer_read(&w, buf, 16) == 16);
             files.hidden.insert(bios);
             while (writer_read(&w, buf, 7)) {}
-            CHECK(writer_error(&w) != nullptr);
+            CHECK(writer_error(&w) != nullptr && strstr(writer_error(&w), "vanished"));
             files.hidden.clear();
         }
         // the file is longer than when it was measured (the size find() gives grew): the pack does not come out at its measured size
@@ -516,6 +518,29 @@ int main()
             CHECK(!drain(w, got, {4096}));
             CHECK(writer_error(&w) != nullptr);
             files.resize.clear();
+        }
+        // a ROM file that is longer or shorter than when the pack was measured, every read succeeding, the caller reading exactly writer_size bytes
+        // (no read past the end that could notice): an error all the same, for every step size
+        {
+            files.pad = true;
+            const int64_t deltas[] = {1, 16384, -16384};
+            for (int64_t d : deltas) {
+                for (uint32_t cap : {4096u, 1000u, 7u}) {
+                    CHECK(writer_machine(&w, idx, &io, miss, 8, &n) == PACK_OK);
+                    files.resize[bios] = d;
+                    const uint64_t total = writer_size(&w);
+                    std::vector<uint8_t> buf(cap);
+                    uint64_t given = 0;
+                    while (given < total) {
+                        const uint32_t k = writer_read(&w, buf.data(), cap < total - given ? cap : (uint32_t)(total - given));
+                        if (!k) break;
+                        given += k;
+                    }
+                    CHECKV(writer_error(&w) != nullptr, "BIOS %+lld bytes, step %u: no error after %llu of %llu bytes", (long long)d, cap, (unsigned long long)given, (unsigned long long)total);
+                    files.resize.clear();
+                }
+            }
+            files.pad = false;
         }
         // the file is shorter than it was (cut): the read fails
         {

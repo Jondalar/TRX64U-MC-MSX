@@ -13,5 +13,10 @@ DEVICES_OUT = ("OPM", "YM2148", "CIEL_TURBO")
 # Proposal as defaulted here: IN are the ROM / flash mappers, FDC (VY0010), SCC, SCC+, FM-PAC, Game Master 2, MegaSCC 1/2, MegaRAM ASCII-8/16;
 # OUT are the names below (<fw name> of Extension/CART_FW_*.xml, the key of cart_device.json). An entry that is out gets no configuration in the
 # firmware pack: its ID in the directory points at the empty one (createDev.py's own default for a name that is not built), and its ROM
-# files (yrw801.rom 2 MiB, mfrsd.ROM) are never asked for. Change this tuple and regenerate lib/machines.inc; nothing else holds the list.
+# files (yrw801.rom 2 MiB, mfrsd.ROM) are never asked for.
+# This tuple is NOT the only place that holds the list. The RTL behind all four entries is not vendored (mfrsd.sv, yamanooto.sv, opl4.sv, msx_midi.sv:
+# vendor_msx_mister.py EXCLUDE list, design 1.2 "Out of scope (Q2)"), so putting an entry back gives a configuration whose mapper or device the bitstream
+# lacks. MOONSOUND and MSX_MIDI are already decided out (msx.md section 6, Q2); only MEGA_FLASH_ROM and YAMANOOTO are decision 1 in fact. The 2 MiB firmware
+# staging window (design 3.2) holds only with yrw801 and MFRSD out. Changing the tuple means: regenerate lib/machines.inc, the vendor EXCLUDE list, design
+# 1.2 and 3.2, and the pinned IDs in app/tests/test_pack.cc (S5.6).
 FIRMWARE_OUT = ("MEGA_FLASH_ROM", "YAMANOOTO", "MOONSOUND", "MSX_MIDI")

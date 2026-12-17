@@ -599,7 +599,7 @@ uint32_t writer_read(Writer *w, uint8_t *dst, uint32_t cap)
     w->given += n;
     if (!w->err && w->given > w->total) fail(w, "the pack is longer than it was measured");
     // everything handed out: the table must be at its end too (a stream that is longer than measured is an error, not a silent cut)
-    if (!w->err && w->given == w->total && w->segk == SEG_NONE && next_seg(w)) fail(w, "the pack is longer than it was measured");
+    if (!w->err && w->given == w->total && (w->segk != SEG_NONE || next_seg(w))) fail(w, "the pack is longer than it was measured");
     return n;
 }
 
