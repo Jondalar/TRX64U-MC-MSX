@@ -9,6 +9,31 @@ Where the files of [Jondalar/TRX64U-MC-MSX](https://github.com/Jondalar/TRX64U-M
 | the SDK | not in git: `sdk.pin` names the release of TRX64U MultiCore and its SHA-256 |
 | the build, simulation and emulator images | not in git: `ci/images.env` names them by digest |
 
-<!-- List here every file of cores/msx/ that came from elsewhere: source, commit or version, licence, edits. -->
+Everything below is vendored byte for byte from [MiSTer-devel/MSX_MiSTer](https://github.com/MiSTer-devel/MSX_MiSTer) at commit
+`0aac8a51d36db9fb8ea3cf8cafa68131946982bb` (452 files, 3,213,145 bytes). `cores/msx/app/data/MANIFEST.sha256` lists each file with its SHA-256;
+`python3 cores/msx/app/tools/vendor_msx_mister.py verify --clone DIR` proves the tree equals the commit; the app's host test
+`cores/msx/app/tests/test_vendor.cc` checks the manifest on every `ci/lint.sh core:msx`. What was selected and left out: `cores/msx/app/data/NOTICE`.
 
-No ROM, disk image or firmware image is in this repository or in a `.cor` it publishes.
+| Path (under `cores/msx/`) | Files | Author, source | Licence |
+|---|---|---|---|
+| `vendor/msx_mister/rtl/` machine, slots, mappers, devices, nvram, memory_upload, FDD, WD279x, keyboard, flash, uart_rx | 85 with SPDX | Molekula, MSX_MiSTer | GPL-3.0-or-later |
+| `vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/`, `.../FDC/modem/` | 12 | Molekula; ports of PC88_MiSTer (Yoshiaki Okuyama, GPL-2.0-or-later, used under GPL-3.0) and X68000_MiSTer | GPL-3.0-only |
+| `.../peripheral/tape.sv` | 1 | molekula | GPL-2.0-or-later |
+| `.../peripheral/ddram.sv` | 1 | Sorgelig | GPL-3.0-or-later |
+| `.../peripheral/SOUND/jt49/` | 13 | Jose Tejada Gomez (jotego/jt49, commit unknown) | GPL-3.0-or-later |
+| `.../peripheral/jt8255.v` | 1 | Jose Tejada Gomez (JT8255) | MIT |
+| `.../peripheral/CPU/tv80*.sv` | 5 | Daniel Wallner (T80), TV80 port | Wallner's T80 licence (BSD-style, synthesized-form clause) |
+| `.../peripheral/VIDEO/VDP18/` | 11 | Arnim Laeuger | BSD-style (8 files carry the text, 3 have none) |
+| `.../peripheral/SOUND/ikaopll/` | 10 | Raki (ika-musume/IKAOPLL, commit `4d393238`) | BSD-2-Clause (`LICENSE`; the modules have no header) |
+| `.../peripheral/VIDEO/VDP/` (14 files), `.../mappers/megaram.sv`, `.../SOUND/scc_wave.sv`, `.../peripheral/rtc.sv` | 17 with ESE terms | Kunihiko Ohnaka, Kazuhiro Tsujikawa (ESE Artists' factory), Takayuki Hara | ESE terms: no sale, no commercial use without written permission (`app/data/ESE-NOTICE`) |
+| `.../VDP/vdp_access_slots.sv`, `vdp_ram.sv`, `.../lib/crc32.sv`, `.../peripheral/ps2mouse.sv` | 4 | MSX_MiSTer; no header | none stated; read as GPL-3.0-or-later. `vdp_access_slots.sv` says it is fitted after openMSX (GPL-2 text, no "or later" in its README); `ps2mouse.sv` says "after MSX-old_MiSTer ps2mouse.v", which has no header either (Sorgelig). Open, in `NOTICE` |
+| `app/data/msx_mister/tools/CreateMSXpack/` machine XMLs (256), `createComp.py`, `tools.py`, `*.json`, `Extension/CART_FW_*.xml` | 266 | Molekula, MSX_MiSTer | repository `LICENSE` (GPL-3.0); no header of their own |
+| `app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/` | 19 ROMs | [C-BIOS](https://github.com/cbios/cbios) 0.34 (version from the ROMs' own text; ROMs not rebuilt by us) | BSD-2-clause style, `app/data/CBIOS-LICENSE` (text from C-BIOS tag `v0.34`; MSX_MiSTer ships none) |
+| `app/data/msx_mister/tools/CreateCRC/` `createDB.py`, `romtypes.json`, `mappersOverride.txt` | 3 | MSX_MiSTer | repository `LICENSE` |
+| `app/data/msx_mister/tools/CreateCRC/vampier.db` | 1 (65,208 bytes) | MSX_MiSTer; a ROM identification database | no licence found for the data. The source dump holds personal data and is not in this repository (upstream `tools/CreateCRC/README.md`). Removed if the author objects (decision D4) |
+| `app/data/msx_mister/LICENSE` | 1 | MSX_MiSTer | GPL-3.0 |
+| `app/data/NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, `MANIFEST.sha256`, `app/tools/vendor_msx_mister.py`, `app/tools/make_notice.py` | | this repository | GPL-3.0 (the licence texts inside are quoted from the sources named above) |
+
+The ROM files: the 19 C-BIOS ROMs above and nothing else (decision Q3: no other ROM ever enters the tree; `vendor_msx_mister.py` and the host test refuse any other `.rom .bin .dsk .cas .mx1 .mx2 .rbf`).
+
+No ROM other than the C-BIOS set, no disk image and no firmware image is in this repository or in a `.cor` it publishes.

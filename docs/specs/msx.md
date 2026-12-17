@@ -1,6 +1,6 @@
 # Spec: MSX and Sony HitBit core (`cores/msx/`)
 
-**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 in progress. The decisions listed in section 5 are pending with Alex.
+**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 done (section 5, Progress). The decisions listed in section 5 are pending with Alex.
 
 **Origin:** Alex, 2026-12-17 (translated): "Note this down as a test project for the SDK:
 https://github.com/opengateware/computer-msx. Build the possible Sony HitBit and MSX computers as FPGA, not in the MultiCore folder but in
@@ -270,6 +270,8 @@ In the order the work needs them. None is decided.
 - **No pre-release**, because of a core-example bug with one-core forks: download-artifact v8 unpacks flat with one match, and a step is kept green by `| tee`. Reported to MultiCore and fixed upstream in core-example PR #15 (`f3170d8`). The fork merges it with the next core-example release tag.
 - **Architecture and review committed** (design `docs/specs/msx-architecture.md`, revised twice; review `docs/specs/msx-architecture-review.md` with its second pass).
 - The Gitea variable `SOURCES` carries `msx` (set and read back 2026-12-17); the fork's Actions settings are done (sweep workflow disabled).
+
+**WP1 (vendor and provenance), 2026-12-17.** MSX_MiSTer `0aac8a5` vendored byte for byte (452 files, 3,213,145 bytes; `cores/msx/vendor/msx_mister/` 162, `app/data/msx_mister/` 290 with the 19 C-BIOS 0.34 ROMs), `MANIFEST.sha256`, `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, root `PROVENANCE.md` and `LICENSING.md`. S1: `vendor_msx_mister.py verify --clone` green (tree equals the commit), `app/tests/test_vendor.cc` green in `ci/lint.sh core:msx`, one flipped byte red (both tests). Open: `vdp_access_slots.sv` (after openMSX, whose GPL text is version 2) and `ps2mouse.sv` have no licence; the question to upstream waits for Alex.
 
 **Way of working (Alex, 2026-12-17).**
 - The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.
