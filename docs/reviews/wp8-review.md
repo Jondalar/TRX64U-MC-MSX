@@ -359,3 +359,77 @@ Everything else of the first verdict is fixed. I2, I1, I5, I3 text and M1 to M4 
 2. S5.7: a file that grows with reads that succeed, read to exactly `writer_size`; a file that shrinks with reads that succeed.
 3. `msxscope.py:12-16`: the false "nothing else holds the list" removed. The comment names the vendor EXCLUDE list, design 1.2 and design 3.2.
 4. Optional, text: design 4.1 and the S5.5 header separate the controls on a copy of the output from those through the writer.
+
+## Final check (2026-12-18)
+
+Reviewer, 2026-12-18. A narrow check of `5b3d3e2` (writer, S5.7, `msxscope.py`). Mutations ran on a clone, each one built and run.
+
+### Verdict
+
+**Accepted.** The code is right, and the cases asked for are in. Two conditions go into the next commit, as text and one test case. They need no
+re-review; the orchestrator checks them in the diff.
+- C1: correct the size claim in five places (below).
+- C2: an S5.7 case for `:600`.
+
+### Run
+
+- `ci/lint.sh core:msx` on a clean clone of `5b3d3e2` is green (2:31). The S5 line is the same as before: 1,127 compared, 137 refused, 20 short
+  (11 broken).
+- CI run 50184485558 (head `5b3d3e2`) is a success. `Lint (core:msx)` shows S5 green.
+
+### Findings
+
+**The end check `:602`: fixed.**
+- It reads `w->given == w->total && (w->segk != SEG_NONE || next_seg(w))`.
+- In my harness, the 6 grow runs (+1, +16,384 bytes; steps 4,096, 1,000 and 7; reading exactly `writer_size`) now error.
+
+**S5.7, the grow and shrink cases (`test_pack.cc:522-544`).**
+- `Files::pad` (`:98`) makes reads past a file's end succeed, and the caller caps each read at the remaining size.
+- Mutations:
+
+  | Change | Result |
+  |---|---|
+  | `:602` back to `segk == SEG_NONE && next_seg(w)` | 6 FAIL (`:539`, the +1 and +16,384 runs) |
+  | `:602` removed | 6 FAIL (the same runs) |
+  | `:558` removed | 3 FAIL (`:539`, the −16,384 runs) |
+  | `lost()` names the ROM again | 2 FAIL (`:499`, `:510`: "vanished" is now required) |
+  | `:600` removed | **green** |
+
+- `:600` is load-bearing for a caller that reads in fixed steps and stops once it has `writer_size` bytes:
+  - With a grown BIOS and steps of 4,096, 1,000 or 7, the last read passes the size.
+  - With `:600` the read errors. Without it, nothing does (my harness, 6 runs).
+- **C2:** in the new block, add one caller with a fixed step that does not cap at the remaining size. The msx.md line "each end check and `lost()`
+  red on its own" is not true for `:600` until then.
+
+**A shrink by 1 byte (or any size change that stays inside the ROM's last 16 KiB block): acceptable, not a silent wrong pack.**
+- From the code:
+  - Each streaming pass computes the record and the data again from the size `find()` gives now. The record comes from `blocks = ceil(file_size / 16 KiB)`
+    (`msxpack.cc:214`); the data length comes from `dlen` and `size` (`:153-154`).
+  - `:215` makes the two agree.
+  - Above `dlen * reps`, `writer_read` pads with 0xFF (`:571-579`).
+- So a BIOS (HB-10, no `size`) that loses 1, 100 or 16,383 bytes after open gives:
+  - 34,408 bytes, equal to the measured size, and no error;
+  - a pack **byte-equal to the writer's pack of that shorter file opened fresh**;
+  - a difference from the old pack only in the lost tail, which is now 0xFF.
+- That is createComp's padding for a file of that size: the odd-size variants s1/s2 prove it byte for byte.
+- The records agree with the data, and nothing is cut off or left stale in staging. That was B1's harm, and it does not happen here. What changes is
+  only the content of a file that changed after open.
+- That is the same class as a same-size replacement, which the writer cannot see without a hash. The file's identity belongs to `Io::find`
+  (name / SHA1 index, design 8).
+- A reference *with* a `size` cannot take this path: `lookup()` gives `fail_short` (`:123`) at every streaming lookup.
+- Growth inside the last block behaves the same way: one more real byte where there was 0xFF.
+- **C1:** five texts claim more than the code does. Say instead: "a size change that changes the pack's size is an error; one inside the
+  last 16 KiB block gives the pack of the file as it now is". The five are:
+  - `msxpack.h:10` "A ROM that is gone, of another size or shorter than at open is an error";
+  - `test_pack.cc:16` (S5.7 header) "gone, shorter, or of another size ... is an error";
+  - `test_pack.cc:522` "longer or shorter ... an error all the same" (true only for the sizes it tests);
+  - design 4.1 (`msx-architecture.md:374`) "a ROM that goes away, changes size or gets shorter while the pack streams is an error";
+  - msx.md WP8 "a ROM that goes away or changes while streaming is an error".
+
+**The `msxscope.py` comment: fixed (`:17-21`).** "nothing else holds the list" is gone. Its references hold:
+- `vendor_msx_mister.py:58-61` excludes `mfrsd.sv`, `yamanooto.sv`, `opl4.sv` and `msx_midi.sv`;
+- design 1.2 has "Out of scope (Q2)" (`msx-architecture.md:57`);
+- msx.md section 6 has MIDI and OPL4/MoonSound "decided out, Q2" (`:290`);
+- design 3.2 has the 2 MiB row with "holds without ... yrw801.rom and MFRSD" (`:266`).
+
+**Ownership: clean.** 4 files changed: `msxpack.cc`, `test_pack.cc`, `msxscope.py` and `msx.md`. No vendored file and no ROM was touched.
