@@ -6,7 +6,7 @@ commit = "f598d1f3baf9a6aadff3e106cd68b59fd2707c36"
 source = "cores/ddt_mandel/trx"
 what = "register block (msx_regs.v), frame writer (msx_pixw.v), dummy raster (msx_dots.v), clock load (msx_clk_load.v), JTAG read (msx_jrd.v, later, from the GameBoy fork)"
 edits = ["frame writer: the row stride follows COLS, a COLS it cannot lay out stops the elaboration", "renamed ddt_* -> example_*",
-  "msx_jrd.v (T321 S8): renamed trx_jrd -> msx_jrd, the example's banner and header, each toggle moves one clock of its own after its data (rq_go, dn_go)"]
+  "msx_pixw.v and msx_dots.v left the rtl list 2026-12-18 (WP6: msx_fbw writes the frame, the machine's VDP is the raster; the files are removed)", "msx_jrd.v (T321 S8): renamed trx_jrd -> msx_jrd, the example's banner and header, each toggle moves one clock of its own after its data (rq_go, dn_go)"]
 files = [
   "msx_clk_load.v",
   "msx_dots.v",

@@ -1,20 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Made from the example core's file (cores/example/layer2_example.v). Owned by this core, yours to change; it is not part of the host contract.
 //
-// The MSX core's layer2: the register window and the machine's clock (docs/specs/msx-architecture.md 9.5, 2.3, 3.3; WP3a), and, until the machine is in
-// (WP-M1), the example's test picture as an RGB565 frame buffer in the DDR2, which the host's pixel layer shows on HDMI and the host's A/V port scans out at
-// 15 kHz (blocks/host/hdmi_out.v, av_rgb.v).
+// The MSX core's layer2: the register window and the machine's clock (docs/specs/msx-architecture.md 9.5, 2.3, 3.3), the machine (msx_top) with its blocks: memory (msx_mem, msx_ddr, msx_avl),
+// sector buffer (msx_secbuf), picture, sound and input (msx_fbw, msx_audio, msx_input). The picture is four RGB565 frame buffers of 576 x 576 in the DDR2, which the host's pixel layer
+// shows on HDMI and the host's A/V port scans out at 15 kHz (blocks/host/hdmi_out.v, av_rgb.v).
 // What is the host's contract here: the port list of this module (blocks/contract/layer2_ports.txt, `tools/layer2_ports.py check msx`),
 // the register window cw_* at 0x101A0000, the e_* DDR2 port, the halt rule below, and the `[video]` rules of the frame buffer
 // (docs/upstream/core-guide.md, "The frame buffer the host reads"). Everything else is this core's: the register block (rtl/msx_regs.v), the clock, its gate
-// and the crossings into the machine's clock (rtl/msx_clk.v), the frame writer (rtl/msx_pixw.v), the raster and the picture (rtl/msx_dots.v,
-// rtl/msx_video.v), the JTAG read of the window (rtl/msx_jrd.v), the clock loads, the idle values below.
-// What this file fixes: a 352 x 200 picture, which stands in five places that change together: msx_pixw's COLS and LINES, msx_regs' PIX_W and
-// GEOM_LINES, msx_video's W and H, app/desc.toml [video] w and h, and W and H of app/lib/msx.cc. ID "MSXC", four buffers. VARIANT 1 (MSX1); the
-// generator of core msx2 (WP-V) writes ID "MSX2" and VARIANT 2 here.
+// and the crossings into the machine's clock (rtl/msx_clk.v), the frame writer (rtl/msx_fbw.v), the JTAG read of the window (rtl/msx_jrd.v), the clock loads, the idle values below.
+// What this file fixes: a 576 x 576 picture, which stands in four places that change together: msx_fbw's COLS and ROWS, msx_regs' PIX_W and GEOM_LINES, app/desc.toml [video] w and h,
+// and W and H of app/lib/msx.cc. ID "MSXC", four buffers. VARIANT 1 (MSX1); the generator of core msx2 (WP-V) writes ID "MSX2" and VARIANT 2 here.
 // msx_top (the machine) is in the flat build (WP-M1: the define MSX_V_MEASURE and the measuring of msx_top out of context are gone).
 // tools/build_core.sh renames the module to `layer2`, the module the host top instantiates, and builds host and core flat as one bitstream
-// (a large core). What the core does not use sits at the idle value of the host's decoupler: no drive, no IEC, no cartridge port, no sound.
+// (a large core). What the core does not use sits at the idle value of the host's decoupler: no drive, no IEC, no cartridge port. The sound is the machine's (msx_audio).
 // Network, USB and SD are the host's (the app uses them through the base); the way back to the host menu is the ICAP loader of the host top.
 `timescale 1ns / 1ps
 module layer2_msx (
@@ -267,9 +265,9 @@ module layer2_msx (
     output wire signed [23:0] audio_r
 );
 
-    // ---------------------------------------------------------------- the machine: the clock and its gate, the test picture, the registers
+    // ---------------------------------------------------------------- the machine: the clock and its gate, the registers
     // CTRL (0x0A0): b0 reset hold (the app's init hook sets it, its release hook clears it: Reset and Restart Core, app/lib/msx.cc), b1 halt, b2 load hold
-    // (the load sequence of docs/specs/msx-architecture.md 9.5). PICTURE (0x0A2) b1:0: the pattern (the menu's "Test picture", app/desc.toml).
+    // (the load sequence of docs/specs/msx-architecture.md 9.5). PICTURE (0x0A2): kept by msx_regs, no consumer since msx_fbw (the app stops binding it).
     // VMODE (0x0A1) b0: the 60 Hz raster (below).
     // The halt line is the host's rule: c64_halt_req carries the app's stop (blocks/host/top.v: c64_halt_req = machine_ctl[3] | (app_stop & app_pause)),
     // so never OR app_pause (a permission, 1 on the board the whole time) or app_stop into it: the machine would be held from power-on.
@@ -281,7 +279,7 @@ module layer2_msx (
     reg         halt_q = 1'b0;
     always @(posedge cpu_clk) halt_q <= halt;
     wire        msx_free, msx_clk, rst_core, m_load_hold, m_reset_hold, locked_c, ack_c, load_done_c;
-    wire [31:0] msx_hz, held_clks;
+    wire [31:0] msx_hz, held_clks, frames;
     wire [9:0]  kx_data;
     wire        kx_tgl, kx_ack_tgl, sw_tgl, sw_ack_tgl;
     wire [127:0] sw_x, ms_status;
@@ -303,13 +301,6 @@ module layer2_msx (
     wire        led_kana, led_caps;                    // msx_top's LEDs (machine)
     (* ASYNC_REG = "TRUE" *) reg [1:0] kana_s = 2'b00, caps_s = 2'b00;      // the LEDs of the machine, on msx_clk: quasi-static
     always @(posedge cpu_clk) begin kana_s <= {kana_s[0], led_kana}; caps_s <= {caps_s[0], led_caps}; end
-    wire [15:0] rgb565;
-    wire        hblank, vblank, dotst, video_rst;
-    wire [31:0] frames;
-    msx_video video (
-        .cpu_clk(cpu_clk), .hold(ctrl[0] | ctrl[2]), .halt(held), .pattern(picture[1:0]), .mclk(mclk), .mclk_rst(mclk_rst),
-        .rgb565(rgb565), .hblank(hblank), .vblank(vblank), .dotst(dotst), .video_rst(video_rst), .frames(frames)
-    );
     assign c64_halted = held;
     assign c64_leds = 5'd0;
     // STATUS (0x0A4): b0 in reset, b1 held, b2 locked, b3 load done, [b4 key busy: msx_regs.v], b5 KANA, b6 CAPS, b7 no machine write in flight and no invalidate under way (msx_mem)
@@ -330,13 +321,14 @@ module layer2_msx (
     wire [12:0] fw_addr;
     wire [7:0]  fw_wdata;
     wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
-    wire [7:0]  ms_rdata = 8'd0, nv_rdata = 8'd0;
+    wire [7:0]  nv_rdata = 8'd0;
+    wire [7:0]  ms_rdata;
     wire [7:0]  dk_rdata;
     wire [7:0]  mm_rdata;
     wire        ld_we, inval;
     wire [11:0] ld_addr;
     wire [7:0]  ld_wdata;
-    msx_regs #(.ID(32'h4358534D), .VARIANT(VARIANT), .GEOM_LINES(16'd200), .PIX_W(16'd352)) regs (     // ID "MSXC", byte 0 first
+    msx_regs #(.ID(32'h4358534D), .VARIANT(VARIANT), .GEOM_LINES(16'd576), .PIX_W(16'd576)) regs (     // ID "MSXC", byte 0 first
         .clk(cpu_clk), .we(cw_we), .re(cw_re | j_re), .addr(j_re ? j_addr : cw_addr), .wdata(cw_wdata), .rdata(cw_rdata), .ack(regs_ack), .irq(cw_irq),
         .build(usr_access), .ddr_cal(ddr_cal), .px_we(px_we), .px_re(px_re), .px_rdata(px_rdata),
         .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .vmode(vmode), .picture(picture), .status(status), .info(frames),
@@ -357,6 +349,11 @@ module layer2_msx (
         .cpu_clk(cpu_clk), .cw_re(cw_re | fw_pend), .cw_we(cw_we), .j_re(j_re), .j_addr(j_addr), .rdata(cw_rdata), .j_ack(j_ack)
     );
 
+    wire        video_ce_pix, video_hblank, video_vblank, video_interlace, video_f1;
+    wire [7:0]  video_r, video_g, video_b;
+    wire [15:0] audio_l16, audio_r16;
+    wire [5:0]  joy_a, joy_b;
+    wire [24:0] ps2_mouse;
     // ---------------------------------------------------------------- block 5: the memory (rtl/msx_mem.v cache + write queue, rtl/msx_ddr.v hub, rtl/msx_avl.sv Avalon slave of ddram.sv)
     wire        mem_stall, mem_idle_c, dd_fq_we, dd_cc_tgl, cpu_acc_start;
     wire [167:0] dd_fq_wd;  wire [4:0] dd_fq_cnt;  wire [127:0] dd_cc_line;
@@ -415,13 +412,13 @@ module layer2_msx (
         .clk(msx_clk), .rst_core_async(rst_core), .reset(),
         .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
         .status(ms_status), .status_menumask(), .info_req(), .info(),
-        .ps2_key(ps2_key), .ps2_mouse(25'd0), .joy_a(6'd0), .joy_b(6'd0),
+        .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .joy_a(joy_a), .joy_b(joy_b),
         .ioctl_download(io_dl), .ioctl_index(io_idx), .ioctl_addr(io_addr), .rtc(rtc), .osd_status(1'b0), .tape_adc(1'b0),
         .hps_ext_din(16'd0), .hps_ext_strobe(1'b0), .hps_ext_enable(1'b0), .hps_ext_dout(), .hps_ext_dout_en(),
         .hps_sd_lba(), .hps_sd_blk_cnt(), .hps_sd_rd(), .hps_sd_wr(), .hps_sd_ack(6'd0), .hps_sd_buff_addr(14'd0), .hps_sd_buff_dout(8'd0),
         .hps_sd_buff_din(), .hps_sd_buff_wr(1'b0), .hps_img_mounted(6'd0), .hps_img_size(64'd0), .hps_img_readonly(1'b0),
-        .video_r(), .video_g(), .video_b(), .video_de(), .video_hs(), .video_vs(), .video_hblank(), .video_vblank(), .video_ce_pix(),
-        .video_interlace(), .video_f1(), .audio_l(), .audio_r(),
+        .video_r(video_r), .video_g(video_g), .video_b(video_b), .video_de(), .video_hs(), .video_vs(), .video_hblank(video_hblank), .video_vblank(video_vblank), .video_ce_pix(video_ce_pix),
+        .video_interlace(video_interlace), .video_f1(video_f1), .audio_l(audio_l16), .audio_r(audio_r16),
         .led_turbo(), .led_pause(), .led_fdd(), .led_caps(led_caps), .led_kana(led_kana), .led_r800(), .pause(),
         .ch1_addr(c1_addr), .ch1_data(c1_data), .ch1_rnw(c1_rnw), .ch1_sram_cs(), .ch1_ram_cs(c1_ram_cs), .ch1_q(c1_q), .ch1_ready(c1_ready), .ch1_done(c1_done),
         .ch2_addr(c2_addr), .ch2_data(c2_data), .ch2_rnw(c2_rnw), .ch2_sram_cs(), .ch2_ram_cs(c2_ram_cs), .ch2_q(c2_q), .ch2_ready(c2_ready), .ch2_done(c2_done),
@@ -450,18 +447,34 @@ module layer2_msx (
     assign drv_io_nc = 1'b0;
     assign gcr_io_nc = 1'b0;
 
-    // ---------------------------------------------------------------- the picture: four RGB565 buffers in the DDR2 through the port e_*
-    msx_pixw #(.COLS(352), .LINES(200)) pixw (
-        .sys_clk(mclk), .sys_rst(video_rst), .dotst(dotst), .rgb565(rgb565), .hblank(hblank), .vblank(vblank),
-        .quiet(), .frame_tgl(), .latest(fb_latest), .seq(fb_seq), .overruns(fb_over), .lines_out(), .e_acc(), .ui_dbg(),
+    // ---------------------------------------------------------------- block 6: the picture, the sound, the input (rtl/msx_fbw.v, msx_audio.v, msx_input.v)
+    // msx_fbw takes the machine's video bus on msx_clk and writes the four RGB565 buffers of 576 x 576 into the DDR2 through the port e_* (ui_clk). Its reset is msx_clk-synchronous: rst_core
+    // (msx_free, asynchronous) goes through two flops of msx_clk (ASYNC_REG) and meets the machine's resets.
+    (* ASYNC_REG = "TRUE" *) reg [1:0] fbw_rs = 2'b11;
+    always @(posedge msx_clk or posedge rst_core)
+        if (rst_core) fbw_rs <= 2'b11;
+        else fbw_rs <= {fbw_rs[0], 1'b0};
+    wire        fbw_rst = fbw_rs[1] | m_reset_hold | m_load_hold;
+    wire [31:0] vinfo;
+    msx_fbw #(.COLS(576), .ROWS(576)) fbw (
+        .clk(msx_clk), .rst(fbw_rst),
+        .ce_pix(video_ce_pix), .vr(video_r), .vg(video_g), .vb(video_b), .hblank(video_hblank), .vblank(video_vblank),
+        .interlace(video_interlace), .f1(video_f1),
+        .frames(frames), .overruns(fb_over), .vinfo(vinfo),
         .fb_base(fb_base), .fb_stride(fb_stride),
-        .ui_clk(ui_clk), .ui_rst(ui_rst), .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy),
+        .ui_clk(ui_clk), .ui_rst(ui_rst), .fb_latest(fb_latest), .fb_seq(fb_seq),
+        .e_addr(e_addr), .e_cmd(e_cmd), .e_en(e_en), .e_rdy(e_rdy),
         .e_wdf_data(e_wdf_data), .e_wdf_mask(e_wdf_mask), .e_wdf_wren(e_wdf_wren)
+    );
+    msx_audio aud (.clk(msx_clk), .l_in(audio_l16), .r_in(audio_r16), .mute(held), .mclk(mclk), .asen(audio_sample_en), .audio_l(audio_l), .audio_r(audio_r));
+    msx_input inp (
+        .cpu_clk(cpu_clk), .cpu_rst(cpu_rst), .we(ms_we), .re(ms_re), .addr(fw_addr[3:0]), .wdata(fw_wdata), .rdata(ms_rdata),
+        .c64_joy1(c64_joy1), .c64_joy2(c64_joy2), .clk(msx_clk), .joy_a(joy_a), .joy_b(joy_b), .ps2_mouse(ps2_mouse)
     );
 
     // ---------------------------------------------------------------- the raster signal on pix_color / pix_x / pix_y (host wiring, not the machine's)
-    // Colour 0, never stops. It is not the machine's raster (msx_dots.v is that) and not tied to the picture. The picture reaches HDMI only through
-    // the frame buffer (msx_pixw.v -> DDR2 -> the host's pixel layer), at the HDMI rate of Picture, whatever rate the machine runs at; nothing on HDMI
+    // Colour 0, never stops. It is not the machine's raster (the VDP's is) and not tied to the picture. The picture reaches HDMI only through
+    // the frame buffer (msx_fbw.v -> DDR2 -> the host's pixel layer), at the HDMI rate of Picture, whatever rate the machine runs at; nothing on HDMI
     // locks to this raster (the VIC path that does is the C64 cores': top.v passes c64_type 0). What reads it: the A/V port with its standard on Auto
     // counts the lines per frame of pix_y (av_rgb.v, s60): 288 or more = 50 Hz, fewer = 60 Hz (the menu on the A/V port too); and the pixel layer's still.
     // It follows VMODE b0 (the app's "Video system", app/lib/msx.cc), not vmode_sys: the app sets the System Mode with picture_set_system alone and
@@ -524,8 +537,6 @@ module layer2_msx (
     assign ap_addr = 16'd0;
     assign ap_req = 1'b0;
     assign ap_wdata = 8'd0;
-    assign audio_l = 24'sd0;
-    assign audio_r = 24'sd0;
     assign cart_active = 1'b0;
     assign cram_rdata = 4'd0;
     assign d7ff_data = 8'd0;

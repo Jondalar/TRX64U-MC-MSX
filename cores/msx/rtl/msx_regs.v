@@ -32,7 +32,7 @@
 //   0B2 RAWKEY   RW   W: one event {release, code} of the base's [rawkeys] into a queue of 16 on cpu_clk; R b0: room for 8 more (count <= 8), the
 //                     base writes up to 8 only then (MultiCore coreapp/src/rawkeys.cc flush). The queue drains one event at a time into KEY's crossing as
 //                     ps2_key[9:0] = {~release, 00, code[6:0]} (the vendored keyboard's {pressed, 00, code}), a pending KEY event first; the event in flight counts until the machine has taken it.
-//   0B4-0B7 MOUSE W   forwarded to msx_input (coder V, WP16) on the mouse bus below
+//   0B4-0BB MOUSE, PAD  RW  forwarded to msx_input (coder V, WP16) on the mouse bus below: 0B4-0B6 BTN, DX, DY; 0B8-0BB the two pad words of the base's [pad]
 //   0C0 FB_LATEST R   b7 valid, b1:0 the buffer of the newest complete frame
 //   0C1 FRAME_SEQ R   8 bit counter that changes with every complete frame
 //   0C2-0C3 FB_OVERRUNS R   lines that could not be handed to the DDR2 side in time
@@ -117,7 +117,7 @@ module msx_regs #(
     output reg  [12:0] fw_addr = 13'd0,             // offset inside page 0 (bit 12 clear) or page 2 (bit 12 set)
     output reg  [7:0]  fw_wdata = 8'd0,
     output reg         ms_we = 1'b0,
-    output reg         ms_re = 1'b0,  // MOUSE 0B4-0B7 (msx_input)
+    output reg         ms_re = 1'b0,  // MOUSE 0B4-0BB (msx_input)
     input  wire [7:0]  ms_rdata,
     output reg         mm_we = 1'b0,
     output reg         mm_re = 1'b0,  // TAPE 0F0-0F7, STATS 188-1BF (msx_mem)
@@ -210,7 +210,7 @@ module msx_regs #(
     // ---------------------------------------------------------------- the forwarded ranges
     wire       in_p0 = !win && page == 4'h0;
     wire       in_p2 = !win && page == 4'h2;
-    wire       sel_ms = in_p0 && off[11:2] == 10'h02D;                                  // 0B4-0B7
+    wire       sel_ms = in_p0 && (off[11:2] == 10'h02D || off[11:2] == 10'h02E);        // 0B4-0BB
     wire       sel_mm = in_p0 && (off[11:3] == 9'h01E || (off >= 12'h188 && off < 12'h1C0));   // 0F0-0F7, 188-1BF
     wire       sel_dk = in_p0 && off[11:6] == 6'h04;                                    // 100-13F
     wire       sel_nv = (in_p0 && off[11:6] == 6'h05) || in_p2;                         // 140-17F, page 2

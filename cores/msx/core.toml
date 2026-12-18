@@ -18,15 +18,15 @@ features     = "jtag"
 defs         = "MSX_V_OPLL1 MSX_V_NO_TC MSX_V_VRAM16"
 # the core's own RTL besides layer2_msx.v, read in this order by build.tcl (SystemVerilog files with -sv: tools/build_core.tcl)
 rtl          = [
-  # the layer2's own files (register block, clock and gate, frame writer, raster, clock load, JTAG read)
+  # the layer2's own files (register block, clock and gate, memory, frame writer, audio, input, clock load, JTAG read)
   "rtl/msx_regs.v",
   "rtl/msx_clk.v",
   "rtl/msx_mem.v",
   "rtl/msx_ddr.v",
-  "rtl/msx_pixw.v",
-  "rtl/msx_dots.v",
+  "rtl/msx_fbw.v",
+  "rtl/msx_audio.v",
+  "rtl/msx_input.v",
   "rtl/msx_clk_load.v",
-  "rtl/msx_video.v",
   "rtl/msx_jrd.v",
   # packages and the interfaces of MSX_MiSTer's package.sv first (a package must be read before the file that imports it); msx_package.sv is our copy of package.sv and fdc_package.sv of FDC/package.sv, renamed FDC_PKG (rtl/patched/*.diff)
   "rtl/patched/fdc_package.sv",

@@ -1,9 +1,9 @@
 # Made from the example core's file (cores/example/app/gateware.toml). Owned by this core, yours to change; it is not part of the host contract.
 #
 # TOML A of the MSX core (T239.3 D55 of MultiCore): the gateware's registers as capabilities. The register block is cores/msx/rtl/msx_regs.v with the
-# parameters of cores/msx/layer2_msx.v (ID "MSXC", 200 lines of 352 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
+# parameters of cores/msx/layer2_msx.v (ID "MSXC", 576 lines of 576 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
 # register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) with the registers
-# machine.vmode (the 60 Hz raster) and machine.picture (the test picture, cores/msx/rtl/msx_video.v) added, and the registers of the machine (9.5 of
+# machine.vmode (the 60 Hz raster) and machine.picture (the test picture of the first cut; msx_regs keeps the register, nothing reads it since msx_fbw) added, and the registers of the machine (9.5 of
 # docs/specs/msx-architecture.md: load hold, key, rawkey, status word, statistics, the loader page).
 # Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
 # Every other range of 9.5 is declared, so each library's DRV_ names exist before its block does: the integrator declares the range as one block with one byte
@@ -95,7 +95,7 @@ size = 0x8
   width = 32
   dir = "r"
 
-# 035-038: the picture's geometry, the parameters GEOM_LINES and PIX_W of msx_regs (this core: 200 lines of 352 pixels). GEOM_LINES is a 16 bit value at 035-036
+# 035-038: the picture's geometry, the parameters GEOM_LINES and PIX_W of msx_regs (this core: 576 lines of 576 pixels, msx_fbw). GEOM_LINES is a 16 bit value at 035-036
 [[block]]
 name = "geom"
 module = "msx_regs"
@@ -119,7 +119,7 @@ size = 0x4
 # reg_bind: the base writes the whole register, so it holds nothing else); status b0 in reset (ctrl b0 or b2, or no lock), b1 held (the gate has seen the
 # freeze: the base's freeze waits for it), b2 MMCM locked, b3 load done (4,096 advanced machine clocks with the load hold; falls two clocks after it),
 # b4 key busy (a key event not yet taken, or the rawkey queue not empty), b5 KANA LED, b6 CAPS LED, b7 no machine write in flight and no invalidate under way (msx_mem); variant 1 = MSX1 (core msx), 2 = MSX2/2+ (core msx2); inval: any write drops the cache (WP7); frames is the core's own 32 bit
-# word (this core: the frame counter of the test picture)
+# word (this core: complete frames since the reset, msx_fbw)
 [[block]]
 name = "machine"
 module = "msx_regs"
@@ -349,18 +349,99 @@ size = 0xC
     name = "reset"
     value = 0x00100000
 
-# 0B4-0B7 MOUSE: ps2_mouse[23:0] in 0B4-0B6, the write of 0B6 flips ps2_mouse[24] (WP16, coder V): forwarded to msx_input on cpu_clk
+# 0B4-0BB MOUSE and PAD (WP16, coder V; msx_input.v, the ms bus on cpu_clk): btn 0B4 (b0 left, b1 right, b2 middle), dx 0B5 (signed 8 bit), dy 0B6 (signed 8 bit, USB convention: down positive; this write sends the pair);
+# pad1 0B8-0B9 and pad2 0BA-0BB: the words of the base's [pad] in register mode (16 bit, low first; b0 up, b1 down, b2 left, b3 right, b4 trigger A, b5 trigger B). Reads return the last value written.
 [[block]]
 name = "mouse"
 module = "msx_regs"
 owner = "core"
 address = 0x101A00B4
-size = 0x4
+size = 0x8
   [[block.property]]
-  name = "data"
+  name = "btn"
   offset = 0x0
   width = 8
-  dir = "w"
+  dir = "rw"
+    [[block.property.field]]
+    name = "left"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "right"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "middle"
+    shift = 2
+    bits = 1
+  [[block.property]]
+  name = "dx"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "dy"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "pad1"
+  offset = 0x4
+  width = 16
+  dir = "rw"
+    [[block.property.field]]
+    name = "up"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "down"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "left"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "right"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "a"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "b"
+    shift = 5
+    bits = 1
+  [[block.property]]
+  name = "pad2"
+  offset = 0x6
+  width = 16
+  dir = "rw"
+    [[block.property.field]]
+    name = "up"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "down"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "left"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "right"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "a"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "b"
+    shift = 5
+    bits = 1
 
 # 0E4-0EC RTC (WP17): lo = rtc[31:0], hi = rtc[63:32] (BCD, as hps_io's), the write of commit (0EC) flips rtc[64] and sends the word (msx_clk.v crosses it like KEY)
 [[block]]
