@@ -1,0 +1,73 @@
+--- a/msx/msx_slots/mappers/kuc.sv
++++ b/kuc.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus state port (bank, mapper_reg, offset, scc_mode); see kuc.sv.diff
+ // Konami Ultimate Collection mapper
+ //
+ // Copyright (c) 2026 Molekula
+@@ -28,9 +29,17 @@
+     flash_bus_if.device_mp   flash_bus,
+     input  MSX::block_info_t block_info,
+     output MSX::mapper_out_t out,
+-    output MSX::device_bus_t device_out      // SCC (en, mode), DAC strobe (we)
++    output MSX::device_bus_t device_out, // SCC (en, mode), DAC strobe (we)
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++    localparam [9:0] SS_IDX_BANK = 10'h0A0;
++    localparam [9:0] SS_IDX_REG = 10'h0A1;
++
+     localparam logic [24:0] FLASH_SIZE = 25'h0800000;
+ 
+     wire        cs   = block_info.typ == MAPPER_KUC && cpu_bus.mreq;
+@@ -55,6 +64,26 @@
+                           : a[12:11] == 2'b10;
+ 
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_BANK) begin
++                bank[0][0] <= SaveStateBus_Din[7:0];
++                bank[0][1] <= SaveStateBus_Din[15:8];
++                bank[0][2] <= SaveStateBus_Din[23:16];
++                bank[0][3] <= SaveStateBus_Din[31:24];
++                bank[1][0] <= SaveStateBus_Din[39:32];
++                bank[1][1] <= SaveStateBus_Din[47:40];
++                bank[1][2] <= SaveStateBus_Din[55:48];
++                bank[1][3] <= SaveStateBus_Din[63:56];
++            end
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG) begin
++                mapper_reg[0] <= SaveStateBus_Din[7:0];
++                mapper_reg[1] <= SaveStateBus_Din[15:8];
++                offset[0] <= SaveStateBus_Din[23:16];
++                offset[1] <= SaveStateBus_Din[31:24];
++                scc_mode[0] <= SaveStateBus_Din[39:32];
++                scc_mode[1] <= SaveStateBus_Din[47:40];
++            end
++        end else begin
+         if (cpu_bus.reset) begin
+             for (int c = 0; c < 2; c++) begin
+                 bank[c]       <= '{8'd0, 8'd1, 8'd2, 8'd3};
+@@ -70,6 +99,7 @@
+                 if (a[15:1] == 15'h5FFF)       scc_mode[id]   <= cpu_bus.data;    // BFFE, BFFF
+             end
+         end
++        end
+     end
+ 
+     wire  [7:0] bank_eff   = bank[id][page] + offset[id];
+@@ -104,4 +134,11 @@
+     assign device_out.we         = cs && cpu_bus.wr && mr[3] && page == 2'd0 && in_8k && ~a[4] && ~scc_area;
+     assign device_out.device_ref = 3'd0;
+ 
++
++    // WP19: state words (spec docs/specs/msx-savestate.md)
++    wire [63:0] ss_bank = {bank[1][3], bank[1][2], bank[1][1], bank[1][0], bank[0][3], bank[0][2], bank[0][1], bank[0][0]};
++    wire [63:0] ss_reg = {16'd0, scc_mode[1], scc_mode[0], offset[1], offset[0], mapper_reg[1], mapper_reg[0]};
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_BANK) ? ss_bank :
++                               (SaveStateBus_Adr == SS_IDX_REG) ? ss_reg : 64'd0;
++
+ endmodule

@@ -1,0 +1,76 @@
+--- a/msx/msx_slots/mappers/neo.sv
++++ b/neo.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus state port (bank); see neo.sv.diff
+ // NEO-8 and NEO-16 mappers
+ //
+ // Copyright (c) 2026 Molekula
+@@ -25,9 +26,18 @@
+ module mapper_neo (
+     cpu_bus_if.device_mp     cpu_bus,
+     input  MSX::block_info_t block_info,
+-    output MSX::mapper_out_t out
++    output MSX::mapper_out_t out,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++    localparam [9:0] SS_IDX_BANK0 = 10'h086;
++    localparam [9:0] SS_IDX_BANK1 = 10'h087;
++    localparam [9:0] SS_IDX_BANK2 = 10'h088;
++
+     wire neo8  = block_info.typ == MAPPER_NEO8;
+     wire neo16 = block_info.typ == MAPPER_NEO16;
+     wire cs    = (neo8 || neo16) && cpu_bus.mreq;
+@@ -40,6 +50,26 @@
+     wire [2:0] wreg   = neo8 ? wsel - 3'd2 : {1'b0, wsel[2:1]} - 3'd1;
+ 
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_BANK0) begin
++                bank[0][0] <= SaveStateBus_Din[11:0];
++                bank[0][1] <= SaveStateBus_Din[23:12];
++                bank[0][2] <= SaveStateBus_Din[35:24];
++                bank[0][3] <= SaveStateBus_Din[47:36];
++                bank[0][4] <= SaveStateBus_Din[59:48];
++            end
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_BANK1) begin
++                bank[0][5] <= SaveStateBus_Din[11:0];
++                bank[1][0] <= SaveStateBus_Din[23:12];
++                bank[1][1] <= SaveStateBus_Din[35:24];
++                bank[1][2] <= SaveStateBus_Din[47:36];
++                bank[1][3] <= SaveStateBus_Din[59:48];
++            end
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_BANK2) begin
++                bank[1][4] <= SaveStateBus_Din[11:0];
++                bank[1][5] <= SaveStateBus_Din[23:12];
++            end
++        end else begin
+         if (cpu_bus.reset) begin
+             bank <= '{'{default: '0}, '{default: '0}};
+         end else if (cs && cpu_bus.wr && cpu_bus.req && wvalid) begin
+@@ -48,6 +78,7 @@
+             else
+                 bank[block_info.id][wreg][7:0]  <= cpu_bus.data;
+         end
++        end
+     end
+ 
+     // Read: NEO-8 page = addr[15:13] (0..5), NEO-16 page = addr[15:14] (0..2)
+@@ -75,4 +106,13 @@
+     assign out.main_cs = 1'b0;
+     assign out.data    = 8'hFF;
+ 
++
++    // WP19: state words (spec docs/specs/msx-savestate.md)
++    wire [63:0] ss_bank0 = {4'd0, bank[0][4], bank[0][3], bank[0][2], bank[0][1], bank[0][0]};
++    wire [63:0] ss_bank1 = {4'd0, bank[1][3], bank[1][2], bank[1][1], bank[1][0], bank[0][5]};
++    wire [63:0] ss_bank2 = {40'd0, bank[1][5], bank[1][4]};
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_BANK0) ? ss_bank0 :
++                               (SaveStateBus_Adr == SS_IDX_BANK1) ? ss_bank1 :
++                               (SaveStateBus_Adr == SS_IDX_BANK2) ? ss_bank2 : 64'd0;
++
+ endmodule
