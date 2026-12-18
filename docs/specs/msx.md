@@ -253,8 +253,8 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 
 In the order the work needs them. None is decided.
 1. Before WP3a, how published bitstreams carry the licence notices.
-2. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A-F of design 6.5.4, then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
-3. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
+2. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A–G of design 6.5.4 (G = 244 machines in two bitstreams, the 8 TC8566AF machines left out), then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
+3. Due now, one question at a time (design 8, decision 3): first whether to take it in two steps (R1 + R3 built and measured first, then the option; design 6.5.4 "The two-step path"), then the option, N6 and the lossy levers. Then, only if split, before WP5: one core per bitstream in the host menu, and a core switch requested from MultiCore.
 4. Before WP19, whether savestates (P14) stay in scope.
 5. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 
@@ -307,7 +307,7 @@ In the order the work needs them. None is decided.
 | `msx1` | base | 16,630 | 9,988 | 20 | 8 | 9 | | | | |
 | `msx2_wd` | base | 19,613 | 12,132 | 36 | 13 | 9 | | | | |
 | `msx2_tc` | base | 21,918 | 12,746 | 36 | 13 | 9 | | | | |
-| `msx2_wd_reg` | N1 TV80_Reg as RAM | 19,388 | 11,960 | 36 | 13 | 9 | `msx2_wd` | -225 | +0 | +0 |
+| `msx2_wd_reg` | N1 TV80_Reg as RAM (as built: breaks the INI/OUTI flags) | 19,388 | 11,960 | 36 | 13 | 9 | `msx2_wd` | -225 | +0 | +0 |
 | `msx2_wd_r800` | N2 R800 out | 19,494 | 12,077 | 36 | 13 | 9 | `msx2_wd` | -119 | +0 | +0 |
 | `msx2_wd_rom` | N3 XDC (matched no cell: no effect) | 19,592 | 12,132 | 36 | 13 | 9 | `msx2_wd` | -21 | +0 | +0 |
 | `msx2_wd_rom_rtl` | N3 rom_style attribute in rtl | 19,695 | 12,230 | 36 | 8 | 9 | `msx2_wd` | +82 | +0 | -5 |
@@ -323,7 +323,7 @@ In the order the work needs them. None is decided.
 | `msx2_wd_kbd` | L6 keyboard stubbed | 18,977 | 11,656 | 34 | 11 | 9 | `msx2_wd` | -636 | -2 | -2 |
 | `msx2_wd_nodisk` | L7 no disk (WD2793 + fdd stubbed) | 16,663 | 10,418 | 34 | 13 | 9 | `msx2_wd` | -2,950 | -2 | +0 |
 
-Numbers differ from the plan of design 6.5.2: N1 -225 (not -700..780: `TV80_Reg` goes 807 -> 447-454 LUT + 32 LUTRAM, the rest stays); N3 by XDC does nothing (`get_cells` finds no cell, Common 17-55; use the attribute in rtl: RAMB18 -5, LUT +82); L5 -1,567 (not ~600: with `flash_bus.data_valid` constant 0 the logic behind it collapses too, so the stub overstates the flash engine); the TC lever forces `MF` = 1 and ties units 2-3 off, without the "FM answers no data" reply (a few LUT). The `*_nl` bases carry N3 as the rtl attribute.
+Numbers differ from the plan of design 6.5.2: N1 -225 as built (not -700..780: `TV80_Reg` goes 807 -> 447-454 LUT + 32 LUTRAM, the rest stays); **N1 as built breaks the flags of INI/OUTI (after every INI/OUTI Z = 0, S = 1); its fixed form (a second RAM32M set) is an estimate of about -117, so every `_nl` base below rises by 108 (design 6.5.2, 6.5.4): `msx1_nl` 15,565, `msx2_wd_nl` 18,553, `msx2_tc_nl` 20,587, `full_nl` 22,713 (estimate, not measured); N3 by XDC does nothing (`get_cells` finds no cell, Common 17-55; use the attribute in rtl: RAMB18 -5, LUT +82); L5 -1,567 (not ~600: with `flash_bus.data_valid` constant 0 the logic behind it collapses too, so the stub overstates the flash engine); the TC lever forces `MF` = 1 and ties units 2-3 off, without the "FM answers no data" reply (a few LUT). The `*_nl` bases carry N3 as the rtl attribute.
 
 | Host top (flat design, synthesis only, before `opt_design`; example layer2 as the MSX picture path) | LUT | FF | RAMB36 | RAMB18 | DSP | tiles | dLUT | dRAMB18 |
 |---|---|---|---|---|---|---|---|---|
