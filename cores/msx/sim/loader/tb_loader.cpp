@@ -283,7 +283,7 @@ struct World {
             src.firmware = {&fw_b, (uint32_t)fw_bytes.size(), bp_rewind, bp_read};
         }
         Bytes dbc = db;
-        if (g_control == 10 && dbc.size() >= 8) dbc.resize(dbc.size() - 8);          // a stale DB
+        if (g_control == 10 && dbc.size() >= 8) dbc.erase(dbc.begin(), dbc.begin() + 8);          // a stale DB
         db_f.b = &dbc;
         src.db = {&db_f, (uint32_t)dbc.size(), bf_read};
         for (int i = 0; i < 2; i++) { rom_f[i].b = &rom[i]; src.rom[i] = {&rom_f[i], (uint32_t)rom[i].size(), bf_read}; }
@@ -308,7 +308,7 @@ struct World {
         if (g_control == 1) rr.t.lay[17] ^= 1u << 4;
         if (g_control == 2) rr.t.ram[0] ^= 1ull << 20;
         if (g_control == 3) rr.t.dev[11][0].port ^= 1;
-        if (g_control == 4) rr.t.fw_block ^= 1ull << 9;
+        if (g_control == 4) rr.t.fw_block ^= 1ull << 0;
         if (g_control == 5) rr.t.sram[3].size ^= 1;
         if (g_control == 6) rr.t.config ^= 1u << 5;
         if (g_control == 7) rr.t.iomem[2].size ^= 1;
