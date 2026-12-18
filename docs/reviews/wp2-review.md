@@ -335,3 +335,111 @@ and for MSX1 also RTC, S1985, Matsushita, Kanji12, rensha and msx2_ram (~473). G
 - **The host switches** (the flat half of WP4) need no WP3 either: one measurement run with `features = ""` and `defs = "NO_NET"`
   (key fields; `top.v:126,780,1229`), then reverted.
 - Then Alex decides decision 3 with measured numbers, one question at a time.
+
+## Fix check (2026-12-18)
+
+Checked `34ea086` (fixes and variant loop) and `7b458ee` (docs) at origin/main `7b458ee`. Run 50223863251 is green. Entry
+`bit-msx-54704fa4305b95bd` (`key`: commit `34ea0865`) was downloaded into a new scratch directory, and its SHA256SUMS were OK. I ran
+`test_vendor.cc` locally (green, "14 diffs reproduce their copies") and `sim/lint.sh` (green, all controls fail as they should).
+
+**Verdict: WP2 accepted.** I1–I4 and M1–M8 are fixed. The measurement can be trusted. Its numbers are read correctly, and each variant
+contains what §6.2 says. Three small text points remain (F1–F3), and they do not hold WP2.
+
+**The fixes**
+- **I1.**
+  - `test_vendor.cc` S1.7 applies every `rtl/**/*.diff` itself (strict: offset 0, every context line compared, hunk counts checked) and
+    compares the result with the copy. It also checks diff↔copy pairing.
+  - It runs in CI: the "Lint core:msx" job of run 50223863251 prints "14 diffs reproduce their copies" and "test_vendor: green".
+  - Six controls, each red. `lint.sh` step 1 uses `patch -F0`.
+- **I2.**
+  - Each of the 14 copies starts with a dated modification line, and the diff carries it.
+  - NOTICE lists the 14 with the original's licence (11 GPL-3.0-or-later, `tc8566af` GPL-3.0-only, the two `tv80` files Wallner's licence).
+  - `make_notice.py --check` exits 0.
+  - Design §0, §1.3, §1.4 and §1.5, PROVENANCE and LICENSING are updated.
+- **I3.**
+  - `msx_top.sv` now has `ddram ddram (.reset(reset), …)`, as upstream.
+  - `lint.sh` step 8 checks it, and its control (the line back on `rst_core_async`) is red.
+  - My WP3b note is not in design 3.5 yet: a CAS replaced without a reset keeps the stale line in upstream too. It is for WP3b, not WP2.
+- **I4.** Design §2.4 now has the measured 36 + 17, the overrun by one tile, the `ROM_STYLE` lever, and risk 4.
+- **Minors.**
+  - M1: the `dev_ocm` comment now names the four outputs that differ from upstream, and why that is harmless.
+  - M2: `dpram_dif` and its lint step are gone.
+  - M4: `TV80a`, 23 parts.
+  - M5: `-F0`.
+  - M6: commits named.
+  - M7: `mem_limit` is `(MSX::BRAM_WIDTH != 0 ? 28'd1 << MSX::BRAM_WIDTH : 28'd0)`.
+  - M8: the 47 warnings are listed under risk 2.
+
+**The main bitstream did not change in content.**
+- The configuration data of `msx.bit` in `bit-msx-54704fa…` and `bit-msx-9a5f43ee…` are the same size, and only 6 bytes differ.
+- Offsets 78-79 are the value written to register 0x0D (`3001a001`, USR_ACCESS): `9634394a` against `96344953`, the build time stamp
+  (03:37 against 04:37).
+- The other 4 bytes are the CRC word after `30000001`.
+- Every frame is identical. WNS is +0.084 in both.
+
+**The measurement**
+- **Separate runs.** `msx_ooc` creates a fresh in-memory project per variant and closes it (`build.tcl`). So no file of an earlier
+  run is still read in.
+- **The defines are applied.**
+  - `-verilog_define` is used, and `lint.sh` checks the preprocessed package (`OPLL=1 TC8566AF=0` / `OPLL=2 TC8566AF=1`).
+  - The hierarchy confirms it: every variant has one `OPLL_INSTANCES[0]` (913/904/903 LUT); `msx1` and `msx2_wd` have no `TC8566AF`.
+- **Each variant against §6.2, read from the published hierarchical tables:**
+  - `msx1`:
+    - has: TMS (578), WD2793 (1,515), `fdd` (1,249);
+    - lacks: V99, RTC, S1985, Matsushita/CIEL, Kanji12, rensha, `msx2_ram`.
+    - `reset_status` (6 LUT) stays, although §6.2 lists it among the drops. That is noise.
+  - `msx2_wd`:
+    - has: V99 (2,591), WD2793 (1,532), RTC, S1985, Matsushita, Kanji12, rensha, `msx2_ram`;
+    - lacks: TMS and TC8566AF.
+  - `msx2_tc`:
+    - has: V99, TC8566AF (3,709);
+    - lacks: TMS and WD2793. The drive model stays (`fdd` 1,293).
+- **The stubs.**
+  - Each `measure/stub` module gives the values its original gives when not enabled. Examples: `dev_tms`/`dev_v99` give VRAM addr/data
+    `'1`, we 0, video `'0`, data FF; `dev_WD2793` gives the vendored `fdc_if_idle` on the FDD bus.
+  - `lint.sh` elaborates each variant, and each one without its stubs is refused.
+- **The numbers are read correctly.** The `=== VARIANT` lines equal the `Slice LUTs*`, `Slice Registers`, `RAMB36/FIFO*`, `RAMB18` and
+  `DSPs` rows of each variant's own summary in `vivado.log` (24,381/14,840/36/17/9; 16,630/9,988/20/8/9; 19,613/12,132/36/13/9;
+  21,918/12,746/36/13/9). `msx.md` and §6.2 carry the same values.
+  - The block RAM checks out:
+    - `msx1`: 20 RAMB36 = `vram_lo` 16 + track 2 + `pc_rom` 2. 8 RAMB18 = 17 − 4 (one OPLL) − 3 (V99) − RTC − Matsushita.
+    - MSX2 variants: 13 = 17 − 4.
+- **S3.**
+  - `ci/keys.py:40` excludes only `app/`, `sim/`, `logo/` and `core.toml`, so `measure/**` and the package `ifdef`s are key fields. The
+    key moved (`9a5f43ee…` → `54704fa4…`), and the builder ran the variants.
+  - There is one key per core, not one per variant: every variant runs in every build of the entry. That is the intended form.
+  - A side effect: a variant that fails makes the run red after the flat flow, so a broken measurement stub also holds back the
+    shipped core's entry. This is stated in the design and accepted.
+
+**The two §6 mismatches.**
+- **MSX1 VRAM.** Confirmed: `msx1` keeps `vram_lo` (64K × 8, 16 RAMB36), and `vram_hi` is swept.
+  - But §6.2's wording "saves 12 beyond what is measured here, not 28 against the full set's 32" mixes two baselines (F3).
+  - Against the full set, an MSX1 bitstream with the depth patch still goes from 32 to 4 RAMB36: it saves 28, as §6.4 says. Of those 28,
+    the measured variant already shows 16, and the patch adds 12.
+  - With host and shell: 55 tiles measured, 43 with the patch.
+- **V99 +452 when the TMS is stubbed.** Confirmed in the tables, and the cost is real, not moved:
+  - The growth sits in `VDP_i`'s own logic (5 → 462 LUT). Its sub-blocks are unchanged within ±15 LUT.
+  - The `devices` totals add up: 12,516 − 3,721 (TC) − ~940 (OPLL) − 584 (TMS) + 452 ≈ 7,733 measured.
+  - So removing the TMS saves ~130-150 LUT net, not 584.
+  - The cause ("the merge lost its constants") is not shown by the reports. That does not matter for the decision.
+
+**Fit with the measured numbers.** Core side = OOC × 0.92–0.98 + shell 2.0k–3.5k, against 15,214:
+
+| Variant | OOC | Core side | Over |
+|---|---|---|---|
+| `full` | 24,381 | 24.4k–27.4k | 9.2k–12.2k |
+| `msx1` | 16,630 | 17.3k–19.8k | 2.1k–4.6k |
+| `msx2_wd` | 19,613 | 20.0k–22.7k | 4.8k–7.5k |
+| `msx2_tc` | 21,918 | 22.2k–25.0k | 7.0k–9.8k |
+
+`msx1` is 0.5k better than my estimate. Each MSX2/2+ variant is 0.4–0.6k worse, because of the V99 effect. The verdict is unchanged:
+**not even the three splits fit**. Step 4 is needed for MSX2/2+; MSX1 needs every no-loss lever plus the host switches. The lever
+variants and the host-switch run are not built yet, and the design says so.
+
+**Left (text only):**
+- **F1.** Control c2 of S1.7 (`test_vendor.cc`, "a diff changed (a '+' line)") flips the first `"\n+"` of the diff. That is the
+  `+++ b/` header, so it turns red through the header check, not through a changed added line. It is still red, and c1 covers the
+  comparison path. Fix: search from the first hunk, `d.find("\n+", d.find("\n@@"))`.
+- **F2.** `tv80.sv` and `tv80_mcode.sv` say "(GPL-3.0 section 5(a))" in their new first line, but their licence is Wallner's (NOTICE
+  says so). Write "modification notice" there.
+- **F3.** The §6.2 VRAM sentence, as above.
