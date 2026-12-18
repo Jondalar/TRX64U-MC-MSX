@@ -119,7 +119,7 @@ The arithmetic for MSX1 (from the sizes above, not measured): VRAM 16 KB = 4 RAM
   - Machine choice in F5, mount slots "Cartridge 1", "Cartridge 2", "Disk A" and "Tape", with "Persist medium mounts" and loading
     progress as in the GameBoy fork.
   - Reset and power cycle of the machine.
-- **P14 Savestates.** As the last step, as in the GameBoy fork.
+- **P14 Savestates.** As the last step, as in the GameBoy fork. Decided 2026-12-18 (Alex, "Versuchen wir es mal. A."): in scope; the state ports are block 11 of milestone 1; if MSX2/2+ then does not fit, it is asked again with the measured figure.
 
 ## 3. Decisions and the questions for Alex
 
@@ -263,7 +263,7 @@ In the order the work needs them. None is decided; one question at a time.
 2. N6: JTAG debug master off in release builds.
 3. The lossy levers B needs at the high end of the range: L3 (NO_NET) and L1 (N_SCC=1).
 4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
-5. Before WP19, whether savestates (P14) stay in scope.
+5. Savestates (P14) in scope: decided 2026-12-18, yes (option 1); asked again only if MSX2/2+ does not fit with the state ports.
 6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 
 ### Progress
