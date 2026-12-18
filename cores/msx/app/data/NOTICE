@@ -113,9 +113,16 @@ rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_d
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
 
-1 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
+2 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
 
+rtl/own/keyboard.sv  replaces  vendor rtl/peripheral/keyboard.sv  (GPL-3.0-or-later)
 rtl/own/msx_loader.sv  replaces  vendor rtl/memory_upload.sv  (GPL-3.0-or-later)
+
+
+Derived from vendored code in the app (WP-R3)
+---------------------------------------------
+app/lib/msxkbd.cc: the state machine that types a character (the machine's table, held together, modifiers leading and trailing the key) is derived
+  from peripheral/keyboard.sv (GPL-3.0-or-later, Copyright (c) 2024 Molekula); rtl/own/keyboard.sv, its replacement in the gateware, is listed below.
 
 ------------------------------------------------------------------------------
 Daniel Wallner's T80 licence (peripheral/CPU/tv80.sv, tv80a.sv, tv80_alu.sv, tv80_mcode.sv, tv80_reg.sv)

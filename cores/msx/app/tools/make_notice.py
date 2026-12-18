@@ -199,6 +199,11 @@ Changed copies
 --------------
 @@CHANGED@@
 
+Derived from vendored code in the app (WP-R3)
+---------------------------------------------
+app/lib/msxkbd.cc: the state machine that types a character (the machine's table, held together, modifiers leading and trailing the key) is derived
+  from peripheral/keyboard.sv (GPL-3.0-or-later, Copyright (c) 2024 Molekula); rtl/own/keyboard.sv, its replacement in the gateware, is listed below.
+
 """ % COMMIT
     o = o.replace("@@CHANGED@@", changed_copies())
     o = o.rstrip("\n").split("\n")
