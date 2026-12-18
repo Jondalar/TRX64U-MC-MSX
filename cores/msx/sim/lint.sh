@@ -56,10 +56,10 @@ while IFS= read -r d; do
 done < <(find "$CORE/rtl" "$CORE/measure/lever" -name '*.diff' | sort)
 [ "$n" -gt 0 ] && ok "$n diffs reproduce their copies (applied to the vendored files)"
 # every patched copy has a diff
-for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
 # every copy (also the measurement levers) carries its dated modification notice as the first line
-for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv; do
-  head -1 "$c" | grep -q -E '^// Modified [0-9]{4}-[0-9]{2}-[0-9]{2} for TRX64U-MC-MSX \((GPL-3\.0 section 5\(a\)|modification notice, Wallner'"'"'s licence)' || bad "${c#"$CORE"/}: the first line is not the dated modification notice"
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do
+  head -1 "$c" | grep -q -E '^// Modified [0-9]{4}-[0-9]{2}-[0-9]{2} for TRX64U-MC-MSX \((GPL-3\.0 section 5\(a\)|modification notice, [^)]*licence)' || bad "${c#"$CORE"/}: the first line is not the dated modification notice"
 done
 # nothing of measure/ is in the list the published bitstream is built from
 if grep -q -E '^measure/' "$W/list"; then bad "core.toml rtl names a file under measure/ (it would enter the bitstream)"; else ok "no file of measure/ is in the rtl list of core.toml"; fi
@@ -176,7 +176,7 @@ while IFS='|' read -r vn vdefs vdrop vadd vxdc; do
 done < "$W/variants"
 xdc_ok measure/lever/not_there.xdc && bad "control: a missing XDC passes" || expect_fail "a variant naming a missing XDC is noticed"
 for x in "$CORE"/measure/lever/*.xdc; do case " $usedx " in *" measure/lever/$(basename "$x") "*) ;; *) bad "measure/lever/$(basename "$x") is used by no variant";; esac; done
-for s in "$CORE"/measure/lever/*.sv; do case " $used " in *" measure/lever/$(basename "$s") "*) ;; *) bad "measure/lever/$(basename "$s") is used by no variant";; esac; done
+for s in "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do case " $used " in *" measure/lever/$(basename "$s") "*) ;; *) bad "measure/lever/$(basename "$s") is used by no variant";; esac; done
 for s in "$CORE"/measure/stub/*.sv; do case " $used " in *" measure/stub/$(basename "$s") "*) ;; *) bad "measure/stub/$(basename "$s") is used by no variant";; esac; done
 # the defines reach the package: preprocessed with them N_OPLL is 1, N_TC8566AF 0, N_SCC 1, without them 2, 1 and 2
 pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int N_(OPLL|SCC|TC8566AF) ' | sed -E 's/.*N_([A-Z0-9]+) *= *([0-9]+).*/\1=\2/' | tr '\n' ' '; }

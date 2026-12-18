@@ -304,7 +304,8 @@ static bool apply_diff(const std::string &orig, const std::string &diff, std::st
 // a patched copy of a vendored file: msx_package.sv, rtl/patched/*.sv, and the lever copies of the measurement variants (measure/lever/*.sv)
 static bool is_copy(const std::string &p) {
     auto sv = [&](const char *dir) { size_t n = strlen(dir); return p.compare(0, n, dir) == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".sv") == 0; };
-    return p == "rtl/msx_package.sv" || sv("rtl/patched/") || sv("measure/lever/");
+    auto v = [&](const char *dir) { size_t n = strlen(dir); return p.compare(0, n, dir) == 0 && p.size() > 2 && p.compare(p.size() - 2, 2, ".v") == 0; };
+    return p == "rtl/msx_package.sv" || sv("rtl/patched/") || sv("measure/lever/") || v("measure/lever/");
 }
 
 // the number of defects: a diff that does not give its copy, a copy without a diff, a diff without a copy
@@ -417,7 +418,7 @@ int main() {
 
     // S1.7 the patched copies, and its controls
     Files pf; load_patched(pf);
-    CHECK(pf.size() >= 36);   // 18 copies and their diffs: msx_package.sv, 13 of rtl/patched, 4 lever copies
+    CHECK(pf.size() >= 40);   // 18 copies and their diffs: msx_package.sv, 13 of rtl/patched, 6 lever copies
     CHECK(check_patched(pf, false) == 0);
     {
         std::string a, b;
