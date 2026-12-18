@@ -24,7 +24,7 @@ module msx_top #(
 
     // the register bundle of docs/specs/msx-architecture.md 9.5 (WP3a): the loader bus on cpu_clk (write side of the tables WP-R1 builds, written only under
     // the load hold, read on `clk`: two asynchronous groups, quasi-static, rtl/msx_clk.v and msx.xdc) and the load hold (CTRL b2 on `clk`: upload_reset).
-    // status, ps2_key, led_kana and led_caps below are its other four members. WP-R1 connects these inside; WP3a leaves them unconnected.
+    // status, ps2_key, led_kana and led_caps below are its other four members. The loader bus and the load hold go to msx_loader (inside msx_system, WP-R1).
     input                          cpu_clk,
     input                          ld_we,
     input                   [11:0] ld_addr,
@@ -127,14 +127,7 @@ module msx_top #(
 
     output                         nv_busy,
     output                         upload_busy,
-    output                         nv_dirty,
-
-    // the bundle of the loader page (9.5): the write side on cpu_clk, the load hold on clk; msx_loader holds the tables
-    input                          cpu_clk,
-    input                          ld_we,
-    input                   [11:0] ld_addr,
-    input                    [7:0] ld_wdata,
-    input                          load_hold
+    output                         nv_dirty
 );
 
     // blockDevMux numbers 1 SD card, then the FDD drives (2 per FDC position: msx_system's block_device_FDD[2*N_FDC]), then NVNUM = 3 SRAM images
