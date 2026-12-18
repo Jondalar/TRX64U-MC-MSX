@@ -214,41 +214,39 @@ size = 0xC
   width = 32
   dir = "r"
 
-# 0B0-0B1 KEY: the machine's key event ps2_key[9:0] (the write of 0B1, the high bits, sends it; poll machine.status key_busy before the next; the meaning of the
-# ten bits is the keyboard library's)
+# 0B0-0B2: KEY lo/hi = the machine's key event ps2_key[9:0] (the write of hi, bits 1:0, sends it; poll machine.status key_busy before the next; the meaning
+# of the ten bits is the keyboard library's). RAWKEY: write = one event {release, code} of the base's [rawkeys] (a queue of 16, drained as
+# ps2_key[9:0] = {~release, 00, code}); read b0 = room for 8 more events (the base writes up to 8 only then)
 [[block]]
 name = "key"
 module = "msx_regs"
 owner = "core"
 address = 0x101A00B0
-size = 0x2
+size = 0x3
   [[block.property]]
-  name = "event"
+  name = "lo"
   offset = 0x0
-  width = 16
+  width = 8
   dir = "w"
-
-# 0B2 RAWKEY: write = one event {release, code} of the base's [rawkeys] (a queue of 16); read b0 = room for 8 more events (the base writes up to 8 only then)
-[[block]]
-name = "rawkey"
-module = "msx_regs"
-owner = "core"
-address = 0x101A00B2
-size = 0x1
   [[block.property]]
-  name = "event"
-  offset = 0x0
+  name = "hi"
+  offset = 0x1
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "rawkey"
+  offset = 0x2
   width = 8
   dir = "rw"
 
-# 0D0-0DF STATUS_WORD: the machine's status[127:0] (MiSTer's OSD status), byte i = bits 8i+7..8i; a shadow until sw_commit. 0E0 SW_COMMIT: any write sends the word
+# 0D0-0E0 STATUS_WORD: the machine's status[127:0] (MiSTer's OSD status), byte i = bits 8i+7..8i; a shadow until commit. 0E0 COMMIT: any write sends the word
 # (a request in flight is merged: the newest word goes out when the acknowledge returns); read b0 = in flight or pending
 [[block]]
 name = "status_word"
 module = "msx_regs"
 owner = "core"
 address = 0x101A00D0
-size = 0x10
+size = 0x11
   [[block.property]]
   name = "w0"
   offset = 0x0
@@ -269,16 +267,9 @@ size = 0x10
   offset = 0xC
   width = 32
   dir = "rw"
-
-[[block]]
-name = "sw_commit"
-module = "msx_regs"
-owner = "core"
-address = 0x101A00E0
-size = 0x1
   [[block.property]]
   name = "commit"
-  offset = 0x0
+  offset = 0x10
   width = 8
   dir = "rw"
     [[block.property.field]]

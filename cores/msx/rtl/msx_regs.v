@@ -27,11 +27,11 @@
 //   0A6 INVAL    W    any write: `inval` for one clock (WP7's cache drops every line)
 //   0A8-0AB INFO R    the core's own 32 bit word (this core: the frame counter of the test picture)
 //   0B0-0B1 KEY  W    the machine's key event ps2_key[9:0]: 0B0 the low byte, 0B1 b1:0 the high bits; the write of 0B1 sends the event (the meaning of the
-//                     ten bits is WP-R3's; RAWKEY events use [9:8] = 00). Poll STATUS b4 before the next event: one pending event is kept, a second
+//                     ten bits is WP-R3's). Poll STATUS b4 before the next event: one pending event is kept, a second
 //                     write over it replaces it.
 //   0B2 RAWKEY   RW   W: one event {release, code} of the base's [rawkeys] into a queue of 16 on cpu_clk; R b0: room for 8 more (count <= 8), the
-//                     base writes up to 8 only then (MultiCore coreapp/src/rawkeys.cc flush). The queue drains one event at a time into KEY's crossing,
-//                     a pending KEY event first; the event in flight counts until the machine has taken it.
+//                     base writes up to 8 only then (MultiCore coreapp/src/rawkeys.cc flush). The queue drains one event at a time into KEY's crossing as
+//                     ps2_key[9:0] = {~release, 00, code[6:0]} (the vendored keyboard's {pressed, 00, code}), a pending KEY event first; the event in flight counts until the machine has taken it.
 //   0B4-0B7 MOUSE reserved (WP16)
 //   0C0 FB_LATEST R   b7 valid, b1:0 the buffer of the newest complete frame
 //   0C1 FRAME_SEQ R   8 bit counter that changes with every complete frame
@@ -116,15 +116,16 @@ module msx_regs #(
     localparam [11:0] R_MACHINE_VARIANT = 12'h0A5;
     localparam [11:0] R_MACHINE_INVAL = 12'h0A6;
     localparam [11:0] R_MACHINE_FRAMES = 12'h0A8;
-    localparam [11:0] R_KEY_EVENT = 12'h0B0;
-    localparam [11:0] R_RAWKEY_EVENT = 12'h0B2;
+    localparam [11:0] R_KEY_LO = 12'h0B0;
+    localparam [11:0] R_KEY_HI = 12'h0B1;
+    localparam [11:0] R_KEY_RAWKEY = 12'h0B2;
     localparam [11:0] R_VIDEO_FB_LATEST = 12'h0C0;
     localparam [11:0] R_VIDEO_FRAME_SEQ = 12'h0C1;
     localparam [11:0] R_VIDEO_FB_OVERRUNS = 12'h0C2;
     localparam [11:0] R_VIDEO_FB_BASE = 12'h0C4;
     localparam [11:0] R_VIDEO_FB_STRIDE = 12'h0C8;
     localparam [11:0] R_STATUS_WORD_W0 = 12'h0D0;
-    localparam [11:0] R_SW_COMMIT_COMMIT = 12'h0E0;
+    localparam [11:0] R_STATUS_WORD_COMMIT = 12'h0E0;
     localparam [11:0] R_STATS_MSX_HZ = 12'h180;
     localparam [11:0] R_STATS_HELD = 12'h184;
     reg [7:0]  ctrl_r = 8'h00, vmode_r = 8'h00, picture_r = 8'h00;
@@ -155,7 +156,7 @@ module msx_regs #(
     reg [1:0]  kx_st = 2'd0;                         // 0 idle, 1 data set (the toggle moves next), 2 waiting for the acknowledge
     reg        kx_raw = 1'b0;                        // the event in flight is the queue's
     (* ASYNC_REG = "TRUE" *) reg [1:0] ka_s = 2'b00;
-    wire       rk_push = wr0 && off == R_RAWKEY_EVENT && rk_cnt != 5'd16;
+    wire       rk_push = wr0 && off == R_KEY_RAWKEY && rk_cnt != 5'd16;
     wire       rk_done = kx_st == 2'd2 && ka_s[1] == kx_tgl && kx_raw;
     wire       key_busy = kpend || kx_st != 2'd0 || rk_cnt != 5'd0;
     wire       rk_room = rk_cnt <= 5'd8;
@@ -164,7 +165,7 @@ module msx_regs #(
     reg [127:0] sw_sh = 128'd0;
     reg        sw_pend = 1'b0, sw_busy = 1'b0, sw_st = 1'b0;
     (* ASYNC_REG = "TRUE" *) reg [1:0] sa_s = 2'b00;
-    wire       sw_commit = wr0 && off == R_SW_COMMIT_COMMIT;
+    wire       sw_commit = wr0 && off == R_STATUS_WORD_COMMIT;
 
     assign px_we = we & ~win & (page == 4'h6);
     assign px_re = re & ~win & (page == 4'h6);
@@ -205,8 +206,8 @@ module msx_regs #(
                 R_MACHINE_VMODE: vmode_r <= wdata;
                 R_MACHINE_PICTURE: picture_r <= wdata;
                 R_MACHINE_INVAL: inval <= 1'b1;
-                R_KEY_EVENT: kstage <= wdata;
-                R_KEY_EVENT + 12'd1: begin kdata <= {wdata[1:0], kstage}; kpend <= 1'b1; end
+                R_KEY_LO: kstage <= wdata;
+                R_KEY_HI: begin kdata <= {wdata[1:0], kstage}; kpend <= 1'b1; end
                 R_VIDEO_FB_BASE: fbb_r[7:0] <= wdata;
                 R_VIDEO_FB_BASE + 12'd1: fbb_r[15:8] <= wdata;
                 R_VIDEO_FB_BASE + 12'd2: fbb_r[23:16] <= wdata;
@@ -230,7 +231,8 @@ module msx_regs #(
                 if (kpend) begin
                     kx_data <= kdata; kpend <= 1'b0; kx_raw <= 1'b0; kx_st <= 2'd1;
                 end else if (rk_cnt != 5'd0) begin
-                    kx_data <= {2'b00, rk_q[rk_rp]}; kx_raw <= 1'b1; kx_st <= 2'd1;
+                    kx_data <= {~rk_q[rk_rp][7], 2'b00, rk_q[rk_rp][6:0]}; kx_raw <= 1'b1;   // the vendored keyboard's form {pressed, 00, code}
+                     kx_st <= 2'd1;
                 end
             end
             2'd1: begin kx_tgl <= ~kx_tgl; kx_st <= 2'd2; end         // one clock after the data
@@ -286,7 +288,7 @@ module msx_regs #(
                 R_MACHINE_FRAMES + 12'd1: q <= i_q[15:8];
                 R_MACHINE_FRAMES + 12'd2: q <= i_q[23:16];
                 R_MACHINE_FRAMES + 12'd3: q <= i_q[31:24];
-                R_RAWKEY_EVENT: q <= {7'd0, rk_room};
+                R_KEY_RAWKEY: q <= {7'd0, rk_room};
                 R_VIDEO_FB_LATEST: q <= l_q;
                 R_VIDEO_FRAME_SEQ: q <= n_q;
                 R_VIDEO_FB_OVERRUNS: q <= o_q[7:0];
@@ -299,7 +301,7 @@ module msx_regs #(
                 R_VIDEO_FB_STRIDE + 12'd1: q <= fbs_r[15:8];
                 R_VIDEO_FB_STRIDE + 12'd2: q <= fbs_r[23:16];
                 R_VIDEO_FB_STRIDE + 12'd3: q <= fbs_r[31:24];
-                R_SW_COMMIT_COMMIT: q <= {7'd0, sw_pend | sw_busy};
+                R_STATUS_WORD_COMMIT: q <= {7'd0, sw_pend | sw_busy};
                 R_STATS_MSX_HZ: q <= msx_hz[7:0];
                 R_STATS_MSX_HZ + 12'd1: q <= msx_hz[15:8];
                 R_STATS_MSX_HZ + 12'd2: q <= msx_hz[23:16];

@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Made from the example core's file (cores/example/layer2_example.v). Owned by this core, yours to change; it is not part of the host contract.
 //
-// The MSX core, made from the example core of core-example: a test picture as an RGB565 frame buffer in the DDR2, which the host's pixel layer shows on HDMI
-// and the host's A/V port scans out at 15 kHz (blocks/host/hdmi_out.v, av_rgb.v).
+// The MSX core's layer2: the register window and the machine's clock (docs/specs/msx-architecture.md 9.5, 2.3, 3.3; WP3a), and, until the machine is in
+// (WP-M1), the example's test picture as an RGB565 frame buffer in the DDR2, which the host's pixel layer shows on HDMI and the host's A/V port scans out at
+// 15 kHz (blocks/host/hdmi_out.v, av_rgb.v).
 // What is the host's contract here: the port list of this module (blocks/contract/layer2_ports.txt, `tools/layer2_ports.py check msx`),
 // the register window cw_* at 0x101A0000, the e_* DDR2 port, the halt rule below, and the `[video]` rules of the frame buffer
-// (docs/upstream/core-guide.md, "The frame buffer the host reads"). Everything else is the example's: the register block (rtl/msx_regs.v),
-// the frame writer (rtl/msx_pixw.v), the raster and the picture (rtl/msx_dots.v, rtl/msx_video.v), the JTAG read of the window
-// (rtl/msx_jrd.v), the clock loads, the idle values below.
+// (docs/upstream/core-guide.md, "The frame buffer the host reads"). Everything else is this core's: the register block (rtl/msx_regs.v), the clock, its gate
+// and the crossings into the machine's clock (rtl/msx_clk.v), the frame writer (rtl/msx_pixw.v), the raster and the picture (rtl/msx_dots.v,
+// rtl/msx_video.v), the JTAG read of the window (rtl/msx_jrd.v), the clock loads, the idle values below.
 // What this file fixes: a 352 x 200 picture, which stands in five places that change together: msx_pixw's COLS and LINES, msx_regs' PIX_W and
-// GEOM_LINES, msx_video's W and H, app/desc.toml [video] w and h, and W and H of app/lib/msx.cc. ID "MSXC", four buffers.
+// GEOM_LINES, msx_video's W and H, app/desc.toml [video] w and h, and W and H of app/lib/msx.cc. ID "MSXC", four buffers. VARIANT 1 (MSX1); the
+// generator of core msx2 (WP-V) writes ID "MSX2" and VARIANT 2 here.
+// msx_top (the machine) is in the file but out of the flat build while core.toml `defs` names MSX_V_MEASURE (WP-M1 takes it out).
 // tools/build_core.sh renames the module to `layer2`, the module the host top instantiates, and builds host and core flat as one bitstream
 // (a large core). What the core does not use sits at the idle value of the host's decoupler: no drive, no IEC, no cartridge port, no sound.
 // Network, USB and SD are the host's (the app uses them through the base); the way back to the host menu is the ICAP loader of the host top.

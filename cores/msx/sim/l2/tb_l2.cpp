@@ -396,6 +396,7 @@ static void sec_regs()
     const uint32_t resv[] = { 0x0B4, 0x0B6, 0x0E4, 0x0EC, 0x0F0, 0x0F7, 0x100, 0x13F, 0x140, 0x17F, 0x188, 0x1BF, 0x1C0, 0x0E1, 0x0A3, 0x0A7, 0x0AC, 0x2123, 0x3000 };
     bool zero = true;
     for (uint32_t r : resv) { wr8(r, 0xFF); zero &= rd8(r) == 0; }
+    check((jt_read(R_MACHINE_STATUS) >> 8 & 0xFF) == 1, "JTAG reads the new registers as the app does (VARIANT)");
     check(zero && rd8(R_MACHINE_CTRL) == 0 && rd8(R_MACHINE_VMODE) == 0 && rd8(R_MACHINE_PICTURE) == 0, "the reserved offsets read 0 after a write of FFh and move no register");
     // the loader page is write only
     bool lz = true;
@@ -475,7 +476,7 @@ static bool sw_is(const uint32_t w[4])
 }
 static bool sw_wait()
 {
-    for (uint64_t t0 = now; now - t0 < 50000000ull;) { if (!(rd8(R_SW_COMMIT_COMMIT) & 1)) return true; }
+    for (uint64_t t0 = now; now - t0 < 50000000ull;) { if (!(rd8(R_STATUS_WORD_COMMIT) & 1)) return true; }
     return false;
 }
 static void sw_put(const uint8_t b[16]) { for (int i = 0; i < 16; i++) wr8(R_STATUS_WORD_W0 + i, b[i]); }
@@ -490,7 +491,7 @@ static void sec_sw()
     for (int i = 0; i < 16; i++) rb &= rd8(R_STATUS_WORD_W0 + i) == a[i];
     run_us(2);
     check(rb && ROOT(ms_status)[1] == 0, "the 16 bytes read back from the shadow, and the machine's word has not moved before the commit");
-    wr8(R_SW_COMMIT_COMMIT, 1);
+    wr8(R_STATUS_WORD_COMMIT, 1);
     check(sw_wait(), "SW_COMMIT b0 (in flight) falls: the acknowledge came back");
     sw_expect(a, e, false);
     check(sw_is(e), "the committed word is the machine's status, bits 10, 21, 27 and 38 held 0 and bit 0 from CTRL b0");
@@ -505,11 +506,11 @@ static void sec_sw()
     sw_pattern(b, 77);
     sw_put(b);
     const size_t c0 = sw_busy_at_commit.size();
-    wr8(R_SW_COMMIT_COMMIT, 1);
+    wr8(R_STATUS_WORD_COMMIT, 1);
     for (int i = 0; i < 16; i++) w2[i] = b[i];
     w2[5] = 0xA5;
     wr8(R_STATUS_WORD_W0 + 5, 0xA5);
-    wr8(R_SW_COMMIT_COMMIT, 1);
+    wr8(R_STATUS_WORD_COMMIT, 1);
     const bool merged = sw_busy_at_commit.size() == c0 + 2 && sw_busy_at_commit[c0 + 1] == 1;
     check(merged, "the second commit met the first in flight (the case under test)");
     check(sw_wait(), "SW_COMMIT b0 falls with the gate shut (the handshake runs on msx_free)");
@@ -520,7 +521,7 @@ static void sec_sw()
 }
 
 // the key events: KEY, RAWKEY's queue
-static void key_put(uint16_t v) { wr8(R_KEY_EVENT, v & 0xFF); wr8(R_KEY_EVENT + 1, v >> 8 & 3); }
+static void key_put(uint16_t v) { wr8(R_KEY_LO, v & 0xFF); wr8(R_KEY_HI, v >> 8 & 3); }
 static void sec_key()
 {
     check(freeze(), "key: the menu's freeze");
@@ -538,14 +539,14 @@ static void sec_key()
     run_us(3);
     check(key_events.size() == 2 && key_events[1] == 0x155 && ((ROOT(ps2_key) >> 10) & 1) == k0, "a second event flips ps2_key[10] back");
     // RAWKEY: room 8 more, up to 16 on cpu_clk, with the gate shut; the order of arrival
-    check(rd8(R_RAWKEY_EVENT) & 1, "RAWKEY: room for 8 more when empty (b0 = 1)");
+    check(rd8(R_KEY_RAWKEY) & 1, "RAWKEY: room for 8 more when empty (b0 = 1)");
     check(freeze(), "rawkey: the menu's freeze");
     key_events.clear();
     bool room_ok = true;
     int first_no_room = 0;
     for (int i = 1; i <= 9; i++) {
-        wr8(R_RAWKEY_EVENT, (uint8_t)(0x10 + i + (i % 2 ? 0x80 : 0)));
-        const bool room = rd8(R_RAWKEY_EVENT) & 1;
+        wr8(R_KEY_RAWKEY, (uint8_t)(0x10 + i + (i % 2 ? 0x80 : 0)));
+        const bool room = rd8(R_KEY_RAWKEY) & 1;
         if (i <= 8) room_ok &= room;
         if (!room && !first_no_room) first_no_room = i;
     }
@@ -555,19 +556,19 @@ static void sec_key()
     unfreeze();
     run_us(20);
     bool order = key_events.size() == 9;
-    for (int i = 1; i <= 9 && order; i++) order &= key_events[i - 1] == (uint16_t)(0x10 + i + (i % 2 ? 0x80 : 0));
+    for (int i = 1; i <= 9 && order; i++) order &= key_events[i - 1] == (uint16_t)((i % 2 ? 0 : 0x200) | (0x10 + i));
     printf("rawkey: %zu events arrived\n", key_events.size());
-    check(order, "the gate opens: all 9 arrive, in order, as ps2_key[9:0] = {00, release, code}");
-    check(!(status() & 0x10) && (rd8(R_RAWKEY_EVENT) & 1), "the queue is empty again: b4 = 0, room = 1");
+    check(order, "the gate opens: all 9 arrive, in order, as ps2_key[9:0] = {pressed, 00, code}");
+    check(!(status() & 0x10) && (rd8(R_KEY_RAWKEY) & 1), "the queue is empty again: b4 = 0, room = 1");
     // a KEY event written while RAWKEY events wait goes before the ones still queued (the one in flight goes first)
     check(freeze(), "key order: the menu's freeze");
     key_events.clear();
-    wr8(R_RAWKEY_EVENT, 0x41);
-    wr8(R_RAWKEY_EVENT, 0xC2);
+    wr8(R_KEY_RAWKEY, 0x41);
+    wr8(R_KEY_RAWKEY, 0xC2);
     key_put(0x155);
     unfreeze();
     run_us(20);
-    check(key_events.size() == 3 && key_events[0] == 0x041 && key_events[1] == 0x155 && key_events[2] == 0x0C2,
+    check(key_events.size() == 3 && key_events[0] == 0x241 && key_events[1] == 0x155 && key_events[2] == 0x042,
           "a KEY event goes before the queued RAWKEY events, after the one in flight");
 }
 

@@ -19,7 +19,7 @@
 //   KEY / RAWKEY a toggle and ten bits from msx_regs.v (the data is set a cpu_clk before the toggle moves), three flops on msx_clk, an acknowledge back:
 //                the next event is sent when the acknowledge has come, so none is lost whatever the gate does (the gate is shut under the menu's freeze).
 //                ps2_key[10] is flipped by every event (hps_io's toggle); [9:0] is the KEY register's, the meaning is WP-R3's. A RAWKEY event arrives as
-//                ps2_key[9:0] = {2'b00, release, code[6:0]}: the KEY register's meaning leaves [9:8] = 00 to RAWKEY.
+//                ps2_key[9:0] = {~release, 2'b00, code[6:0]} (msx_regs.v makes it: the vendored keyboard's {pressed, 00, code}).
 //   status word  a request/acknowledge pair onto msx_free: the word is copied into sw_m when the request toggle is seen, whatever the gate does, and
 //                the machine reads sw_m on msx_clk (the same clock, gated), so the whole word changes between two machine edges. msx_regs.v does not
 //                send a second request before the acknowledge: a commit in flight is merged there. Bits that are not the app's are forced here: 0 is
