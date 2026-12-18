@@ -1,0 +1,36 @@
+--- a/msx/devices/ppi.sv
++++ b/ppi.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus port passed to the jt8255 (keyboard.sv has none); see ppi.sv.diff
+ // PPI device and Keyboard mapper
+ //
+ // Copyright (c) 2024-2025 Molekula
+@@ -29,7 +30,13 @@
+     output                  tape_motor_on,
+     output                  keybeep,
+     output                  caps_led,
+-    output                  pause_key           // Pause key state (keyboard.sv)
++    output                  pause_key,          // Pause key state (keyboard.sv)
++
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     
+@@ -62,7 +69,12 @@
+         .portb_dout(),
+         .portc_dout(ppi_out_c),
+         .porta_reset_default(io_device[0].param[0] ? 8'hFF : 8'h00),
+-        .control_reset_default(io_device[0].param[0] ? 7'h0b : 7'h1b)
++        .control_reset_default(io_device[0].param[0] ? 7'h0b : 7'h1b),
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(SaveStateBus_Dout)
+     );
+ 
+     //  -----------------------------------------------------------------------------
