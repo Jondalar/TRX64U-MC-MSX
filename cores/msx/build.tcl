@@ -34,11 +34,11 @@ file mkdir $msx_bdir
 set msx_measure 0
 if {![file exists $msx_cdir/measure/variants.tcl]} { set msx_measure 0 }
 
-# the files of msx_top: the `rtl` list without the layer2's own plain-Verilog files (rtl/msx_regs.v ...)
+# the files of msx_top: the `rtl` list without the layer2's own files: the plain-Verilog files straight under rtl/ (rtl/msx_regs.v ...) and rtl/msx_avl.sv (instantiated in layer2_msx)
 set msx_rel {}
 if {[info exists ::env(TRX_RTL)]} {
   foreach f $::env(TRX_RTL) {
-    if {[regexp {^rtl/[^/]+\.v$} $f]} continue
+    if {[regexp {^rtl/([^/]+\.v|msx_avl\.sv)$} $f]} continue
     lappend msx_rel $f
   }
 }

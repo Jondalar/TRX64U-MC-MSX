@@ -38,6 +38,12 @@ The vendored tree is never edited. 19 files of it are built from changed copies 
 | `app/data/msx_mister/LICENSE` | 1 | MSX_MiSTer | GPL-3.0 |
 | `app/data/NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, `MANIFEST.sha256`, `upstream-0aac8a5.objects` (git's raw commit and tree objects, for the host test), `app/tools/vendor_msx_mister.py`, `app/tools/make_notice.py` | | this repository | GPL-3.0 (the licence texts inside are quoted from the sources named above) |
 
+Own RTL of this core that follows a MultiCore core in structure (no line copied; each file carries its own header and SPDX line):
+
+| Path (under `cores/msx/`) | Follows |
+|---|---|
+| `rtl/msx_mem.v`, `rtl/msx_ddr.v`, `rtl/msx_avl.sv` | MultiCore `cores/snes/trx/snes_mem.v`, `snes_cch.v` (cache, fill, queue and hub issue/gap/wait structure; this cache is 2-way with 256-bit sets, byte enables, a combining queue and the `msx_free` gate: none of it is in the SNES one). `msx_avl.sv` answers `ddram.sv` (vendored, Sorgelig) |
+
 The ROM files: the 19 C-BIOS ROMs above and nothing else (decision Q3: no other ROM ever enters the tree; `vendor_msx_mister.py` and the host test refuse any other `.rom .bin .dsk .cas .mx1 .mx2 .rbf`).
 
 No ROM other than the C-BIOS set, no disk image and no firmware image is in this repository or in a `.cor` it publishes.

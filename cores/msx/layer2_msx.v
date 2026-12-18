@@ -295,7 +295,7 @@ module layer2_msx (
         .halt(halt_q), .reset_hold(ctrl[0]), .load_hold(ctrl[2]), .locked_c(locked_c), .ack_c(ack_c), .load_done_c(load_done_c),
         .msx_hz(msx_hz), .held_clks(held_clks),
         .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
-        .stall(1'b0), .dev_win(1'b0),                  // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window
+        .stall(mem_stall), .dev_win(1'b0),                 // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window
         .msx_free(msx_free), .msx_clk(msx_clk), .rst_core(rst_core),
         .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
         .m_load_hold(m_load_hold), .m_reset_hold(m_reset_hold), .ps2_key(ps2_key), .status(ms_status), .rtc(rtc)
@@ -312,8 +312,8 @@ module layer2_msx (
     );
     assign c64_halted = held;
     assign c64_leds = 5'd0;
-    // STATUS (0x0A4): b0 in reset, b1 held, b2 locked, b3 load done, [b4 key busy: msx_regs.v], b5 KANA, b6 CAPS, b7 no machine write in flight (reads 1: WP3b)
-    wire [7:0] status = {1'b1, caps_s[1], kana_s[1], 1'b0, load_done_c, locked_c, held, ctrl[0] | ctrl[2] | ~locked_c};
+    // STATUS (0x0A4): b0 in reset, b1 held, b2 locked, b3 load done, [b4 key busy: msx_regs.v], b5 KANA, b6 CAPS, b7 no machine write in flight and no invalidate under way (msx_mem)
+    wire [7:0] status = {mem_idle_c, caps_s[1], kana_s[1], 1'b0, load_done_c, locked_c, held, ctrl[0] | ctrl[2] | ~locked_c};
 
     // ---------------------------------------------------------------- the window the app reads (0x101A0000, app/gateware.toml)
     wire [31:0] fb_base, fb_stride;
@@ -330,7 +330,8 @@ module layer2_msx (
     wire [12:0] fw_addr;
     wire [7:0]  fw_wdata;
     wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
-    wire [7:0]  ms_rdata = 8'd0, mm_rdata = 8'd0, dk_rdata = 8'd0, nv_rdata = 8'd0;
+    wire [7:0]  ms_rdata = 8'd0, dk_rdata = 8'd0, nv_rdata = 8'd0;
+    wire [7:0]  mm_rdata;
     wire        ld_we, inval;
     wire [11:0] ld_addr;
     wire [7:0]  ld_wdata;
@@ -355,6 +356,38 @@ module layer2_msx (
         .cpu_clk(cpu_clk), .cw_re(cw_re | fw_pend), .cw_we(cw_we), .j_re(j_re), .j_addr(j_addr), .rdata(cw_rdata), .j_ack(j_ack)
     );
 
+    // ---------------------------------------------------------------- block 5: the memory (rtl/msx_mem.v cache + write queue, rtl/msx_ddr.v hub, rtl/msx_avl.sv Avalon slave of ddram.sv)
+    wire        mem_stall, mem_idle_c, dd_fq_we, dd_cc_tgl, cpu_acc_start;
+    wire [167:0] dd_fq_wd;  wire [4:0] dd_fq_cnt;  wire [127:0] dd_cc_line;
+    wire [26:0] t_size;  wire t_go, t_clr;  wire [7:0] t_stat;
+    wire        tp_req, tp_we, tp_done;  wire [22:0] tp_line;  wire [127:0] tp_wdata, rd_line;  wire [15:0] tp_mask;
+    wire [26:0] c1_addr, c2_addr;  wire [7:0] c1_data, c2_data, c1_q, c2_q, c3_q;  wire c1_rnw, c2_rnw, c1_ram_cs, c2_ram_cs, c1_ready, c2_ready, c3_ready, c1_done, c2_done, c3_done;
+    wire        ddram_busy, ddram_dout_ready, ddram_rd, ddram_we, io_dl;  wire [7:0] ddram_burst, ddram_be;  wire [28:0] ddram_addr;  wire [63:0] ddram_dout, ddram_din;
+    wire [15:0] io_idx;  wire [26:0] io_addr;
+    // the sector buffer's hub client (block 8, R4a): tied idle until it is merged
+    wire        sb_req = 1'b0, sb_we = 1'b0, sb_done;  wire [22:0] sb_line = 23'd0;  wire [127:0] sb_wdata = 128'd0;  wire [15:0] sb_mask = 16'hFFFF;
+    msx_mem mem (.fclk(msx_free), .cpu_clk(cpu_clk),
+        .ch1_addr(c1_addr), .ch1_data(c1_data), .ch1_rnw(c1_rnw), .ch1_ram_cs(c1_ram_cs), .ch1_q(c1_q), .ch1_ready(c1_ready), .ch1_done(c1_done),
+        .ch2_addr(c2_addr), .ch2_data(c2_data), .ch2_rnw(c2_rnw), .ch2_ram_cs(c2_ram_cs), .ch2_q(c2_q), .ch2_ready(c2_ready), .ch2_done(c2_done),
+        .ch3_q(c3_q), .ch3_ready(c3_ready), .ch3_done(c3_done),
+        .acc_start(cpu_acc_start), .stall(mem_stall),
+        .bypass_c(ctrl[3]), .inval_c(inval), .wr_idle_c(mem_idle_c),
+        .mm_we(mm_we), .mm_re(mm_re), .fw_addr(fw_addr), .fw_wdata(fw_wdata), .mm_rdata(mm_rdata),
+        .tape_size(t_size), .tape_go_tgl(t_go), .tape_clr_tgl(t_clr), .tape_stat(t_stat),
+        .fq_we(dd_fq_we), .fq_wd(dd_fq_wd), .fq_cnt(dd_fq_cnt), .cc_done_tgl(dd_cc_tgl), .cc_line(dd_cc_line));
+    msx_ddr ddr (.fclk(msx_free), .ui_clk(ui_clk), .ui_rst(ui_rst),
+        .fq_we(dd_fq_we), .fq_wd(dd_fq_wd), .fq_cnt(dd_fq_cnt), .cc_done_tgl(dd_cc_tgl), .cc_line(dd_cc_line),
+        .tp_req(tp_req), .tp_we(tp_we), .tp_line(tp_line), .tp_wdata(tp_wdata), .tp_mask(tp_mask), .tp_done(tp_done),
+        .sb_req(sb_req), .sb_we(sb_we), .sb_line(sb_line), .sb_wdata(sb_wdata), .sb_mask(sb_mask), .sb_done(sb_done), .rd_line(rd_line),
+        .c_addr(c_addr), .c_cmd(c_cmd), .c_en(c_en), .c_rdy(c_rdy), .c_wdf_data(c_wdf_data), .c_wdf_mask(c_wdf_mask), .c_wdf_wren(c_wdf_wren),
+        .c_wdf_rdy(c_wdf_rdy), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid));
+    msx_avl avl (.msx_clk(msx_clk), .ui_clk(ui_clk), .ui_rst(ui_rst), .cpu_clk(cpu_clk),
+        .DDRAM_BUSY(ddram_busy), .DDRAM_BURSTCNT(ddram_burst), .DDRAM_ADDR(ddram_addr), .DDRAM_DOUT(ddram_dout), .DDRAM_DOUT_READY(ddram_dout_ready),
+        .DDRAM_RD(ddram_rd), .DDRAM_DIN(ddram_din), .DDRAM_BE(ddram_be), .DDRAM_WE(ddram_we),
+        .ioctl_download(io_dl), .ioctl_index(io_idx), .ioctl_addr(io_addr),
+        .tape_size(t_size), .tape_go_tgl(t_go), .tape_clr_tgl(t_clr), .tape_stat(t_stat),
+        .tp_req(tp_req), .tp_we(tp_we), .tp_line(tp_line), .tp_wdata(tp_wdata), .tp_mask(tp_mask), .tp_done(tp_done), .rd_line(rd_line));
+
     // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
     // What is connected here is WP3a's bundle: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs, and the RTC.
     // The ports of the other blocks are tied idle until the block is merged (docs/handover/integrator-plan.md: its instance point, clock and crossings):
@@ -365,18 +398,19 @@ module layer2_msx (
         .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
         .status(ms_status), .status_menumask(), .info_req(), .info(),
         .ps2_key(ps2_key), .ps2_mouse(25'd0), .joy_a(6'd0), .joy_b(6'd0),
-        .ioctl_download(1'b0), .ioctl_index(16'd0), .ioctl_addr(27'd0), .rtc(rtc), .osd_status(1'b0), .tape_adc(1'b0),
+        .ioctl_download(io_dl), .ioctl_index(io_idx), .ioctl_addr(io_addr), .rtc(rtc), .osd_status(1'b0), .tape_adc(1'b0),
         .hps_ext_din(16'd0), .hps_ext_strobe(1'b0), .hps_ext_enable(1'b0), .hps_ext_dout(), .hps_ext_dout_en(),
         .hps_sd_lba(), .hps_sd_blk_cnt(), .hps_sd_rd(), .hps_sd_wr(), .hps_sd_ack(6'd0), .hps_sd_buff_addr(14'd0), .hps_sd_buff_dout(8'd0),
         .hps_sd_buff_din(), .hps_sd_buff_wr(1'b0), .hps_img_mounted(6'd0), .hps_img_size(64'd0), .hps_img_readonly(1'b0),
         .video_r(), .video_g(), .video_b(), .video_de(), .video_hs(), .video_vs(), .video_hblank(), .video_vblank(), .video_ce_pix(),
         .video_interlace(), .video_f1(), .audio_l(), .audio_r(),
         .led_turbo(), .led_pause(), .led_fdd(), .led_caps(led_caps), .led_kana(led_kana), .led_r800(), .pause(),
-        .ch1_addr(), .ch1_data(), .ch1_rnw(), .ch1_sram_cs(), .ch1_ram_cs(), .ch1_q(8'd0), .ch1_ready(1'b1), .ch1_done(1'b1),
-        .ch2_addr(), .ch2_data(), .ch2_rnw(), .ch2_sram_cs(), .ch2_ram_cs(), .ch2_q(8'd0), .ch2_ready(1'b1), .ch2_done(1'b1),
-        .ch3_addr(), .ch3_data(), .ch3_rnw(), .ch3_sram_cs(), .ch3_ram_cs(), .ch3_q(8'd0), .ch3_ready(1'b1), .ch3_done(1'b1),
-        .cpu_phase(), .cpu_phase_next(), .cpu_acc_start(), .cpu_mem_free(),
-        .DDRAM_BUSY(1'b0), .DDRAM_BURSTCNT(), .DDRAM_ADDR(), .DDRAM_DOUT(64'd0), .DDRAM_DOUT_READY(1'b0), .DDRAM_RD(), .DDRAM_DIN(), .DDRAM_BE(), .DDRAM_WE(),
+        .ch1_addr(c1_addr), .ch1_data(c1_data), .ch1_rnw(c1_rnw), .ch1_sram_cs(), .ch1_ram_cs(c1_ram_cs), .ch1_q(c1_q), .ch1_ready(c1_ready), .ch1_done(c1_done),
+        .ch2_addr(c2_addr), .ch2_data(c2_data), .ch2_rnw(c2_rnw), .ch2_sram_cs(), .ch2_ram_cs(c2_ram_cs), .ch2_q(c2_q), .ch2_ready(c2_ready), .ch2_done(c2_done),
+        .ch3_addr(), .ch3_data(), .ch3_rnw(), .ch3_sram_cs(), .ch3_ram_cs(), .ch3_q(c3_q), .ch3_ready(c3_ready), .ch3_done(c3_done),
+        .cpu_phase(), .cpu_phase_next(), .cpu_acc_start(cpu_acc_start), .cpu_mem_free(),
+        .DDRAM_BUSY(ddram_busy), .DDRAM_BURSTCNT(ddram_burst), .DDRAM_ADDR(ddram_addr), .DDRAM_DOUT(ddram_dout), .DDRAM_DOUT_READY(ddram_dout_ready),
+        .DDRAM_RD(ddram_rd), .DDRAM_DIN(ddram_din), .DDRAM_BE(ddram_be), .DDRAM_WE(ddram_we),
         .nv_busy(), .upload_busy(), .nv_dirty()
     );
 
@@ -469,12 +503,6 @@ module layer2_msx (
     assign ap_wdata = 8'd0;
     assign audio_l = 24'sd0;
     assign audio_r = 24'sd0;
-    assign c_addr = 27'd0;
-    assign c_cmd = 3'd0;
-    assign c_en = 1'b0;
-    assign c_wdf_data = 128'd0;
-    assign c_wdf_mask = 16'd0;
-    assign c_wdf_wren = 1'b0;
     assign cart_active = 1'b0;
     assign cram_rdata = 4'd0;
     assign d7ff_data = 8'd0;

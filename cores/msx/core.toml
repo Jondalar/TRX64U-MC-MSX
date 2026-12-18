@@ -21,6 +21,8 @@ rtl          = [
   # the layer2's own files (register block, clock and gate, frame writer, raster, clock load, JTAG read)
   "rtl/msx_regs.v",
   "rtl/msx_clk.v",
+  "rtl/msx_mem.v",
+  "rtl/msx_ddr.v",
   "rtl/msx_pixw.v",
   "rtl/msx_dots.v",
   "rtl/msx_clk_load.v",
@@ -34,6 +36,7 @@ rtl          = [
   "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv",
   # our RAMs, the stubs of the devices the trim drops (2.2), the patched copies of msx_system.sv, nvram.sv of the five files that use FDC:: (renamed package) and of the five files with a bare `output` driven in an always block (made `output logic`) (rtl/patched/*.diff), and the no-loss levers N1-N4 WD (tv80_reg.sv, with tv80.sv: the register file as a RAM; msx_cpu.sv: a Z80 only; IKAOPLL_op.v, jt49_exp.v: ROMs as LUTs; fdc.sv: the WD2793 in MFM only)
   "rtl/msx_ram.sv",
+  "rtl/msx_avl.sv",
   # our own modules, which take a vendored module's place (rtl/own/, each with its header; the vendored original stays in the tree and is not compiled): keyboard.sv for peripheral/keyboard.sv (WP-R3)
   "rtl/own/keyboard.sv",
   "rtl/stub/msx1/dev_kanji12.sv",
