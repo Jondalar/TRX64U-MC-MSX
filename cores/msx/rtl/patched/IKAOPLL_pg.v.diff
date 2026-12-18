@@ -1,0 +1,160 @@
+--- a/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_pg.v
++++ b/IKAOPLL_pg.v
+@@ -1,4 +1,5 @@
+-module IKAOPLL_pg #(parameter USE_PIPELINED_MULTIPLIER = 1) (
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): WP19: state port, words SS_BASE.. (USE_PIPELINED_MULTIPLIER = 1 path); see IKAOPLL_pg.v.diff
++module IKAOPLL_pg #(parameter USE_PIPELINED_MULTIPLIER = 1, parameter [9:0] SS_BASE = 10'h248) (
+     //master clock
+     input   wire            i_EMUCLK, //emulator master clock
+ 
+@@ -25,7 +26,12 @@
+     input   wire            i_PG_PHASE_RST,
+ 
+     //output
+-    output  wire    [9:0]   o_OP_PHASE
++    output  wire    [9:0]   o_OP_PHASE,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+ 
+@@ -37,8 +43,23 @@
+ wire            phi1pcen_n = i_phi1_PCEN_n;
+ wire            phi1ncen_n = i_phi1_NCEN_n;
+ 
++// WP19 state port: words SS_BASE.. = this module's registers (bit map in docs/handover/m1-state-a1.md), then from flat bit SS_END the
++// phase shift register u_cyc4r_cyc18r_phase_sr. The covered paths are USE_PIPELINED_MULTIPLIER = 1 (IKAOPLL.v stops elaboration otherwise).
++// Not covered: debug_cyccntr, debug_phasereg_static (no reader).
++    localparam [9:0] SS_IDX_P0 = SS_BASE + 10'd0;
++    wire             ss_hit_P0 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_P0;
++    localparam [9:0] SS_IDX_P1 = SS_BASE + 10'd1;
++    wire             ss_hit_P1 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_P1;
++    localparam [9:0] SS_IDX_P2 = SS_BASE + 10'd2;
++    wire             ss_hit_P2 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_P2;
++localparam SS_END = 151;
++wire [3:0]      ss_c1mul;
++wire [16:0]     ss_c1pd;
++wire [18:0]     ss_c1pp, ss_c2pd, ss_c2pp;
++wire [63:0]     ss_dout_sr;
+ 
+ 
++
+ ///////////////////////////////////////////////////////////
+ //////  Cycle 0: Latch FNUM and BLOCK
+ ////
+@@ -47,7 +68,12 @@
+ reg     [2:0]   cyc0r_block;
+ reg     [3:0]   cyc0r_mul;
+ reg             cyc0r_pm;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_P0) cyc0r_fnum <= SaveStateBus_Din[8:0];
++    if (ss_hit_P0) cyc0r_block <= SaveStateBus_Din[11:9];
++    if (ss_hit_P0) cyc0r_mul <= SaveStateBus_Din[15:12];
++    if (ss_hit_P0) cyc0r_pm <= SaveStateBus_Din[16];
++end else if(!phi1ncen_n) begin
+     cyc0r_fnum <= i_FNUM;
+     cyc0r_block <= i_BLOCK;
+     cyc0r_mul <= i_MUL;
+@@ -110,7 +136,12 @@
+ reg     [3:0]   cyc1r_mul;
+ reg     [16:0]  cyc1r_pdelta_shifted;
+ reg     [18:0]  cyc1r_phase_prev;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++assign  ss_c1mul = cyc1r_mul, ss_c1pd = cyc1r_pdelta_shifted, ss_c1pp = cyc1r_phase_prev;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_P0) cyc1r_mul <= SaveStateBus_Din[20:17];
++    if (ss_hit_P0) cyc1r_pdelta_shifted <= SaveStateBus_Din[37:21];
++    if (ss_hit_P0) cyc1r_phase_prev <= SaveStateBus_Din[56:38];
++end else if(!phi1ncen_n) begin
+     case(cyc0r_mul)
+         4'h0: cyc1r_mul <= 4'd0;
+         4'h1: cyc1r_mul <= 4'd1;
+@@ -142,7 +173,11 @@
+ 
+ reg     [20:0]  cyc2r_pdelta_multiplied; //use 19-bit only
+ reg     [18:0]  cyc2r_phase_prev;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++assign  ss_c2pd = cyc2r_pdelta_multiplied[18:0], ss_c2pp = cyc2r_phase_prev;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_P1) cyc2r_pdelta_multiplied[18:0] <= SaveStateBus_Din[18:0];
++    if (ss_hit_P1) cyc2r_phase_prev <= SaveStateBus_Din[37:19];
++end else if(!phi1ncen_n) begin
+     if(cyc1r_mul == 4'd0) cyc2r_pdelta_multiplied <= {5'b00000, cyc1r_pdelta_shifted[16:1]};
+     else begin
+         cyc2r_pdelta_multiplied <= cyc1r_pdelta_shifted * cyc1r_mul;
+@@ -157,7 +192,9 @@
+ //////  Cycle 3: Add phase delta to the previous phase
+ ////
+ 
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_P1) cyc3r_phase_current <= SaveStateBus_Din[56:38];
++end else if(!phi1ncen_n) begin
+     cyc3r_phase_current <= cyc2r_pdelta_multiplied[18:0] + cyc2r_phase_prev;
+ end
+ 
+@@ -202,6 +239,7 @@
+     endcase
+ end
+ 
++assign  ss_c1mul = 4'd0, ss_c1pd = 17'd0, ss_c1pp = 19'd0, ss_c2pd = 19'd0, ss_c2pp = 19'd0;   // WP19: this arm is not covered
+ //apply MUL
+ reg     [20:0]  cyc1c_pdelta_multiplied;
+ always @(*) begin
+@@ -266,9 +304,10 @@
+ //////  Cycle 4-18: delay shift register
+ ////
+ 
+-IKAOPLL_sr #(.WIDTH(19), .LENGTH(15)) u_cyc4r_cyc18r_phase_sr
++IKAOPLL_sr #(.WIDTH(19), .LENGTH(15), .SS_IDX(SS_BASE), .SS_OFF(SS_END)) u_cyc4r_cyc18r_phase_sr
+ (.i_EMUCLK(emuclk), .i_CEN_n(phi1ncen_n), .i_D(i_RST_n ? cyc3r_phase_current : 19'd0), .o_Q_LAST(cyc18r_phase_sr_out),
+- .o_Q_TAP0(), .o_Q_TAP1(), .o_Q_TAP2()); //reset input added
++ .o_Q_TAP0(), .o_Q_TAP1(), .o_Q_TAP2(),
++ .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_sr)); //reset input added
+ 
+ 
+ 
+@@ -297,7 +336,10 @@
+ //phase latch
+ reg     [3:0]   hh_phase_z;
+ reg     [1:0]   tc_phase_z;
+-always @(posedge emuclk) if(!phi1pcen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_P1) hh_phase_z <= SaveStateBus_Din[60:57];
++    if (ss_hit_P1) tc_phase_z <= SaveStateBus_Din[62:61];
++end else if(!phi1pcen_n) begin
+     if(i_CYCLE_17)  hh_phase_z <= {cyc18r_phase_sr_out[17:16], cyc18r_phase_sr_out[12:11]};
+     if(tc_phase_en) tc_phase_z <= {cyc18r_phase_sr_out[14], cyc18r_phase_sr_out[12]};
+ end
+@@ -344,7 +386,9 @@
+ assign  noise_out = noise_lfsr[22];
+ 
+ always @(posedge emuclk) begin
+-    if(!i_RST_n) noise_lfsr <= 23'd0; //parallel reset added: the original design doesnt't have this
++    if(SaveStateBus_act) begin
++        if (ss_hit_P2) noise_lfsr <= SaveStateBus_Din[22:0];
++    end else if(!i_RST_n) noise_lfsr <= 23'd0; //parallel reset added: the original design doesnt't have this
+     else begin if(!phi1ncen_n) begin
+         noise_lfsr[0] <= (noise_lfsr[22] ^ noise_lfsr[8]) | noise_lfsr_zero | i_TEST[1];
+         noise_lfsr[22:1] <= noise_lfsr[21:0];
+@@ -386,4 +430,15 @@
+     endcase
+ end
+ 
++
++// WP19: read side
++    wire [63:0] ss_wP0 = {7'd0, ss_c1pp, ss_c1pd, ss_c1mul, cyc0r_pm, cyc0r_mul, cyc0r_block, cyc0r_fnum};
++    wire [63:0] ss_wP1 = {1'd0, tc_phase_z, hh_phase_z, cyc3r_phase_current, ss_c2pp, ss_c2pd};
++    wire [63:0] ss_wP2 = {41'd0, noise_lfsr};
++    wire [63:0] ss_dout_P = (SaveStateBus_Adr == SS_IDX_P0) ? ss_wP0 :
++        (SaveStateBus_Adr == SS_IDX_P1) ? ss_wP1 :
++        (SaveStateBus_Adr == SS_IDX_P2) ? ss_wP2 :
++        64'd0;
++assign SaveStateBus_Dout = ss_dout_P | ss_dout_sr;
++
+ endmodule
+\ No newline at end of file
