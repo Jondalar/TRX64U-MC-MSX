@@ -54,9 +54,8 @@ def make_root(tmp, name, with_stub=True, with_tc=True):
     if with_stub:
         os.makedirs(os.path.join(dst, "rtl", "stub", "msx2"))
         shutil.copy(os.path.join(CORE, "rtl", "stub", "msx2", "dev_tms.sv"), os.path.join(dst, "rtl", "stub", "msx2", "dev_tms.sv"))
-    if with_tc:
-        with open(os.path.join(dst, "rtl", "own", "msx_tcface.sv"), "w") as f:
-            f.write("module msx_tcface (input logic clk);\nendmodule\n")
+    if not with_tc:                                                                    # the tree has the real face (R4b); a test without one removes it
+        os.remove(os.path.join(dst, "rtl", "own", "msx_tcface.sv"))
     return root, dst
 
 
@@ -66,23 +65,8 @@ def rtl_of(root):
 
 
 def msx1_shape(dst):
-    """The master as the integrator will leave it: MSX1's idle stubs in rtl/stub/msx1/ instead of the devices (and what only they reach)."""
-    core = mv.toml_load(os.path.join(dst, "core.toml"))
-    shutil.rmtree(os.path.join(dst, "rtl", "stub", "msx1"), ignore_errors=True)
-    os.makedirs(os.path.join(dst, "rtl", "stub", "msx1"))
-    gone = {"vendor/msx_mister/rtl/msx/devices/v99.sv", "vendor/msx_mister/rtl/msx/devices/rtc.sv", "vendor/msx_mister/rtl/msx/devices/s1985.sv",
-            "vendor/msx_mister/rtl/msx/devices/matsushita.sv", "vendor/msx_mister/rtl/msx/devices/kanji12.sv",
-            "vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv", "rtl/patched/dev_msx2_ram.sv", "vendor/msx_mister/rtl/peripheral/rtc.sv"}
-    gone |= {e for e in core["rtl"] if "/VIDEO/VDP/" in e}
-    stubs = ["dev_v99", "dev_rtc", "dev_s1985", "dev_matsushita", "dev_kanji12", "dev_rensha_turbo", "dev_msx2_ram"]
-    rtl = [e for e in core["rtl"] if e not in gone]
-    # the VDP packages stay out too (v99 only)
-    rtl = [e for e in rtl if "vdp_package" not in e]
-    for s in stubs:
-        shutil.copy(os.path.join(CORE, "measure", "stub", s + ".sv"), os.path.join(dst, "rtl", "stub", "msx1", s + ".sv"))
-        rtl.insert(rtl.index("rtl/patched/msx_system.sv"), "rtl/stub/msx1/%s.sv" % s)
-    set_rtl(dst, rtl)
-    return rtl
+    """The master as the integrator left it: MSX1's idle stubs in rtl/stub/msx1/ instead of the devices (already so in the tree: the copy has them)."""
+    return mv.toml_load(os.path.join(dst, "core.toml"))["rtl"]
 
 
 def set_rtl(dst, rtl):
@@ -101,11 +85,11 @@ try:
     idx = mv.Index(CORE, core["defs"].split())
     idx.cache["@layer2"] = mv.read(os.path.join(CORE, "layer2_msx.v")).decode()
     seen, missing = mv.reachable(idx, core["rtl"] + ["@layer2"], ["rtl/msx_top.sv", "@layer2"])
-    # the master is MSX1-shaped: vdp_package.sv is listed for the packages the V99 (msx2) and the TMS share, and dev_TC8566AF is instantiated under `N_TC8566AF > 0` (MSX_V_NO_TC makes it 0: the
+    # the master is MSX1-shaped: vdp_package.sv is listed for the packages the V99 (msx2) and the TMS share, and msx_tcface is instantiated under `N_TC8566AF > 0` (MSX_V_NO_TC makes it 0: the
     # parser does not fold the constant); msx2 reaches both
     unreached = [e for e in core["rtl"] if e not in seen]
     check("T1 the master's list is the set the parser reaches (unreached: %s, used but not in the list: %s)" % (unreached, sorted(missing)),
-          all(e.endswith("VDP/vdp_package.sv") for e in unreached) and set(missing) <= {"dev_TC8566AF"})
+          all(e.endswith("VDP/vdp_package.sv") for e in unreached) and set(missing) <= {"msx_tcface"})
 
     # ---- T2
     root, dst = make_root(tmp, "t2")
@@ -118,7 +102,7 @@ try:
           "module layer2_msx2 (" in t and ".ID(32'h3258534D)" in t and re.search(r"VARIANT = 8'd2;", t) and not re.search(r"\blayer2_msx\b", t.replace("cores/msx/layer2_msx.v", "")) and "4358534D" not in t)
     c2 = mv.toml_load(os.path.join(o, "core.toml"))
     check("T2 core.toml: id msx2, name MSX2, short MSX2, no template, defs", c2["id"] == "msx2" and c2["name"] == "MSX2" and c2["short"] == "MSX2" and "template" not in c2
-          and c2["defs"].split() == ["MSX_V_MEASURE", "MSX_V_OPLL1"], c2.get("defs"))
+          and c2["defs"].split() == ["MSX_V_OPLL1"], c2.get("defs"))
     check("T2 core.toml rtl == --rtl", c2["rtl"] == rtl2)
     d = open(os.path.join(o, "app", "desc.toml")).read()
     g = open(os.path.join(o, "app", "gateware.toml")).read()
@@ -135,8 +119,8 @@ try:
     ids = {"vendor/msx_mister/rtl/msx/devices/tms.sv", "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_core.sv", "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv"}
     check("T2 rtl: the real tms.sv and the VDP18 chain are out, stub and TC face in",
           not ids & set(rtl2) and "rtl/stub/msx2/dev_tms.sv" in rtl2 and "rtl/own/msx_tcface.sv" in rtl2
-          and "vendor/msx_mister/rtl/msx/devices/v99.sv" in rtl2 and "vendor/msx_mister/rtl/msx/devices/wd2793.sv" in rtl2
-          and "vendor/msx_mister/rtl/msx/devices/tc8566af.sv" in rtl2, [e for e in ids if e in rtl2])
+          and "vendor/msx_mister/rtl/msx/devices/v99.sv" in rtl2 and "rtl/own/msx_wdface.sv" in rtl2
+          and "vendor/msx_mister/rtl/msx/devices/tc8566af.sv" not in rtl2, [e for e in ids if e in rtl2])
     check("T2 every listed file is in the folder; the vendored ones are byte-equal", all(os.path.exists(os.path.join(o, e)) for e in rtl2)
           and all(mv.read(os.path.join(o, e)) == mv.read(os.path.join(CORE, e)) for e in rtl2 if e.startswith("vendor/")))
     check("T2 msx_ram.sv reads rtl/gen/ of its own folder", b'"../cores/msx2/rtl/gen/kbd.mem"' in mv.read(os.path.join(o, "rtl", "msx_ram.sv"))
@@ -231,7 +215,7 @@ try:
 
     # ---- T7
     code, out, err = run(root, "--defs")
-    check("T7 --defs", code == 0 and out.split() == ["MSX_V_MEASURE", "MSX_V_OPLL1"], out + err)
+    check("T7 --defs", code == 0 and out.split() == ["MSX_V_OPLL1"], out + err)
     code, out, err = run(root, "--table")
     check("T7 --table is JSON naming msx2 with VARIANT 2", code == 0 and '"variant": 2' in out)
 finally:

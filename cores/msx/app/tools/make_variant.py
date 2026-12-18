@@ -43,7 +43,7 @@ VARIANTS = {
         "variant": 2,                      # layer2's VARIANT literal: 1 MSX1, 2 MSX2/2+ (the app learns its bitstream from the variant register)
         "folder": "msx2",                  # desc.toml [core] folder: the core's folder on the stick (saves/, roms/)
         "store": "MSX2 Settings",          # desc.toml [core] store: the settings store's name
-        "defs_drop": ["MSX_V_NO_TC"],      # the master's MSX1 set has no TC8566AF
+        "defs_drop": ["MSX_V_NO_TC", "MSX_V_VRAM16"],   # the master's MSX1 set has no TC8566AF and a VRAM of 16 KiB (N7: msx2 has 128 KiB)
         "defs_add": ["MSX_V_OPLL1"],       # N_OPLL = 1 (rtl/msx_package.sv)
         "stub_drop": "rtl/stub/msx1/*",    # entries of the master's list that are idle stubs of what MSX1 lacks: the real devices return
         "replace": ["dev_tms"],            # modules whose real file goes: MSX2/2+ has the V99, no TMS99xx

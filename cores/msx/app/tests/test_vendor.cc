@@ -8,6 +8,7 @@
 //         (SHA-1 of "blob <n>\0" + bytes) equals the entry of its upstream path in its tree. A changed byte stays red whatever the manifest says
 //   S1.4  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) anywhere in cores/msx/ except app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/*.rom
 //   S1.5  make_notice.py --check: NOTICE and ESE-NOTICE are what the vendored files give and every vendored file is in a licence group
+//   S1.8  make_variant.py --check (cores/msx2/ is the generator's output for the current cores/msx/) and test_make_variant.py
 //   S1.7  the patched copies (design 1.5), also the lever copies of measure/lever/ (6.5.2): every rtl/**/*.diff and measure/lever/*.diff applied (unified, fuzz 0, offset 0, done here, no `patch`) to the vendored file named on
 //         its `--- a/` line gives our copy byte for byte; msx_package.sv and every rtl/patched/*.sv and *.v has its .diff, every .diff its copy
 //   S1.6  control, each must turn the check red: a changed byte (manifest left alone); a changed byte with its manifest row rewritten; an added
@@ -367,6 +368,8 @@ int main() {
     CHECK(rows.size() == ROWS && t.files.size() == rows.size());
     CHECK(verify(manifest, objects, t, false) == 0);                   // S1.1 to S1.4
     CHECK(system("python3 -I cores/msx/app/tools/make_notice.py --check") == 0);   // S1.5
+    CHECK(system("python3 -I cores/msx/app/tools/make_variant.py --check") == 0);  // S1.8 cores/msx2/ is what the generator makes of cores/msx/ (a changed master moves it)
+    CHECK(system("python3 -I cores/msx/app/tools/test_make_variant.py > /dev/null") == 0);   // S1.8 the generator's own checks
 
     // S1.6 control: each change must turn the check red
     if (rows.size() == ROWS) {
