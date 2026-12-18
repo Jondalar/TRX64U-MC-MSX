@@ -1,6 +1,6 @@
 # Spec: MSX and Sony HitBit core (`cores/msx/`)
 
-**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 done (section 5, Progress). The decisions listed in section 5 are pending with Alex.
+**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3) and the cartridge types (2026-12-18, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 done (section 5, Progress). The decisions listed in section 5 are pending with Alex.
 
 **Origin:** Alex, 2026-12-17 (translated): "Note this down as a test project for the SDK:
 https://github.com/opengateware/computer-msx. Build the possible Sony HitBit and MSX computers as FPGA, not in the MultiCore folder but in
@@ -209,6 +209,10 @@ Background the answer rests on:
 - It is MSX_MiSTer's `tools/CreateCRC/vampier.db` (65,208 bytes), made by `createDB.py` from the public romdb.vampier.net SQL dump.
 - No licence for the data was found. `PROVENANCE.md` says so, and by D4 the data goes if the author objects.
 
+**Cartridge types (decision 1, 2026-12-18).** Asked: "Bleiben die vier Cartridge-Typen MegaFlashROM SCC+ SD, Yamanooto, MoonSound und MSX-MIDI draußen, wie vorgeschlagen?" Alex: "Ich sage mal ja".
+- IN: ROM/flash, FDC, SCC, SCC+, FM-PAC, GM2, MegaSCC, MegaRAM.
+- OUT: MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
+
 ## 4. Scenarios
 
 Test programs are ours, C-BIOS, or ones whose licence allows it (named per program, licence file beside it). Commercial software and
@@ -245,13 +249,12 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 ### Decisions open for Alex
 
 In the order the work needs them. None is decided.
-1. Before WP2, cartridge types (asked 2026-12-17, answer pending). Proposal: in ROM/flash, FDC, SCC, SCC+, FM-PAC, GM2, MegaSCC, MegaRAM; out MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
-2. Before WP3a, ESE licence terms (no commercial use) against GPL-3.0 §10/§12 in one bitstream. Q1 was answered without this conflict being named.
-3. Before WP3a, how published bitstreams carry the licence notices.
-4. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
-5. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
-6. Before WP19, whether savestates (P14) stay in scope.
-7. With decision 1: a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is decided with the cartridge types.
+1. Before WP3a, ESE licence terms (no commercial use) against GPL-3.0 §10/§12 in one bitstream. Q1 was answered without this conflict being named.
+2. Before WP3a, how published bitstreams carry the licence notices.
+3. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
+4. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
+5. Before WP19, whether savestates (P14) stay in scope.
+6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 
 ### Progress
 
