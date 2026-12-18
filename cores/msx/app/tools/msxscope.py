@@ -9,8 +9,8 @@ MACHINES_OUT_BY_DEVICE = ("S1990", "OCM_BOOT")
 # OPM and YM2148: the eight Yamahas with the SFG unit; CIEL_TURBO: the CIEL Expert-Turbo.
 DEVICES_OUT = ("OPM", "YM2148", "CIEL_TURBO")
 
-# DECISION 1 IS OPEN (Alex, asked 2026-12-17, answer pending): which firmware cartridges are in.
-# Proposal as defaulted here: IN are the ROM / flash mappers, FDC (VY0010), SCC, SCC+, FM-PAC, Game Master 2, MegaSCC 1/2, MegaRAM ASCII-8/16;
+# Which firmware cartridges are in: decided by Alex on 2026-12-18 (decision 1).
+# As decided: IN are the ROM / flash mappers, FDC (VY0010), SCC, SCC+, FM-PAC, Game Master 2, MegaSCC 1/2, MegaRAM ASCII-8/16;
 # OUT are the names below (<fw name> of Extension/CART_FW_*.xml, the key of cart_device.json). An entry that is out gets no configuration in the
 # firmware pack: its ID in the directory points at the empty one (createDev.py's own default for a name that is not built), and its ROM
 # files (yrw801.rom 2 MiB, mfrsd.ROM) are never asked for.

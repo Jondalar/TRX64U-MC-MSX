@@ -557,7 +557,7 @@ and the network's share; none at the middle without step 4.
 
 ## 8. Decisions for Alex, in the order the work needs them
 
-1. **Before WP2 — cartridge types** (asked 2026-12-17, answer pending; nothing is decided): I recommend in: ROM (flash types included), FDC
+1. **Before WP2 — cartridge types — DECIDED 2026-12-18 (Alex: "Ich sage mal ja", as proposed):** in: ROM (flash types included), FDC
    cartridges, SCC, SCC+, FM-PAC, Game Master 2, MegaSCC 1/2, MegaRAM ASCII-8/16; out: MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
 2. **Before WP3a — notices with published bitstreams:** a `bit-msx-<key>` entry holds `msx.bit`, `key`, `wns.txt`, reports and log, no
    notice (`bits.py:129-137`), while Wallner's T80 licence and the ESE terms want the notice with a synthesized redistribution; WP3a's push
