@@ -1,0 +1,20 @@
+--- a/peripheral/FDC/WD279x/wd279x_modulator.sv
++++ b/wd279x_modulator.sv
+@@ -64,13 +64,13 @@
+     always_ff @(posedge clk) begin
+         crc_lo_wr <= 1'b0;
+         if (!MRn || !wg) begin
+-            crc    <= FDC::CRC_INIT;
++            crc    <= FDC_PKG::CRC_INIT;
+             a1_run <= 1'b0;
+             crc_lo <= 1'b0;
+         end else begin
+-            if (tx_a1)     begin crc <= FDC::crc16(a1_run ? crc : FDC::CRC_INIT, 8'hA1); a1_run <= 1'b1; end
+-            if (tx_mark)   begin crc <= FDC::crc16(DDENn ? FDC::CRC_INIT : crc, tx_data); a1_run <= 1'b0; end
+-            if (tx_wr)     begin crc <= FDC::crc16(crc, tx_data); a1_run <= 1'b0; end
++            if (tx_a1)     begin crc <= FDC_PKG::crc16(a1_run ? crc : FDC_PKG::CRC_INIT, 8'hA1); a1_run <= 1'b1; end
++            if (tx_mark)   begin crc <= FDC_PKG::crc16(DDENn ? FDC_PKG::CRC_INIT : crc, tx_data); a1_run <= 1'b0; end
++            if (tx_wr)     begin crc <= FDC_PKG::crc16(crc, tx_data); a1_run <= 1'b0; end
+             if (tx_c2)     a1_run <= 1'b0;
+             if (tx_crc)    begin crc_lo <= 1'b1; a1_run <= 1'b0; end
+             if (crc_lo && txemp_raw && !crc_lo_wr) crc_lo_wr <= 1'b1;

@@ -1,0 +1,18 @@
+--- a/peripheral/FDC/package.sv
++++ b/fdc_package.sv
+@@ -1,4 +1,4 @@
+-// FDC package
++// FDC_PKG package (upstream: FDC)
+ //
+ // Copyright (c) 2026 Molekula
+ //
+@@ -17,7 +17,8 @@
+ 
+ // Shared by the drive (transmit, receive) and the controllers: the CRC of the IBM floppy
+ // formats (CRC-CCITT, x^16 + x^12 + x^5 + 1, MSB first, preset FFFF).
+-package FDC;
++// Renamed from FDC: Xilinx has a primitive FDC (unisim_comp.v), and Vivado 2024.1 refuses `package FDC` (Synth 8-11475: previously defined as module).
++package FDC_PKG;
+ 
+     localparam logic [15:0] CRC_INIT  = 16'hFFFF;
+     localparam logic [15:0] CRC_A1x3  = 16'hCDB4;   // after the three MFM A1 marks of a field

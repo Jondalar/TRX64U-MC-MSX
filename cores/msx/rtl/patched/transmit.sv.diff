@@ -1,0 +1,11 @@
+--- a/peripheral/FDD/transmit.sv
++++ b/transmit.sv
+@@ -156,7 +156,7 @@
+                 mark   <= b_kind;
+                 txmark <= b_mark;
+                 txwr   <= !b_mark;
+-                if (b_crc_upd) crc <= FDC::crc16(b_crc_init ? FDC::CRC_INIT : crc, b);
++                if (b_crc_upd) crc <= FDC_PKG::crc16(b_crc_init ? FDC_PKG::CRC_INIT : crc, b);
+                 if (field != F_GAP4B) begin
+                     if (cnt == field_len(field, mfm) - 10'd1) begin
+                         field <= next_field(field, {1'b0, sector} == spt_l - 5'd1, mfm);

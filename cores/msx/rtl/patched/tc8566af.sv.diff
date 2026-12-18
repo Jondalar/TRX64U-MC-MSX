@@ -1,0 +1,26 @@
+--- a/peripheral/FDC/TC8566AF/tc8566af.sv
++++ b/tc8566af.sv
+@@ -4352,7 +4352,7 @@
+         endcase
+     end
+ 
+-    // CRC-CCITT of the fields (FDC::crc16). Busy and done keep the timing of the bit serial
++    // CRC-CCITT of the fields (FDC_PKG::crc16). Busy and done keep the timing of the bit serial
+     // generator of PC88_MiSTer (crcgenn): the byte is taken 8 clocks after the write.
+     logic  [7:0] crcbyte;
+     logic  [3:0] crccnt;
+@@ -4367,12 +4367,12 @@
+         end else begin
+             crcdone <= 1'b0;
+             if (crcclr) begin
+-                crcdat <= FDC::CRC_INIT;
++                crcdat <= FDC_PKG::CRC_INIT;
+                 crccnt <= '0;
+             end else if (crccnt != '0) begin
+                 crccnt <= crccnt - 4'd1;
+                 if (crccnt == 4'd1) begin
+-                    crcdat     <= FDC::crc16(crcdat, crcbyte);
++                    crcdat     <= FDC_PKG::crc16(crcdat, crcbyte);
+                     crcdone    <= 1'b1;
+                     crcbusybuf <= 1'b0;
+                 end

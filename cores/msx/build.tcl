@@ -8,7 +8,8 @@
 #     not instantiate msx_top yet (WP3a), so it is the only place Vivado elaborates the MSX tree and the only place its numbers come from.
 #     The files are read one by one in the order of `rtl`, as tools/build_core.tcl reads them (the interfaces and typedefs of package.sv sit in the
 #     compilation unit). If that fails, the same files are read once more with one read_verilog command, and both outcomes are printed: which of
-#     the two reads works says whether the compilation unit is the problem.
+#     the two reads works says whether the compilation unit is the problem. If both fail, 22 parts of the machine are then each elaborated alone
+#     (`=== PROBE <module>` lines), so one run names every part Vivado refuses, not only the first.
 #  2. Then tools/build_core.tcl, unchanged, sourced at global level (it sets `bdir`, `stop` as globals that impl_pass reads, and `return`s at TRX_STOP synth).
 #  3. After it, the OOC table is appended to $bdir/utilization.rpt (which the entry bit-<id>-<key> publishes), and an OOC failure makes the run red.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
@@ -54,6 +55,18 @@ proc msx_ooc {tag mode files} {
   return [list [expr {!$rc}] $res]
 }
 
+# elaboration only (synth_design -rtl) of one module as top: when msx_top fails, which of its parts Vivado refuses
+proc msx_probe {top files} {
+  set rc [catch {
+    create_project -in_memory -part $::msx_part
+    set_property target_language Verilog [current_project]
+    msx_read $files
+    synth_design -rtl -top $top -part $::msx_part
+  } res]
+  catch {close_project}
+  puts "=== PROBE $top (elaboration only): [expr {$rc ? {FAILED} : {ok}}]"
+}
+
 set msx_ooc_text ""
 set msx_ooc_failed 0
 set msx_ooc_errors {}
@@ -69,6 +82,11 @@ if {!$ok} {
     lappend msx_ooc_errors "one command: $res"
   } else {
     puts "=== OOC msx_top: only the one-command read works: the compilation unit across files is the problem"
+  }
+}
+if {!$ok} {
+  foreach t {memory_upload nvram nvram_hps blockDevMux ddram system_memory keyboard tape tv80a msx_cpu dev_v99 dev_tms dev_FDC dev_WD2793 dev_TC8566AF dev_opll dev_scc dev_psg mappers msx_slots devices msx msx_system} {
+    msx_probe $t $msx_files
   }
 }
 if {$ok} {
