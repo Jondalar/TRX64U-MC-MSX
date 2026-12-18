@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+// Replaces vendor rtl/msx/devices/tc8566af.sv (stays vendored unchanged, not compiled: with peripheral/FDC/TC8566AF/, the modem library and the TC half of peripheral/FDD/)
 // msx_tcface: the TC8566AF face of MSX2 / MSX2+ (WP-R4b, docs/specs/msx-architecture.md 6.5.3 R4, 9.1 row 9). It replaces the vendored chain dev_TC8566AF + tc8566af + the TC half of
 // fdd (vendor/msx_mister/rtl/msx/devices/tc8566af.sv, peripheral/FDC/TC8566AF/, peripheral/FDD/) with a controller that works on sectors instead of flux: the same registers, the same
 // command and result phases, the same status bits, but the drive is a model (head, motor, index, rotation) and the data comes from, and goes to, the sector window of the sector buffer

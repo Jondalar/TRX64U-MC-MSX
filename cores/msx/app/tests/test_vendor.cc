@@ -418,7 +418,7 @@ int main() {
 
     // S1.7 the patched copies, and its controls
     Files pf; load_patched(pf);
-    CHECK(pf.size() >= 40);   // 20 copies and their 20 diffs: msx_package.sv, the 16 .sv and 2 .v of rtl/patched, the 1 .sv of measure/lever
+    CHECK(pf.size() >= 40);   // the copies and their diffs: msx_package.sv, the .sv and .v of rtl/patched, those of measure/lever (none now)
     CHECK(check_patched(pf, false) == 0);
     {
         std::string a, b;
@@ -435,8 +435,9 @@ int main() {
         CHECK(check_patched(c4, true) == 1);
         Files c5 = pf; c5["rtl/patched/evil.sv.diff"] = "--- a/evil.sv\n+++ b/evil.sv\n@@ -1,1 +1,1 @@\n-x\n+y\n";   // a diff that names no vendored file
         CHECK(check_patched(c5, true) >= 1);
-        {   // the lever copies of measure/lever/ are checked like the others: a changed copy, a diff without its copy, a copy without its diff
-            std::string l = "measure/lever/tc8566af.sv";
+        {   // the lever copies of measure/lever/ are checked like the others (check_patched takes both folders alike); there is none since msx_tcface (the lever N4 TC + N5 is retired), so the controls
+            // run on rtl/patched/nvram.sv (built by sim/nv/ only): a changed copy, a diff without its copy, a copy without its diff
+            std::string l = "rtl/patched/nvram.sv";
             CHECK(pf.count(l) && pf.count(l + ".diff"));
             Files c7 = pf; c7[l][c7[l].size() / 2] ^= 0x01;
             CHECK(check_patched(c7, true) == 1);

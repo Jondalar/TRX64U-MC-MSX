@@ -81,7 +81,7 @@ rtl/patched/dev_latch_port.sv  <-  vendor rtl/msx/devices/latch_port.sv
 rtl/patched/dev_msx2_ram.sv  <-  vendor rtl/msx/devices/msx2_ram.sv
     output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_msx2_ram.sv.diff
 rtl/patched/fdc.sv  <-  vendor rtl/msx/devices/fdc.sv
-    the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc.sv.diff
+    the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc.sv.diff
 rtl/patched/fdc_package.sv  <-  vendor rtl/peripheral/FDC/package.sv
     package FDC renamed FDC_PKG (Xilinx primitive FDC; Vivado Synth 8-11475), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc_package.sv.diff
 rtl/patched/jt49_exp.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
@@ -113,12 +113,13 @@ rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_d
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
 
-5 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
+6 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
 
 rtl/own/keyboard.sv  replaces  vendor rtl/peripheral/keyboard.sv  (GPL-3.0-or-later)
 rtl/own/msx_devram.sv  replaces  vendor rtl/nvram.sv  (GPL-3.0-or-later)
 rtl/own/msx_loader.sv  replaces  vendor rtl/memory_upload.sv  (GPL-3.0-or-later)
 rtl/own/msx_secbuf.sv  replaces  vendor rtl/blockDevMux.sv  (GPL-3.0-or-later)
+rtl/own/msx_tcface.sv  replaces  vendor rtl/msx/devices/tc8566af.sv  (GPL-3.0-only)
 rtl/own/msx_wdface.sv  replaces  vendor rtl/msx/devices/wd2793.sv  (GPL-3.0-or-later)
 
 

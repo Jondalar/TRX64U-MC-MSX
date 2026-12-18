@@ -1,7 +1,7 @@
 --- a/msx/devices/fdc.sv
 +++ b/fdc.sv
 @@ -1,3 +1,4 @@
-+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf); see fdc.sv.diff
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's; see fdc.sv.diff
  // virtual FDC device
  //
  // Copyright (c) 2025-2026 Molekula
@@ -14,15 +14,22 @@
  module dev_FDC #(parameter sysCLK)
  (
     cpu_bus_if.device_mp    cpu_bus,
-@@ -40,24 +43,52 @@
+@@ -40,97 +43,132 @@
     genvar i;
     generate
        for (i = 0; i < MSX::N_FDC; i++) begin : FDC_INSTANCES
 -         FDD_if wd_bus();
-          FDD_if tc_bus();
+-         FDD_if tc_bus();
           wire [7:0] wd_data, tc_data;
           wire       wd_oe_rq, tc_oe_rq, tc_enable;
-+         wire       wd_busy, wd_motor;
++         wire       wd_busy, wd_motor, tc_busy, tc_motor;
++         // the sector port of each face; FDD_bus gets the one in use
++         wire        wd_sp_req, wd_sp_drv, wd_sp_we, tc_sp_req, tc_sp_drv, tc_sp_we;
++         wire  [1:0] wd_sp_op, tc_sp_op;
++         wire [11:0] wd_sp_lba, tc_sp_lba;
++         wire  [8:0] wd_sp_ra, wd_sp_wa, tc_sp_ra, tc_sp_wa;
++         wire  [7:0] wd_sp_wd, tc_sp_wd;
++         wire        sp_ack_wd = FDD_bus[i].sp_ack & ~tc_enable;
  
           begin : wd
 -            wire cs_dev                = (io_device[DEV_WD2793][i].device_ref == device_bus.device_ref && io_device[DEV_WD2793][i].enable);
@@ -60,16 +67,16 @@
 +               .d_spt8(FDD_bus[i].d_spt8),
 +               .d_ro(FDD_bus[i].d_ro),
 +               .d_gen(FDD_bus[i].d_gen),
-+               .sp_req(FDD_bus[i].sp_req),
-+               .sp_op(FDD_bus[i].sp_op),
-+               .sp_drv(FDD_bus[i].sp_drv),
-+               .sp_lba(FDD_bus[i].sp_lba),
-+               .sp_ack(FDD_bus[i].sp_ack),
-+               .sp_ra(FDD_bus[i].sp_ra),
++               .sp_req(wd_sp_req),
++               .sp_op(wd_sp_op),
++               .sp_drv(wd_sp_drv),
++               .sp_lba(wd_sp_lba),
++               .sp_ack(sp_ack_wd),
++               .sp_ra(wd_sp_ra),
 +               .sp_rq(FDD_bus[i].sp_rq),
-+               .sp_we(FDD_bus[i].sp_we),
-+               .sp_wa(FDD_bus[i].sp_wa),
-+               .sp_wd(FDD_bus[i].sp_wd),
++               .sp_we(wd_sp_we),
++               .sp_wa(wd_sp_wa),
++               .sp_wd(wd_sp_wd),
 +               .SaveStateBus_Din(64'd0),
 +               .SaveStateBus_Adr(10'd0),
 +               .SaveStateBus_wren(1'b0),
@@ -78,28 +85,71 @@
              );
           end
  
-@@ -74,6 +105,13 @@
-                .data_oe_rq(tc_oe_rq)
+          if (i == 0 && MSX::N_TC8566AF > 0) begin : tc
+             wire cs_dev = (io_device[DEV_TC8566AF][i].device_ref == device_bus.device_ref && io_device[DEV_TC8566AF][i].enable);
+-            dev_TC8566AF #(.sysCLK(sysCLK)) TC8566AF (
++            msx_tcface #(.sysCLK(sysCLK)) TC8566AF (
+                .cpu_bus(cpu_bus),
+                .block_info(block_info),
+                .model(io_device[DEV_TC8566AF][i].param[1:0]),
+                .twoside(!io_device[DEV_TC8566AF][i].param[4]),
+-               .FDD_bus(tc_bus),
+                .cs(cs_dev),
+                .data(tc_data),
+-               .data_oe_rq(tc_oe_rq)
++               .data_oe_rq(tc_oe_rq),
++               .t_ms(FDD_bus[i].t_ms),
++               .t_byte(FDD_bus[i].t_byte),
++               .t_rot0(FDD_bus[i].t_rot0),
++               .t_idxw(FDD_bus[i].t_idxw),
++               .d_present(FDD_bus[i].d_present),
++               .d_ds(FDD_bus[i].d_ds),
++               .d_spt8(FDD_bus[i].d_spt8),
++               .d_ro(FDD_bus[i].d_ro),
++               .d_gen(FDD_bus[i].d_gen),
++               .f_req(tc_sp_req),
++               .f_op(tc_sp_op),
++               .f_drv(tc_sp_drv),
++               .f_lba(tc_sp_lba),
++               .f_ack(FDD_bus[i].sp_ack & tc_enable),
++               .f_ra(tc_sp_ra),
++               .f_rq(FDD_bus[i].sp_rq),
++               .f_we(tc_sp_we),
++               .f_wa(tc_sp_wa),
++               .f_wd(tc_sp_wd),
++               .busy(tc_busy),
++               .motor_led(tc_motor),
++               .SaveStateBus_Din(64'd0),
++               .SaveStateBus_Adr(10'd0),
++               .SaveStateBus_wren(1'b0),
++               .SaveStateBus_act(1'b0),
++               .SaveStateBus_Dout()
              );
              assign tc_enable = io_device[DEV_TC8566AF][i].enable;
-+            // no drive behind the TC8566AF until its face is in: not ready, no index, no track 0, write protected, no data, no disk change
-+            assign tc_bus.READYn     = 1'b1;
-+            assign tc_bus.INDEXn     = 1'b1;
-+            assign tc_bus.TRACK0n    = 1'b1;
-+            assign tc_bus.WPROTn     = 1'b0;
-+            assign tc_bus.READ_DATAn = 1'b1;
-+            assign tc_bus.DSKCHGn    = 2'b11;
           end else begin : no_tc
              assign tc_data   = 8'hFF;
              assign tc_oe_rq  = 1'b0;
-@@ -81,7 +119,17 @@
-             fdc_if_idle idle (.FDC_bus(tc_bus));
+             assign tc_enable = 1'b0;
+-            fdc_if_idle idle (.FDC_bus(tc_bus));
++            assign tc_busy   = 1'b0;
++            assign tc_motor  = 1'b0;
++            assign tc_sp_req = 1'b0;  assign tc_sp_op = 2'd0;  assign tc_sp_drv = 1'b0;  assign tc_sp_lba = 12'd0;
++            assign tc_sp_ra  = 9'd0;  assign tc_sp_we = 1'b0;  assign tc_sp_wa = 9'd0;  assign tc_sp_wd = 8'd0;
           end
  
 -         fdd_if_mux mux (.sel(tc_enable), .fdc0(wd_bus), .fdc1(tc_bus), .fdd(FDD_bus[i]));
++         assign FDD_bus[i].sp_req = tc_enable ? tc_sp_req : wd_sp_req;
++         assign FDD_bus[i].sp_op  = tc_enable ? tc_sp_op  : wd_sp_op;
++         assign FDD_bus[i].sp_drv = tc_enable ? tc_sp_drv : wd_sp_drv;
++         assign FDD_bus[i].sp_lba = tc_enable ? tc_sp_lba : wd_sp_lba;
++         assign FDD_bus[i].sp_ra  = tc_enable ? tc_sp_ra  : wd_sp_ra;
++         assign FDD_bus[i].sp_we  = tc_enable ? tc_sp_we  : wd_sp_we;
++         assign FDD_bus[i].sp_wa  = tc_enable ? tc_sp_wa  : wd_sp_wa;
++         assign FDD_bus[i].sp_wd  = tc_enable ? tc_sp_wd  : wd_sp_wd;
++
 +         // the drive's report to msx_system (fdd_motor, fdc_busy): the controller in use
 +         assign FDD_bus[i].USEL        = 1'b0;
-+         assign FDD_bus[i].MOTORn      = ~(tc_enable ? ~tc_bus.MOTORn : wd_motor);
++         assign FDD_bus[i].MOTORn      = ~(tc_enable ? tc_motor : wd_motor);
 +         assign FDD_bus[i].STEPn       = 1'b1;
 +         assign FDD_bus[i].SDIRn       = 1'b1;
 +         assign FDD_bus[i].SIDEn       = 1'b1;
@@ -107,14 +157,27 @@
 +         assign FDD_bus[i].WRITE_DATAn = 1'b1;
 +         assign FDD_bus[i].MFM         = 1'b1;
 +         assign FDD_bus[i].DSKCHG_ACK  = 2'b00;
-+         assign FDD_bus[i].BUSY        = tc_enable ? tc_bus.BUSY : wd_busy;
++         assign FDD_bus[i].BUSY        = tc_enable ? tc_busy : wd_busy;
           assign fdc_data[i]  = wd_data & tc_data;
           assign fdc_oe_rq[i] = wd_oe_rq | tc_oe_rq;
        end
-@@ -102,35 +150,3 @@
-    assign FDC_bus.DSKCHG_ACK = 2'b00;
-    assign FDC_bus.BUSY       = 1'b0;
+    endgenerate
+ 
  endmodule
+-
+-// No controller: drive interface idle
+-module fdc_if_idle (FDD_if.FDC_mp FDC_bus);
+-   assign FDC_bus.USEL       = 1'b0;
+-   assign FDC_bus.MOTORn     = 1'b1;
+-   assign FDC_bus.STEPn      = 1'b1;
+-   assign FDC_bus.SDIRn      = 1'b1;
+-   assign FDC_bus.SIDEn      = 1'b1;
+-   assign FDC_bus.WRITE_GATEn = 1'b1;
+-   assign FDC_bus.WRITE_DATAn = 1'b1;
+-   assign FDC_bus.MFM        = 1'b1;
+-   assign FDC_bus.DSKCHG_ACK = 2'b00;
+-   assign FDC_bus.BUSY       = 1'b0;
+-endmodule
 -
 -// Two controllers on one FDD unit: sel picks the one driving it, both see the drive signals
 -module fdd_if_mux (
