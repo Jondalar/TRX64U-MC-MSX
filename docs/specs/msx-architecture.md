@@ -567,8 +567,7 @@ The fit drawn from these numbers (shell, OOC-to-flat range, levers) is 6.5.
 
 Order: measure, then cuts that lose nothing, then cuts that lose a feature, then splits; each step re-measured; each feature cut and each
 split one question to Alex with the numbers.
-0. **Measure** (WP4): the variants of 6.2 are measured (2026-12-18); **next: the lever run of 6.5.2** (lever variants OOC, host switches and
-   the host's own blocks from the flat flow), one builder run.
+0. **Measure** (WP4): the variants of 6.2 are measured (2026-12-18); the lever run of 6.5.2 is measured (2026-12-18, 6.5.2 "Measured").
 1. **No loss (my decisions, patched copies):** N1-N5 and N7 of 6.5.2; `eseRam` stubbed (done in 1.3).
 2. **Levers for Alex, one at a time:** N6 (JTAG debug master off in release builds: nothing lost for the user) and L1-L7 of 6.5.2 (`N_SCC = 1`,
    `N_OPLL = 1`, `NO_NET`, cassette, flash cartridges, keyboard character mode, disk).
@@ -678,7 +677,7 @@ N1-N6 together, net of N3: `msx1` and `msx2_wd` -2.0k..2.6k, `msx2_tc` -2.4k..3.
 - Block RAM: with N3, MSX2/2+ needs 47 tiles. That is 4 over the certain 43, and it fits against 50. With L3 the certain figure becomes
   47 as well; with R3 the need drops to 44.
 
-**The lever run (next step, one builder run).**
+**The lever run (built and measured 2026-12-18; the plan as written before the run).**
 - `measure/variants.tcl` gains an optional fifth field: XDC files that `build.tcl` reads with `read_xdc` before `synth_design`.
 - `rtl/msx_package.sv` gains `MSX_V_SCC1` (its `.diff` grows; `sim/lint.sh` checks that the define reaches the package).
 - New `measure/lever/`: `tv80_reg.sv` (N1), `msx_cpu.sv` (N2), `rom_style.xdc` (N3), `fdc.sv` (N4 WD), `tc8566af.sv` (N4 TC + N5).
@@ -708,6 +707,47 @@ N1-N6 together, net of N3: `msx1` and `msx2_wd` -2.0k..2.6k, `msx2_tc` -2.4k..3.
   host's own blocks and the example's layer2, which the shell estimate above nets out.
 - `memory_upload`, `nvram` and the disk rewrite (6.5.3) cannot be measured by a stub: constant tables or idle device ports would collapse
   logic downstream and overstate the saving. Their figures come from their own rows.
+
+**Measured (OOC, release `bit-msx-a52f6a4a052852f6`, 2026-12-18; run 50237961125, commit `6c9b889`).** `msx_top` alone, no shell, Vivado's combined LUT count. Run 50231085861 (`bit-msx-eec52120e5577abf`) gave the same figures except N3.
+
+| Variant | what | LUT | FF | RAMB36 | RAMB18 | DSP | base | dLUT | dRAMB36 | dRAMB18 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `full` | base | 24,381 | 14,840 | 36 | 17 | 9 | | | | |
+| `msx1` | base | 16,630 | 9,988 | 20 | 8 | 9 | | | | |
+| `msx2_wd` | base | 19,613 | 12,132 | 36 | 13 | 9 | | | | |
+| `msx2_tc` | base | 21,918 | 12,746 | 36 | 13 | 9 | | | | |
+| `msx2_wd_reg` | N1 TV80_Reg as RAM | 19,388 | 11,960 | 36 | 13 | 9 | `msx2_wd` | -225 | +0 | +0 |
+| `msx2_wd_r800` | N2 R800 out | 19,494 | 12,077 | 36 | 13 | 9 | `msx2_wd` | -119 | +0 | +0 |
+| `msx2_wd_rom` | N3 XDC (matched no cell: no effect) | 19,592 | 12,132 | 36 | 13 | 9 | `msx2_wd` | -21 | +0 | +0 |
+| `msx2_wd_rom_rtl` | N3 rom_style attribute in rtl | 19,695 | 12,230 | 36 | 8 | 9 | `msx2_wd` | +82 | +0 | -5 |
+| `msx2_wd_mfm` | N4 WD, MFM only | 18,802 | 11,702 | 36 | 13 | 9 | `msx2_wd` | -811 | +0 | +0 |
+| `msx2_tc_tc2` | N4 TC + N5 (MF = 1, hds2/3 out) | 20,838 | 12,244 | 36 | 13 | 9 | `msx2_tc` | -1,080 | +0 | +0 |
+| `msx1_nl` | N1-N4 + N3(rtl) | 15,457 | 9,422 | 20 | 3 | 9 | `msx1` | -1,173 | +0 | -5 |
+| `msx2_wd_nl` | N1-N4 + N3(rtl) | 18,445 | 11,567 | 36 | 8 | 9 | `msx2_wd` | -1,168 | +0 | -5 |
+| `msx2_tc_nl` | N1-N5 + N3(rtl) | 20,479 | 12,109 | 36 | 8 | 9 | `msx2_tc` | -1,439 | +0 | -5 |
+| `full_nl` | N1-N5 + N3(rtl) | 22,605 | 14,086 | 36 | 8 | 9 | `full` | -1,776 | +0 | -9 |
+| `msx2_wd_scc1` | L1 N_SCC = 1 | 19,060 | 11,689 | 36 | 13 | 9 | `msx2_wd` | -553 | +0 | +0 |
+| `msx2_wd_notape` | L4 no cassette | 19,404 | 11,958 | 36 | 13 | 9 | `msx2_wd` | -209 | +0 | +0 |
+| `msx2_wd_noflash` | L5 no flash | 18,046 | 11,792 | 36 | 13 | 9 | `msx2_wd` | -1,567 | +0 | +0 |
+| `msx2_wd_kbd` | L6 keyboard stubbed | 18,977 | 11,656 | 34 | 11 | 9 | `msx2_wd` | -636 | -2 | -2 |
+| `msx2_wd_nodisk` | L7 no disk (WD2793 + fdd stubbed) | 16,663 | 10,418 | 34 | 13 | 9 | `msx2_wd` | -2,950 | -2 | +0 |
+
+- N3 by XDC measured nothing: `get_cells` found no cell (Common 17-55, after Designutils 20-1307 in the first run); the attribute in `IKAOPLL_op.v`/`jt49_exp.v` gives RAMB18 -5, LUT +82.
+- N1 is -225, not -700..780: `TV80_Reg` is 807-809 LUT before and 447-454 + 32 LUTRAM after. N4 WD -811 (est. 650-800), TC with N5 -1,080 (est. 1,100-1,350). The sums of the single levers on `msx2_wd` (-225 -119 +82 -811 = -1,073) and the combined `msx2_wd_nl` (-1,168) differ by 95.
+- L5 -1,567 (est. ~600): the stub holds `flash_bus.data_valid` at 0, so what the bus feeds collapses too; the figure is an upper bound for removing flash. L1 -553 (est. 440-470), L4 -209 (est. 250-400), L6 -636 and -2 RAMB36, -2 RAMB18, L7 -2,950 and -2 RAMB36.
+- The levers that remove no function leave the bases at `msx1_nl` 15,457, `msx2_wd_nl` 18,445, `msx2_tc_nl` 20,479, `full_nl` 22,605 OOC LUT, and 8 RAMB18 (`msx1_nl` 3).
+
+| Host top (flat design, synthesis only, before `opt_design`; example layer2 as the MSX picture path) | LUT | FF | RAMB36 | RAMB18 | DSP | tiles | dLUT | dRAMB18 |
+|---|---|---|---|---|---|---|---|---|
+| as published (`features = "jtag"`) | 14,051 | 17,829 | 19 | 15 | 35 | 26.5 | | |
+| no JTAG debug master (N6; `features = "none"`) | 12,990 | 16,624 | 19 | 11 | 35 | 24.5 | -1,061 | -4 |
+| `NO_NET` (L3) | 13,364 | 16,842 | 19 | 11 | 34 | 24.5 | -687 | -4 |
+| both | 12,287 | 15,684 | 19 | 7 | 34 | 22.5 | -1,764 | -8 |
+
+The published flat design after `opt_design` and routing is 13,236 LUT (`report_utilization`, depth 4; the 14,051 above is the synthesis count of the same design: `opt_design` takes ~800 off). In it: `ultimate_sys` 4,750, `hdmi_out` 4,485, `ddr2_ctrl` 776, `jtag_dbg` 665, **`layer2` (the example's, which the shell replaces) 631**, `c64u_keyboard` 293, `mig_arb` 257, `trx_tone` 222, `rmii_transceiver` 137, `con_ring` 121 (+4 RAMB18). Without JTAG `con_ring` is 18 LUT and `layer2` 561 (its JTAG read sees constants).
+- N6 measured -1,061 LUT (est. 690-734) and -4 RAMB18; L3 -687 (est. ~730) and -4 RAMB18, as estimated. Together -1,764 and -8 RAMB18. `features = ""` would not have switched JTAG off: empty means the default `jtag` (`tools/build_core.tcl:36-37`).
+- The example's `layer2` is 631 LUT after routing, inside the -500..-900 the shell estimate nets out.
+
 
 #### 6.5.3 Step 4: our own implementations of upstream parts
 
@@ -785,7 +825,7 @@ what is compiled. That is part of decision 3.
    notice (`bits.py:129-137`), while Wallner's T80 licence and the ESE terms want the notice with a synthesized redistribution; WP3a's push
    is the first entry with TV80a and the VDP inside. I recommend the request to core-example (12) and, until it ships, entries whose release
    text names their commit (`bits.py:178`), whose tree carries `NOTICE`.
-3. **After the lever run (next step, 6.5.2), before WP3a's EXT port and save window and before WP3b, one question at a time — the fit
+3. **After the lever run (measured, 6.5.2), before WP3a's EXT port and save window and before WP3b, one question at a time — the fit
    option of 6.5.4 (A-F), then inside it the lossy levers L1-L7.** It moved forward from "before WP5": R1 and R2 change what WP3a and WP3b
    build (EXT port, save window, staging adapter, the DDR2 map of 3.2, P14's copy engine) and D1's "vendored unchanged" (6.5.3). The
    no-loss levers N1-N5, N7 are mine (6.3 step 1); N6 (JTAG off in release builds) is asked with the option. No recommendation: no option
@@ -812,7 +852,7 @@ Step 1 (fork path, pipeline green) is done. S = one agent session, M = one to tw
 | WP3a | Clock, gate, registers, layer2 (clock, gate, registers go ahead; EXT port and save window wait for decision 3: R2 removes them) | WP2; 2.3, 3.3, 4.5 | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v` (status, download, EXT command port with enable framing and readback FIFO, STATUS `gate_open`/`nv_busy`/`upload_busy`/`nv_dirty`, save window FSM with kind and mode AUTO/EXIT, `info` latch, menumask, statistics), `rtl/msx_jrd.v`, `msx.xdc`, `app/gateware.toml` | `layer2_ports.py check msx`; `sim/l2/l2.sh` with its controls (halt rule, gate under halt with hold/window) | M |
 | WP3b | DDR2 hub, uncached bridge, staging (waits for decision 3: with R1 the DDR2 map changes and the adapter serves the tape only) | WP3a, decision 3; 3.2, 3.4, 3.5 | `rtl/msx_ddr.v` (combining, `c_en` gap), `rtl/msx_mem.v` (uncached), `rtl/msx_avl.sv`, `sim/ddr/` | sim/ddr: order, combining, regions, download strobe; control `ready` one clock late fails | M |
 | WP3c | Writer, audio, input, sector service skeletons | WP3a | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v`, `rtl/msx_hps.v` | `l2.sh` writer checks at 576 x 576 | M |
-| WP4 | P3 measurement (**OOC half done 2026-12-18**, 6.2 "Measured"; **next: the lever run of 6.5.2**: 14 lever variants, the XDC field, `MSX_V_SCC1`, `measure/lever/`, stubs, the host switches in the flat flow, the flat hierarchical table) | WP2 | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
+| WP4 | P3 measurement (**OOC half done 2026-12-18**, 6.2 "Measured"; **lever run done 2026-12-18**: 18 lever variants measured, host switches and the flat hierarchy, 6.5.2 "Measured"; **next: decision 3**) | WP2 | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares (done: extra synthesis passes in `build.tcl`) | M (+ builder) |
 | WP5 | Fit | WP4, decisions 3-4, the chosen R packages | no-loss levers applied (N1-N5, N7 as patched copies; N3 as XDC), the chosen lossy levers and switches, variant ids or generator (6.4), green bitstream(s) | S3 per bitstream: LUT, tiles, WNS >= 0 | M-L |
 | WP6 | Machine bench (P2) | WP3 | `sim/machine/` (ideal memory), our Z80 test program and generator | S2: C-BIOS MSX1/MSX2/MSX2+ logo hashes, test program signature; control: one opcode wrong fails | L |
 | WP7 | Cache (P4) | WP3b, WP6 | `rtl/msx_mem.v` cache, queue, ch2/ch3, flush, statistics; `sim/mem/` | S4, four controls; held share | L |
