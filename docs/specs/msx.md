@@ -282,6 +282,21 @@ In the order the work needs them. None is decided.
 
 **WP2 (trim, RAMs, shell), 2026-12-18, `a379bcc`, `c421978`, `2c57109`, `d8ef0b8`.** Review `docs/reviews/wp2-review.md`: accept after I1-I4 (fixed, below). `msx_top` synthesizes out of context on the builder (run 50212652166, entry `bit-msx-3f8c38eb9fa04fb3`, flat WNS +0.084; two red runs before it: Vivado refuses `package FDC` (a Xilinx primitive) and `$unit` names inside `package MSX`, both fixed by patched copies). OOC `msx_top` after the `dpram` fix (run 50217121780, entry `bit-msx-9a5f43ee2540ffcd`, flat WNS +0.084): **24,378 LUT, 14,848 FF, RAMB36 36, RAMB18 17, DSP 9.** Top blocks by LUT (parents include children): msx 16,427; devices 12,516; dev_FDC 5,247; memory_upload 4,117; dev_TC8566AF 3,721; msx_cpu 3,093 (TV80a 3,084); dev_v99 ~2.1k; dev_opll ~1.8k. The first green run (`bit-msx-3f8c38eb9fa04fb3`) showed **237,095 LUT: wrong**: `dpram` had both ports in one process, Vivado dissolved `track_dpram` (190k LUT) and nvram's buffer into registers ("RAM has multiple writes via different ports in same process"); the only two RAMs of the tree it did that to. Block RAM of OOC `msx_top` as built: 36 RAMB36 (VRAM 32, track buffer 2, `pc_rom` 2) + **17 RAMB18**: IKAOPLL `logsinrom` and `exprom` 2 + 2 per OPLL = 8, `jt49_exp` 1, `matsushita`, `rtc` `ram_v`, `kbd_ram`, `chr_ram`, the V99 FIFO and two sprite line buffers, nvram's buffer. With the host (17 RAMB36 + 15 RAMB18) and the shell (cache data 4 + writer 2 RAMB36, tags 1 RAMB18) that is 59 RAMB36 + 33 RAMB18 = **at least 76 tiles of 75, even if every RAMB18 pairs: over by one tile** (design 2.4; its earlier 4-9 RAMB18 and "one whole tile spare" were wrong). Lever not yet measured: `ROM_STYLE distributed` for the IKAOPLL and jt49 ROMs (9 RAMB18 = 4.5 tiles, ~250 LUT, a property in `build.tcl` or an XDC, no patch). `TV80_Reg` (811 LUT) and nvram's `fl_map` (256 FF), the V99 palette (148 FF) stay flip-flops by upstream's design.
 
+**WP2 review fixes and the OOC half of WP4, 2026-12-18, `34ea086` (run 50223863251 green, pre-release `msx-34ea0865`, entry `bit-msx-54704fa4305b95bd`, flat WNS +0.084, flat 13,236 LUT as before).**
+- Fixes: I1 `test_vendor.cc` S1.7 applies all 14 diffs in CI (six controls); I2 dated GPL-3.0 5(a) notice as the first line of each of the 14 changed copies, NOTICE generated from them; I3 `ddram.reset` is the core reset; I4 block RAM recorded (design 2.4); M1, M2 (`dpram_dif` removed), M4, M5, M7 fixed; M3 and M8 listed (M3: stubbed device types still count as one copy, the app strips them; M8: design 7, risk 2).
+- **Measured, OOC `msx_top` alone (no shell, no `opt_design`), the `measure/variants.tcl` loop of `build.tcl`; each variant `N_OPLL = 1` except `full`:**
+
+| Variant | LUT | FF | RAMB36 | RAMB18 | DSP | LUT over the 15,214 headroom (OOC only) |
+|---|---|---|---|---|---|---|
+| `full` (as built, `N_OPLL = 2`) | 24,381 | 14,840 | 36 | 17 | 9 | 9,167 |
+| `msx1` (TMS, WD2793) | 16,630 | 9,988 | 20 | 8 | 9 | 1,416 |
+| `msx2_wd` (V99, WD2793) | 19,613 | 12,132 | 36 | 13 | 9 | 4,399 |
+| `msx2_tc` (V99, TC8566AF) | 21,918 | 12,746 | 36 | 13 | 9 | 6,704 |
+
+  Top blocks, `full`: TV80a 3,084, `memory_upload` 4,120, TC8566AF 3,721, WD2793 1,523, `fdd` 1,250, V99 2,139, OPLL x2 1,842, SCC x2 919, `nvram` 1,613. Shell not in these numbers (design 2.4 estimates +2.0k..3.5k), nor the OOC-against-flat factor (review: 0.92-0.98).
+  Tiles with host and shell, best case (every RAMB18 pairs, also across host and core): `full` 76, `msx1` 55, `msx2_wd` 74, `msx2_tc` 74 of 75. Usable whole tiles beside the host: 43 certain (the host's 15 RAMB18 alone), 50 if they pair. Without pairing between host and core, `msx2_*` need 81.
+  Not matching the design: `msx1` has 20 RAMB36 (VRAM 16, not 32: the unused `vram_hi` is swept), so the 16 KiB patch saves 12 more, not 28; stubbing the TMS makes the V99 452 LUT larger (2,139 to 2,591). Details design 6.2. No fit decision is drawn: Alex's.
+
 **Way of working (Alex, 2026-12-17).**
 - The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.
 - An agent at about 250k context commits its own paths, writes a hand-over, and a new agent continues.

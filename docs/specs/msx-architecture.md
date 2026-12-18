@@ -527,6 +527,27 @@ Budget: 15,214 (87.3 %, best ever routed) / 14,474 (85 %). Columns: low .. high 
 | `msx2_tc_opll1` | 8 | `vdp18`, WD279x controller, one OPLL | 17,000 .. 26,100 |
 | `msx2_noopll` (MSX2 only) | 102 | `vdp18`, both OPLL (FM-PAC lost) | 16,600 .. 26,100 |
 
+**Measured (OOC, release `bit-msx-54704fa4305b95bd`, commit `34ea086`, run 50223863251, `msx_top` alone, no WP3 shell, no `opt_design`; Vivado's combined LUT count).** Variants of `measure/variants.tcl`, each `N_OPLL = 1` except `full`:
+
+| Variant | LUT | FF | RAMB36 | RAMB18 | DSP | Over the 15,214 (OOC only) |
+|---|---|---|---|---|---|---|
+| `full` (`N_OPLL = 2`, as built) | 24,381 | 14,840 | 36 | 17 | 9 | 9,167 |
+| `msx1` (TMS, WD2793; no V99, TC8566AF, RTC, S1985, Matsushita/CIEL, Kanji12, rensha, MSX2 mapper RAM) | 16,630 | 9,988 | 20 | 8 | 9 | 1,416 |
+| `msx2_wd` (V99, WD2793; no TMS, TC8566AF) | 19,613 | 12,132 | 36 | 13 | 9 | 4,399 |
+| `msx2_tc` (V99, TC8566AF; no TMS, WD2793) | 21,918 | 12,746 | 36 | 13 | 9 | 6,704 |
+
+Top blocks (LUT; the same block differs by a few LUT between variants): TV80a 2,835-3,084 (`msx_cpu` 2,845-3,093); `memory_upload` 3,928-4,152; TC8566AF 3,709-3,721; WD2793 1,515-1,532; `fdd` drive model 1,247-1,293; V99 2,139 (full) or 2,591 (TMS stubbed);
+OPLL 913 (one) / 1,842 (two); `dev_scc` 919-928 (both SCC copies, ~460 each; `N_SCC = 2` in every variant); `nvram` 1,577-1,613.
+The `full` run adds 3 LUT to the WP2 run (24,378): the patched copies changed no logic.
+
+Block RAM tiles, counted with the host (17 RAMB36 + 15 RAMB18) and the shell (cache data 4 + writer 2 RAMB36, tags 1 RAMB18), RAMB36 + RAMB18 / 2 (a tile is one RAMB36 or two RAMB18): `full` 76, `msx1` 55, `msx2_wd` 74, `msx2_tc` 74 of 75, **if every RAMB18 pairs, also across host and core**.
+Usable whole tiles beside the host: 75 - 17 = 58 minus the RAMB18 tiles: 43 if the host's 15 RAMB18 sit alone (certain), 50 if they pair. Without any pairing between host and core (core and shell RAMB18 only pair among themselves) `msx2_wd`/`msx2_tc` need 59 + 15 + 7 = 81.
+The measured numbers are not drawn into a fit decision here; the factor of the review (0.92-0.98 for OOC against flat) and the shell (+2.0k..3.5k) are not applied.
+
+**Against the estimates above:** all three measured variants lie inside their low .. high ranges, near the middle of `msx2_wd_opll1` (16,200 .. 24,300 core side: 19,613 before the shell) and in the lower half of `msx2_tc_opll1`'s. What did not match:
+- `msx1` has 20 RAMB36, not the 16 KiB-VRAM case of 1.3 item 3: without the patched VRAM depth the unused `vram_hi` is swept, VRAM is 16 RAMB36 (`vram_lo`, 64 K x 8); the patch (not built) would bring it to 4, so it saves 12 beyond what is measured here, not 28 against the full set's 32.
+- Stubbing the TMS makes the V99 larger by 452 LUT (2,139 -> 2,591): the shared VRAM bus lost its merge and its constants. The saving of the TMS is 584 LUT in the WP2 table and ~130 net.
+
 ### 6.3 The ladder
 
 Order: measure, then cuts that lose nothing, then cuts that lose a feature, then splits; each step re-measured; each feature cut and each
@@ -608,7 +629,7 @@ Step 1 (fork path, pipeline green) is done. S = one agent session, M = one to tw
 | WP3a | Clock, gate, registers, layer2 | WP2; 2.3, 3.3, 4.5 | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v` (status, download, EXT command port with enable framing and readback FIFO, STATUS `gate_open`/`nv_busy`/`upload_busy`/`nv_dirty`, save window FSM with kind and mode AUTO/EXIT, `info` latch, menumask, statistics), `rtl/msx_jrd.v`, `msx.xdc`, `app/gateware.toml` | `layer2_ports.py check msx`; `sim/l2/l2.sh` with its controls (halt rule, gate under halt with hold/window) | M |
 | WP3b | DDR2 hub, uncached bridge, staging | WP3a; 3.2, 3.4, 3.5 | `rtl/msx_ddr.v` (combining, `c_en` gap), `rtl/msx_mem.v` (uncached), `rtl/msx_avl.sv`, `sim/ddr/` | sim/ddr: order, combining, regions, download strobe; control `ready` one clock late fails | M |
 | WP3c | Writer, audio, input, sector service skeletons | WP3a | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v`, `rtl/msx_hps.v` | `l2.sh` writer checks at 576 x 576 | M |
-| WP4 | P3 measurement | WP3a-c | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
+| WP4 | P3 measurement (**OOC half done 2026-12-18**, 6.2 "Measured"; the flat host-switch run and the lever variants remain) | WP3a-c | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
 | WP5 | Fit | WP4, decisions 3-4 | levers applied (R800 patch, switches), variant ids or generator (6.4), green bitstream(s) | S3 per bitstream: LUT, tiles, WNS >= 0 | M-L |
 | WP6 | Machine bench (P2) | WP3 | `sim/machine/` (ideal memory), our Z80 test program and generator | S2: C-BIOS MSX1/MSX2/MSX2+ logo hashes, test program signature; control: one opcode wrong fails | L |
 | WP7 | Cache (P4) | WP3b, WP6 | `rtl/msx_mem.v` cache, queue, ch2/ch3, flush, statistics; `sim/mem/` | S4, four controls; held share | L |
