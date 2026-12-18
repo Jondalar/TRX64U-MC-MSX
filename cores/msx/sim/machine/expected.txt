@@ -1,0 +1,17 @@
+# What cores/msx/sim/machine/machine.sh compares with (S2, docs/specs/msx.md). One key per line, the rest of the line is the value; `machine.sh --update` prints the lines
+# for what it measured. A change here is a decision: say in the commit why the frame, the pack or the program is different now.
+#
+# logo_<machine>  width x height of the frame and the SHA-1 over it (284x294 and 583x293 pixels: DE high on ce_pix, line by line, RGB; see tb_machine.cpp frame_hash),
+#                 frame 100 after the release for MSX2/MSX2+, frame 30 in --quick for MSX1 (its logo is static from frame 20 to beyond 130); expected/*.png are the pictures
+#                 (looked at once; regenerate with machine.sh --png <dir>)
+# pack_<machine>  the size and SHA-1 of the pack that app/lib/msxpack.cc writes for the machine (C-BIOS 0.34 EU, the ROMs of app/data); WP8's S5 compares that writer with createComp.py
+# z80             the 16-byte record of the whole test program: "Z80T", status 0 (every group as the model computes it), 0x48 = 72 groups, 0x091b = 2331 vectors, CRC-32 of the table
+# z80_short       the same for the short program of --quick and the controls (7 groups, 0x0078 = 120 vectors)
+logo_msx1 284x294 8b05fcec4267275fdea6feebb8bd0adb3907a348
+pack_msx1 50288 6f8c83e55f12f7da874371946b2c58f0990d91f1
+logo_msx2 583x293 391cddfc3b226b96bf25da6d2903d7450d329275
+pack_msx2 66720 19f3d459d48993dce94e2778b5caa8bafd001751
+logo_msx2plus 583x293 391cddfc3b226b96bf25da6d2903d7450d329275
+pack_msx2plus 83128 ae725ca25d03bae4e0e19240738363e4a8956684
+z80 5a 38 30 54 00 48 1b 09 6f 5a d6 c9 00 00 00 00
+z80_short 5a 38 30 54 00 07 78 00 2e 74 65 0e 00 00 00 00
