@@ -121,7 +121,7 @@ if {!$ok} {
   }
 }
 if {!$ok} {
-  foreach t {memory_upload nvram nvram_hps blockDevMux ddram system_memory keyboard tape TV80a msx_cpu dev_v99 dev_tms dev_FDC dev_WD2793 dev_TC8566AF dev_opll dev_scc dev_psg mappers msx_slots devices msx msx_system} {
+  foreach t {memory_upload msx_devram msx_secbuf ddram system_memory keyboard tape TV80a msx_cpu dev_v99 dev_tms dev_FDC msx_wdface dev_TC8566AF dev_opll dev_scc dev_psg mappers msx_slots devices msx msx_system} {
     msx_probe $t $msx_files
   }
 }

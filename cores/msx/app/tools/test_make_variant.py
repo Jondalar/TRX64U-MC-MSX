@@ -50,9 +50,10 @@ def make_root(tmp, name, with_stub=True, with_tc=True):
     os.makedirs(os.path.join(dst, "app", "data"))
     for f in ("NOTICE", "ESE-NOTICE", "CBIOS-LICENSE"):
         shutil.copy(os.path.join(CORE, "app", "data", f), os.path.join(dst, "app", "data", f))
+    shutil.rmtree(os.path.join(dst, "rtl", "stub", "msx2"), ignore_errors=True)       # the tree has it now (the integrator's); a test makes its own, or none
     if with_stub:
         os.makedirs(os.path.join(dst, "rtl", "stub", "msx2"))
-        shutil.copy(os.path.join(CORE, "measure", "stub", "dev_tms.sv"), os.path.join(dst, "rtl", "stub", "msx2", "dev_tms.sv"))
+        shutil.copy(os.path.join(CORE, "rtl", "stub", "msx2", "dev_tms.sv"), os.path.join(dst, "rtl", "stub", "msx2", "dev_tms.sv"))
     if with_tc:
         with open(os.path.join(dst, "rtl", "own", "msx_tcface.sv"), "w") as f:
             f.write("module msx_tcface (input logic clk);\nendmodule\n")
@@ -67,6 +68,7 @@ def rtl_of(root):
 def msx1_shape(dst):
     """The master as the integrator will leave it: MSX1's idle stubs in rtl/stub/msx1/ instead of the devices (and what only they reach)."""
     core = mv.toml_load(os.path.join(dst, "core.toml"))
+    shutil.rmtree(os.path.join(dst, "rtl", "stub", "msx1"), ignore_errors=True)
     os.makedirs(os.path.join(dst, "rtl", "stub", "msx1"))
     gone = {"vendor/msx_mister/rtl/msx/devices/v99.sv", "vendor/msx_mister/rtl/msx/devices/rtc.sv", "vendor/msx_mister/rtl/msx/devices/s1985.sv",
             "vendor/msx_mister/rtl/msx/devices/matsushita.sv", "vendor/msx_mister/rtl/msx/devices/kanji12.sv",
@@ -99,8 +101,11 @@ try:
     idx = mv.Index(CORE, core["defs"].split())
     idx.cache["@layer2"] = mv.read(os.path.join(CORE, "layer2_msx.v")).decode()
     seen, missing = mv.reachable(idx, core["rtl"] + ["@layer2"], ["rtl/msx_top.sv", "@layer2"])
-    check("T1 the master's list is the set the parser reaches (unreached: %s, used but not in the list: %s)" % (
-        [e for e in core["rtl"] if e not in seen], sorted(missing)), all(e in seen for e in core["rtl"]) and not missing)
+    # the master is MSX1-shaped: vdp_package.sv is listed for the packages the V99 (msx2) and the TMS share, and dev_TC8566AF is instantiated under `N_TC8566AF > 0` (MSX_V_NO_TC makes it 0: the
+    # parser does not fold the constant); msx2 reaches both
+    unreached = [e for e in core["rtl"] if e not in seen]
+    check("T1 the master's list is the set the parser reaches (unreached: %s, used but not in the list: %s)" % (unreached, sorted(missing)),
+          all(e.endswith("VDP/vdp_package.sv") for e in unreached) and set(missing) <= {"dev_TC8566AF"})
 
     # ---- T2
     root, dst = make_root(tmp, "t2")
