@@ -8,12 +8,12 @@
 //         (SHA-1 of "blob <n>\0" + bytes) equals the entry of its upstream path in its tree. A changed byte stays red whatever the manifest says
 //   S1.4  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) anywhere in cores/msx/ except app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/*.rom
 //   S1.5  make_notice.py --check: NOTICE and ESE-NOTICE are what the vendored files give and every vendored file is in a licence group
-//   S1.7  the patched copies (design 1.5): every rtl/**/*.diff applied (unified, fuzz 0, offset 0, done here, no `patch`) to the vendored file named on
+//   S1.7  the patched copies (design 1.5), also the lever copies of measure/lever/ (6.5.2): every rtl/**/*.diff and measure/lever/*.diff applied (unified, fuzz 0, offset 0, done here, no `patch`) to the vendored file named on
 //         its `--- a/` line gives our copy byte for byte; msx_package.sv and every rtl/patched/*.sv has its .diff, every .diff its copy
 //   S1.6  control, each must turn the check red: a changed byte (manifest left alone); a changed byte with its manifest row rewritten; an added
 //         file (with and without a row); a removed file with its row; a ROM named in the list; a ROM added anywhere in cores/msx/; a bad commit line
 //   S1.7 control: a copy with one byte changed (diff alone), a diff with one line changed (copy alone), a copy without its diff, a diff without its copy,
-//         a diff that names no vendored file
+//         a diff that names no vendored file; the same for a lever copy of measure/lever/ (a changed copy, a copy without its diff, a diff without its copy)
 // What the chain does not prove: that the objects file itself is upstream's. A forger would need a SHA-1 second preimage of COMMIT or must change
 // COMMIT in this file, which is visible. app/tools/vendor_msx_mister.py verify --clone DIR compares with a real clone.
 #include <stdint.h>
@@ -301,6 +301,12 @@ static bool apply_diff(const std::string &orig, const std::string &diff, std::st
     return true;
 }
 
+// a patched copy of a vendored file: msx_package.sv, rtl/patched/*.sv, and the lever copies of the measurement variants (measure/lever/*.sv)
+static bool is_copy(const std::string &p) {
+    auto sv = [&](const char *dir) { size_t n = strlen(dir); return p.compare(0, n, dir) == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".sv") == 0; };
+    return p == "rtl/msx_package.sv" || sv("rtl/patched/") || sv("measure/lever/");
+}
+
 // the number of defects: a diff that does not give its copy, a copy without a diff, a diff without a copy
 static int check_patched(const Files &f, bool quiet) {
     int bad = 0;
@@ -321,7 +327,7 @@ static int check_patched(const Files &f, bool quiet) {
     }
     for (auto &kv : f) {
         const std::string &p = kv.first;
-        bool copy = p == "rtl/msx_package.sv" || (p.compare(0, 12, "rtl/patched/") == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".sv") == 0);
+        bool copy = is_copy(p);
         if (copy && !f.count(p + ".diff")) { if (!quiet) printf("  %s has no .diff\n", p.c_str()); bad++; }
     }
     if (!quiet) printf("  %d diffs reproduce their copies\n", n);
@@ -329,11 +335,12 @@ static int check_patched(const Files &f, bool quiet) {
 }
 
 static void load_patched(Files &f) {
-    for (auto &e : fs::recursive_directory_iterator(fs::path(CORE) / "rtl")) {
+    for (const char *top : {"rtl", "measure/lever"})
+    for (auto &e : fs::recursive_directory_iterator(fs::path(CORE) / top)) {
         if (!e.is_regular_file()) continue;
         std::string rel = fs::relative(e.path(), CORE).generic_string(), body;
         bool diff = rel.size() > 5 && rel.compare(rel.size() - 5, 5, ".diff") == 0;
-        bool copy = rel == "rtl/msx_package.sv" || (rel.compare(0, 12, "rtl/patched/") == 0 && rel.size() > 3 && rel.compare(rel.size() - 3, 3, ".sv") == 0);
+        bool copy = is_copy(rel);
         if (!diff && !copy) continue;
         read_disk(rel, body); f[rel] = body;
         if (diff) {
@@ -410,7 +417,7 @@ int main() {
 
     // S1.7 the patched copies, and its controls
     Files pf; load_patched(pf);
-    CHECK(pf.size() >= 28);
+    CHECK(pf.size() >= 36);   // 18 copies and their diffs: msx_package.sv, 13 of rtl/patched, 4 lever copies
     CHECK(check_patched(pf, false) == 0);
     {
         std::string a, b;
@@ -419,7 +426,7 @@ int main() {
         CHECK(!a.empty() && !b.empty());
         Files c1 = pf; c1[a][c1[a].size() / 2] ^= 0x01;                        // a copy changed, its diff left alone
         CHECK(check_patched(c1, true) == 1);
-        Files c2 = pf; { std::string &d = c2[b]; size_t at = d.find("\n+"); c2[b][at + 2] ^= 0x01; }   // a diff changed (a '+' line), its copy left alone
+        Files c2 = pf; { std::string &d = c2[b]; size_t at = d.find("\n+", d.find("\n@@")); c2[b][at + 2] ^= 0x01; }   // a diff changed (a '+' line), its copy left alone
         CHECK(check_patched(c2, true) == 1);
         Files c3 = pf; c3.erase(a + ".diff");                                   // a copy without its diff
         CHECK(check_patched(c3, true) == 1);
@@ -427,6 +434,16 @@ int main() {
         CHECK(check_patched(c4, true) == 1);
         Files c5 = pf; c5["rtl/patched/evil.sv.diff"] = "--- a/evil.sv\n+++ b/evil.sv\n@@ -1,1 +1,1 @@\n-x\n+y\n";   // a diff that names no vendored file
         CHECK(check_patched(c5, true) >= 1);
+        {   // the lever copies of measure/lever/ are checked like the others: a changed copy, a diff without its copy, a copy without its diff
+            std::string l = "measure/lever/tc8566af.sv";
+            CHECK(pf.count(l) && pf.count(l + ".diff"));
+            Files c7 = pf; c7[l][c7[l].size() / 2] ^= 0x01;
+            CHECK(check_patched(c7, true) == 1);
+            Files c8 = pf; c8.erase(l);
+            CHECK(check_patched(c8, true) == 1);
+            Files c9 = pf; c9.erase(l + ".diff");
+            CHECK(check_patched(c9, true) == 1);
+        }
         Files c6 = pf; { std::string &d = c6[b]; size_t at = d.find("@@ -"); d.insert(at + 4, "1"); }   // a hunk that stands at another line: offset 0, so red
         CHECK(check_patched(c6, true) == 1);
     }

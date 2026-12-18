@@ -1,0 +1,131 @@
+--- a/peripheral/FDC/TC8566AF/tc8566af.sv
++++ b/tc8566af.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC:: renamed FDC_PKG::; measurement levers N4/N5 (never in the bitstream): MF forced to MFM, hds2 and hds3 out; see tc8566af.sv.diff
+ // TC8566AF floppy controller core
+ //
+ // SystemVerilog port of rtl/FDC/FDCs.vhd of PC88_MiSTer revision 1d4de0f (2025-02-25)
+@@ -482,7 +483,7 @@
+             EOT        <= '0;
+             GPL        <= '0;
+             HD         <= 0;
+-            MF         <= 0;
++            MF         <= 1'b1;
+             MT         <= 0;
+             N          <= '0;
+             ND         <= 0;
+@@ -546,23 +547,23 @@
+                         cmd_SCANLOWEQUAL,
+                         cmd_SCANHIGHEQUAL: begin
+                             MT <= CPUWRDAT[7];
+-                            MF <= CPUWRDAT[6];
++                            MF <= 1'b1;
+                             SK <= CPUWRDAT[5];
+                         end
+                         cmd_WRITEDATA,
+                         cmd_WRITEDELETEDDATA: begin
+                             MT <= CPUWRDAT[7];
+-                            MF <= CPUWRDAT[6];
++                            MF <= 1'b1;
+                         end
+                         cmd_READATRACK: begin
+                             MT <= 0;
+-                            MF <= CPUWRDAT[6];
++                            MF <= 1'b1;
+                             SK <= 0;
+                         end
+                         cmd_READID:
+-                            MF <= CPUWRDAT[6];
++                            MF <= 1'b1;
+                         cmd_FORMATATRACK: begin
+-                            MF <= CPUWRDAT[6];
++                            MF <= 1'b1;
+                             R  <= 8'h00;
+                         end
+                         default: ;
+@@ -4275,47 +4276,21 @@
+ 		.rstn(rstn)
+     );
+     
+-    headseek #(.maxtrack(maxtrack), .maxset(30), .initseek(0)) hds2 (
+-        .desttrack(seek_cyl2),
+-		.destset(seek_bgnv[2]),
+-		.setwait(0),
+-	
+-		.curtrack(seek_cur2),
+-	
+-		.reachtrack(seek_endv[2]),
+-		.busy(seek_busyv[2]),
+-	
+-		.track0(track0b),
+-		.seek(STEP2),
+-		.sdir(SDIR2),
+-	
+-		.init(seek_initv[2]),
+-		.seekerr(seek_errv[2]),
+-		.sft(seek_sft2),
+-		.clk(fclk),
+-		.rstn(rstn)
+-    );
++    // measurement lever N5: unit 2 has no head-seek unit (one drive model serves two drives)
++    assign seek_busyv[2] = 1'b0;
++    assign seek_endv[2]  = 1'b0;
++    assign seek_errv[2]  = 1'b1;
++    assign seek_cur2      = 0;
++    assign STEP2          = 1'b0;
++    assign SDIR2          = 1'b0;
+ 
+-    headseek #(.maxtrack(maxtrack), .maxset(30), .initseek(0)) hds3 (
+-        .desttrack(seek_cyl3),
+-		.destset(seek_bgnv[3]),
+-		.setwait(0),
+-	
+-		.curtrack(seek_cur3),
+-	
+-		.reachtrack(seek_endv[3]),
+-		.busy(seek_busyv[3]),
+-	
+-		.track0(track0b),
+-		.seek(STEP3),
+-		.sdir(SDIR3),
+-	
+-		.init(seek_initv[3]),
+-		.seekerr(seek_errv[3]),
+-		.sft(seek_sft3),
+-		.clk(fclk),
+-		.rstn(rstn)
+-    );
++    // measurement lever N5: unit 3 has no head-seek unit (one drive model serves two drives)
++    assign seek_busyv[3] = 1'b0;
++    assign seek_endv[3]  = 1'b0;
++    assign seek_errv[3]  = 1'b1;
++    assign seek_cur3      = 0;
++    assign STEP3          = 1'b0;
++    assign SDIR3          = 1'b0;
+ 
+     always_comb begin
+         seek_busy = seek_busyv[seekusel];
+@@ -4352,7 +4327,7 @@
+         endcase
+     end
+ 
+-    // CRC-CCITT of the fields (FDC::crc16). Busy and done keep the timing of the bit serial
++    // CRC-CCITT of the fields (FDC_PKG::crc16). Busy and done keep the timing of the bit serial
+     // generator of PC88_MiSTer (crcgenn): the byte is taken 8 clocks after the write.
+     logic  [7:0] crcbyte;
+     logic  [3:0] crccnt;
+@@ -4367,12 +4342,12 @@
+         end else begin
+             crcdone <= 1'b0;
+             if (crcclr) begin
+-                crcdat <= FDC::CRC_INIT;
++                crcdat <= FDC_PKG::CRC_INIT;
+                 crccnt <= '0;
+             end else if (crccnt != '0) begin
+                 crccnt <= crccnt - 4'd1;
+                 if (crccnt == 4'd1) begin
+-                    crcdat     <= FDC::crc16(crcdat, crcbyte);
++                    crcdat     <= FDC_PKG::crc16(crcdat, crcbyte);
+                     crcdone    <= 1'b1;
+                     crcbusybuf <= 1'b0;
+                 end

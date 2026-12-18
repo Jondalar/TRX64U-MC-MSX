@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL, N_SCC and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
 // package
 //
 // Copyright (c) 2023-2026 Molekula
@@ -635,7 +635,11 @@ package MSX;
     localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
 `endif
     localparam int N_OPM          = 0;      // 0..3  none: dev_opm is a stub (cores/msx/rtl/stub)
+`ifdef MSX_V_SCC1
+    localparam int N_SCC          = 1;      // measurement variants: one SCC
+`else
     localparam int N_SCC          = 2;      // 0..2
+`endif
     localparam int N_PSG          = 1;      // 0..3  system (the second copy is for the Yamanooto, a stub)
     localparam int N_DAC          = 2;      // 0..3  Synthesizer ROM in A and B
     localparam int N_LATCH_PORT   = 3;      // 0..3  Zemina90 ROM in A and B, Frael Bruc 100 port 90h

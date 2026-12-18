@@ -256,8 +256,16 @@ shell, the interface-array ports (`msx_system.sv:44-45`) and the packages comes 
 `synth_design -verilog_define`; a device that a variant removes is replaced by an idle module of the same name and ports in `measure/stub/` (the not-enabled output values of the original). Each variant prints
 `=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP .. BRAMtiles ..`, its summary and its hierarchical table into `vivado.log` and `utilization.rpt` (and `utilization_ooc_<name>.rpt`), and a
 `=== VARIANT TABLE` of all of them. A variant that does not synthesize makes the run red after the flat flow. Everything under `cores/msx/measure/` is keyed, so the builder runs it. The flat flow is untouched.
-`sim/lint.sh` step 6 elaborates each variant with Verilator, with a control (the same without its stubs fails) and checks that the defines reach the package. Not built yet: the lever run of 6.5.2 (lever variants, the XDC field, the host switches
-in the flat flow, the flat hierarchical table).
+`sim/lint.sh` step 6 elaborates each variant with Verilator, with a control (the same without its stubs fails) and checks that the defines reach the package. **The lever run, built (2026-12-18).** `variants.tcl` has the optional fifth field (XDC files, `read_xdc` before `synth_design`); 14 lever variants more (17 in all); `MSX_V_SCC1` in `msx_package.sv`;
+`measure/lever/` holds `tv80_reg.sv` (N1), `msx_cpu.sv` (N2), `fdc.sv` (N4 WD), `tc8566af.sv` (N4 TC + N5) as copies of the vendored (or patched) file with a `.diff` to the vendored original and the dated first line,
+and `rom_style.xdc` (N3); `measure/stub/` gains `tape`, `flash`, `keyboard`, `fdd`. `app/tests/test_vendor.cc` S1.7 checks the lever copies like `rtl/patched/` (with controls); `sim/lint.sh` step 6 elaborates all 17 variants, each with a
+control, checks the lever copies' first line, the XDC names and that nothing of `measure/` is in the `rtl` list. Where the build differs from the plan of 6.5.2:
+- The host switches are **not** a `core.toml` change. After the flat flow `build.tcl` sources `tools/build_core.tcl` three more times (`TRX_STOP=synth`, own `TRX_BUILD`): no JTAG debug master, `NO_NET`, both. The published bitstream and its key
+  are the flat flow's; no second push. The flat flow's post-route hierarchy (depth 4) and the synthesis hierarchies (depth 8) of all four go into `utilization.rpt`. A failed pass does not turn the run red.
+- `features = ""` would **not** have switched the JTAG master off: an empty `features` means the default `jtag` (`build_core.tcl:36-37`). Any non-empty list without `jtag` does (the passes use `none`). For N6 in a release build the field must be set to such a value.
+- The TC lever forces `MF` (the command's MFM bit) to 1 in every command; it does not add the "FM command answers no data" reply, a few LUT. N5 ties units 2 and 3 off inside `tc8566af.sv` (busy 0, seek error, no step), not through `readyv`.
+- N3 is an XDC that sets `ROM_STYLE distributed` on the instances `*IKAOPLL_logsinrom*`, `*IKAOPLL_exprom*`, `*jt49_exp*` and the cells below them; whether Vivado honours it for these case ROMs is read from the RAMB18 count of `msx2_wd_rom`.
+
 
 Rejected: a failing-on-purpose build as the plan (only one configuration per run); a pull request first (it would block P3 on upstream). Requested of core-example all the same, so every fork gets it: `tools/build_core.sh:87` copy and `ci/bits.py:36` `REPORTS`
 gain `utilization_hier_synth.rpt` (section 12). Local checks before every push: Verilator `--lint-only` of the exact list

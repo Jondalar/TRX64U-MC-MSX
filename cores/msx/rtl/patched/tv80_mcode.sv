@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the 44 outputs declared logic (Vivado refuses a bare output driven in an always block); see tv80_mcode.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): the 44 outputs declared logic (Vivado refuses a bare output driven in an always block); see tv80_mcode.sv.diff
 //
 // Z80 compatible microprocessor core
 //

@@ -12,7 +12,8 @@
 #   5  every stub is needed: the list without it does not elaborate and Verilator names the module it misses (so no vendored file defines it)
 #   6  the OOC measurement variants of measure/variants.tcl (build.tcl runs them in Vivado): each one, with its defines, entries left out and stubs added,
 #      elaborates under Verilator as msx_top; every entry it leaves out is in the list, every stub of measure/stub/ is used by a variant; controls: the same
-#      without its stubs does not elaborate, the NO_TC define reaches the package
+#      without its stubs (or lever copies) does not elaborate, the three defines reach the package; the lever copies of measure/lever/ have their .diff and dated
+#      first line (step 1), XDC files named by a variant exist, nothing of measure/ is in the rtl list
 #   7  controls: a copy with one byte changed, a .mem with one byte changed, a diff that no longer applies, a list without msx_package.sv, a duplicate
 #      definition: each must turn its check red
 # Needs verilator (5.x), python3, patch. Run from anywhere:  cores/msx/sim/lint.sh
@@ -52,10 +53,17 @@ while IFS= read -r d; do
   if patch -s -F0 -o "$W/applied" "$V/$orig" < "$d" > "$W/patch.log" 2>&1 && cmp -s "$W/applied" "$copy"; then
     n=$((n + 1))
   else bad "${d#"$CORE"/}: the diff applied to vendor/msx_mister/rtl/$orig is not ${copy#"$CORE"/}"; fi
-done < <(find "$CORE/rtl" -name '*.diff' | sort)
+done < <(find "$CORE/rtl" "$CORE/measure/lever" -name '*.diff' | sort)
 [ "$n" -gt 0 ] && ok "$n diffs reproduce their copies (applied to the vendored files)"
 # every patched copy has a diff
-for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
+# every copy (also the measurement levers) carries its dated modification notice as the first line
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv; do
+  head -1 "$c" | grep -q -E '^// Modified [0-9]{4}-[0-9]{2}-[0-9]{2} for TRX64U-MC-MSX \((GPL-3\.0 section 5\(a\)|modification notice, Wallner'"'"'s licence)' || bad "${c#"$CORE"/}: the first line is not the dated modification notice"
+done
+# nothing of measure/ is in the list the published bitstream is built from
+if grep -q -E '^measure/' "$W/list"; then bad "core.toml rtl names a file under measure/ (it would enter the bitstream)"; else ok "no file of measure/ is in the rtl list of core.toml"; fi
+printf 'measure/lever/x.sv\n' | grep -q -E '^measure/' && expect_fail "an rtl entry under measure/ is noticed"
 
 # ---- 2: the .mem files
 n=0
@@ -138,13 +146,14 @@ import re, sys
 core, files = sys.argv[1], sys.argv[2]
 txt = open(core + "/measure/variants.tcl").read()
 txt = "\n".join(l for l in txt.split("\n") if not l.lstrip().startswith("#"))
-for m in re.finditer(r"^variant\s+(\S+)\s+\{([^}]*)\}\s+\{([^}]*)\}\s+\{([^}]*)\}", txt, re.M):
-    name, defs, drop, add = m.group(1), m.group(2).split(), m.group(3).split(), m.group(4).split()
-    print("%s|%s|%s|%s" % (name, " ".join(defs), " ".join(drop), " ".join(add)))
+for m in re.finditer(r"^variant\s+(\S+)\s+\{([^}]*)\}\s+\{([^}]*)\}\s+\{([^}]*)\}(?:\s+\{([^}]*)\})?", txt, re.M):
+    name, defs, drop, add, xdc = m.group(1), m.group(2).split(), m.group(3).split(), m.group(4).split(), (m.group(5) or "").split()
+    print("%s|%s|%s|%s|%s" % (name, " ".join(defs), " ".join(drop), " ".join(add), " ".join(xdc)))
 PY
 [ -s "$W/variants" ] || bad "measure/variants.tcl has no variant"
-used=""
-while IFS='|' read -r vn vdefs vdrop vadd; do
+used=""; usedx=""
+xdc_ok() { [ -f "$CORE/$1" ] && grep -q set_property "$CORE/$1"; }
+while IFS='|' read -r vn vdefs vdrop vadd vxdc; do
   [ -n "$vn" ] || continue
   : > "$W/vfiles"
   for f in $vdrop; do grep -q -x -F "$CORE/$f" "$W/files" || bad "variant $vn leaves out $f, which is not in the rtl list"; done
@@ -153,22 +162,26 @@ while IFS='|' read -r vn vdefs vdrop vadd; do
     [ "$skip" = 1 ] || echo "$f" >> "$W/vfiles"
   done < "$W/files"
   for f in $vadd; do [ -f "$CORE/$f" ] && echo "$CORE/$f" >> "$W/vfiles" || bad "variant $vn adds $f, which is not there"; used="$used $f"; done
+  for x in $vxdc; do xdc_ok "$x" && usedx="$usedx $x" || bad "variant $vn names the XDC $x, which is not there or sets no property"; done
   dflags=(); for d in $vdefs; do dflags+=("-D$d"); done
   # shellcheck disable=SC2046
-  if verilator "${VOPT[@]}" "${dflags[@]}" $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
+  if verilator "${VOPT[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
   else head -20 "$W/var-$vn.log"; bad "variant $vn does not elaborate"; fi
   if [ -n "$vadd" ]; then
     grep -v -F -x -f <(for f in $vadd; do echo "$CORE/$f"; done) "$W/vfiles" > "$W/vfiles_nostub"
     # shellcheck disable=SC2046
-    if verilator "${VOPT[@]}" "${dflags[@]}" $(tr '\n' ' ' < "$W/vfiles_nostub") > "$W/varns-$vn.log" 2>&1; then bad "control: variant $vn without its stubs elaborates"
+    if verilator "${VOPT[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles_nostub") > "$W/varns-$vn.log" 2>&1; then bad "control: variant $vn without its stubs elaborates"
     else expect_fail "variant $vn without its stubs does not elaborate"; fi
   fi
 done < "$W/variants"
+xdc_ok measure/lever/not_there.xdc && bad "control: a missing XDC passes" || expect_fail "a variant naming a missing XDC is noticed"
+for x in "$CORE"/measure/lever/*.xdc; do case " $usedx " in *" measure/lever/$(basename "$x") "*) ;; *) bad "measure/lever/$(basename "$x") is used by no variant";; esac; done
+for s in "$CORE"/measure/lever/*.sv; do case " $used " in *" measure/lever/$(basename "$s") "*) ;; *) bad "measure/lever/$(basename "$s") is used by no variant";; esac; done
 for s in "$CORE"/measure/stub/*.sv; do case " $used " in *" measure/stub/$(basename "$s") "*) ;; *) bad "measure/stub/$(basename "$s") is used by no variant";; esac; done
-# the defines reach the package: preprocessed with them N_OPLL is 1 and N_TC8566AF 0, without them 2 and 1
-pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int N_(OPLL|TC8566AF) ' | sed -E 's/.*N_([A-Z0-9]+) *= *([0-9]+).*/\1=\2/' | tr '\n' ' '; }
-if [ "$(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC)" = "OPLL=1 TC8566AF=0 " ] && [ "$(pk)" = "OPLL=2 TC8566AF=1 " ]; then ok "MSX_V_OPLL1 sets N_OPLL 1, MSX_V_NO_TC sets N_TC8566AF 0 (without them 2 and 1)"
-else bad "the variant defines do not set N_OPLL / N_TC8566AF in rtl/msx_package.sv ($(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC) / $(pk))"; fi
+# the defines reach the package: preprocessed with them N_OPLL is 1, N_TC8566AF 0, N_SCC 1, without them 2, 1 and 2
+pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int N_(OPLL|SCC|TC8566AF) ' | sed -E 's/.*N_([A-Z0-9]+) *= *([0-9]+).*/\1=\2/' | tr '\n' ' '; }
+if [ "$(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC -DMSX_V_SCC1)" = "OPLL=1 SCC=1 TC8566AF=0 " ] && [ "$(pk)" = "OPLL=2 SCC=2 TC8566AF=1 " ]; then ok "MSX_V_OPLL1 sets N_OPLL 1, MSX_V_NO_TC N_TC8566AF 0, MSX_V_SCC1 N_SCC 1 (without them 2, 1 and 2)"
+else bad "the variant defines do not set N_OPLL / N_SCC / N_TC8566AF in rtl/msx_package.sv ($(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC -DMSX_V_SCC1) / $(pk))"; fi
 
 # ---- 7: controls
 cp "$CORE/rtl/msx_package.sv" "$W/pkg_changed.sv"; printf ' ' >> "$W/pkg_changed.sv"

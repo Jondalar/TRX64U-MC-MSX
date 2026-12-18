@@ -228,14 +228,14 @@ Changed copies
 
 def changed_copies():
     """one entry per modified copy (cores/msx/rtl/msx_package.sv and rtl/patched/*.sv): read from the copy and its .diff, never typed here. The text
-    is the copy's own first line, the GPL-3.0 section 5(a) notice: `// Modified <date> for TRX64U-MC-MSX (GPL-3.0 section 5(a)): <what>; see <x>.diff`"""
+    is the copy's own first line, the modification notice (GPL-3.0 section 5(a), or Wallner's licence for the two tv80 files): `// Modified <date> for TRX64U-MC-MSX (GPL-3.0 section 5(a)): <what>; see <x>.diff`"""
     import glob
     rtl = os.path.join(CORE, "rtl")
     copies = sorted([os.path.join(rtl, "msx_package.sv")] + glob.glob(os.path.join(rtl, "patched", "*.sv")), key=lambda p: os.path.basename(p))
     out = ["%d copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays" % len(copies),
-           "unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is the notice of GPL-3.0 section 5(a),",
+           "unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is its modification notice (GPL-3.0 section 5(a) for the GPL copies),",
            "with the date; the diff carries it. Each copy keeps the licence of its original.", ""]
-    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \(GPL-3\.0 section 5\(a\)\): (.+); see (\S+)\.diff$")
+    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \((?:GPL-3\.0 section 5\(a\)|modification notice, Wallner's licence)\): (.+); see (\S+)\.diff$")
     for c in copies:
         txt = open(c, encoding="utf-8").read()
         m = pat.match(txt.split("\n", 1)[0])

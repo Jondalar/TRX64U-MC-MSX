@@ -1,7 +1,7 @@
 --- a/package.sv
 +++ b/msx_package.sv
 @@ -1,3 +1,4 @@
-+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL, N_SCC and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
  // package
  //
  // Copyright (c) 2023-2026 Molekula
@@ -25,16 +25,16 @@
  
  interface clock_bus_if(
      input     clk,
-@@ -378,6 +385,8 @@
+@@ -377,6 +384,8 @@
+ endinterface
  
  package MSX;
- 
-+    import MSX_TYPES::*;
 +
++    import MSX_TYPES::*;
+ 
      // One-directional bundles (driver -> readers) between slots, mappers and devices.
      // Inactive values are neutral for the wired-AND / OR merge (*_merge below).
-     typedef struct packed {
-@@ -611,29 +620,38 @@
+@@ -611,29 +620,42 @@
      localparam logic [27:0] DDR3_INFO     = 28'h4000000;   //  4 kB  configuration report, read by the HPS
      localparam logic [26:0] ROM_MAX       = 27'h1000000;   // larger ROM: ERR_ROM_TOO_BIG
  
@@ -49,16 +49,19 @@
      // per type). Values = what the machine XMLs and the OSD cartridges need, see
      // doc/pocty-zarizeni.md. memory_upload stops a configuration needing more copies with
      // ERR_DEVICE_MISSING, one needing a device type with no copy with ERR_MISSING_SOURCE.
--    localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
--    localparam int N_OPM          = 1;      // 0..3
 +`ifdef MSX_V_OPLL1
 +    localparam int N_OPLL         = 1;      // measurement variants (cores/msx/measure/variants.tcl): one OPLL
 +`else
-+    localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
+     localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
+-    localparam int N_OPM          = 1;      // 0..3
 +`endif
 +    localparam int N_OPM          = 0;      // 0..3  none: dev_opm is a stub (cores/msx/rtl/stub)
++`ifdef MSX_V_SCC1
++    localparam int N_SCC          = 1;      // measurement variants: one SCC
++`else
      localparam int N_SCC          = 2;      // 0..2
 -    localparam int N_PSG          = 2;      // 0..3  system + Yamanooto
++`endif
 +    localparam int N_PSG          = 1;      // 0..3  system (the second copy is for the Yamanooto, a stub)
      localparam int N_DAC          = 2;      // 0..3  Synthesizer ROM in A and B
      localparam int N_LATCH_PORT   = 3;      // 0..3  Zemina90 ROM in A and B, Frael Bruc 100 port 90h

@@ -15,6 +15,12 @@
 #     that fails makes the run red at the end (after the flat flow, so the bitstream log is there); the others still run.
 #  2. Then tools/build_core.tcl, unchanged, sourced at global level (it sets `bdir`, `stop` as globals that impl_pass reads, and `return`s at TRX_STOP synth).
 #  3. After it, the OOC table is appended to $bdir/utilization.rpt (which the entry bit-<id>-<key> publishes), and an OOC failure makes the run red.
+#     The lever run (docs/specs/msx-architecture.md 6.5.2): variants may name XDC files (5th field of variants.tcl, read before synth_design) and patched copies
+#     under measure/lever/ (never in the `rtl` list: nothing of measure/ is in the bitstream).
+#  4. Host switches (6.5.2): after the flat flow, with its numbers taken (post-route `report_utilization -hierarchical -hierarchical_depth 4`), the flat flow's
+#     own file tools/build_core.tcl is sourced again, three times, with TRX_STOP=synth, another TRX_BUILD and TRX_FEATURES/TRX_DEFS changed (no JTAG debug master;
+#     NO_NET; both): the host top with the example's layer2, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
+#     The synthesis summaries and hierarchical reports of those and of the base are appended to utilization.rpt, a `=== HOSTSWITCH` line each.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
 # ci/keys.py but it is part of cores/msx/ outside app/, sim/, logo/, so a change here moves the key.
 set msx_part  xc7a50tfgg484-1
@@ -51,7 +57,7 @@ proc msx_numbers {rpt} {
 }
 
 # one OOC synthesis of msx_top; returns {ok text}: the utilization text, or the error message
-proc msx_ooc {tag mode files {defs {}}} {
+proc msx_ooc {tag mode files {defs {}} {xdcs {}}} {
   set rc [catch {
     create_project -in_memory -part $::msx_part
     set_property target_language Verilog [current_project]
@@ -60,6 +66,7 @@ proc msx_ooc {tag mode files {defs {}}} {
     } else {
       msx_read $files
     }
+    foreach x $xdcs { puts "=== XDC for $tag: $x"; read_xdc $x }
     if {[llength $defs]} {
       synth_design -mode out_of_context -top msx_top -part $::msx_part -verilog_define $defs
     } else {
@@ -127,7 +134,7 @@ if {$msx_ooc_failed} {
 } else {
   source $msx_cdir/measure/variants.tcl
   foreach v $msx_variants {
-    lassign $v vname vdefs vdrop vadd
+    lassign $v vname vdefs vdrop vadd vxdc
     set vf {}
     foreach f $msx_rel {
       if {[lsearch -exact $vdrop $f] >= 0} continue
@@ -135,8 +142,10 @@ if {$msx_ooc_failed} {
     }
     foreach f $vdrop { if {[lsearch -exact $msx_rel $f] < 0} { puts "=== VARIANT $vname: `rtl` has no entry $f" ; lappend msx_variant_failed "$vname: $f not in rtl" } }
     foreach f $vadd { lappend vf $msx_cdir/$f }
-    puts "=== VARIANT $vname: [llength $vf] files, defines {$vdefs}, left out [llength $vdrop], added [llength $vadd]"
-    foreach {ok res} [msx_ooc $vname one_by_one $vf $vdefs] {}
+    set vx {}
+    foreach f $vxdc { lappend vx $msx_cdir/$f }
+    puts "=== VARIANT $vname: [llength $vf] files, defines {$vdefs}, left out [llength $vdrop], added [llength $vadd], xdc [llength $vxdc]"
+    foreach {ok res} [msx_ooc $vname one_by_one $vf $vdefs $vx] {}
     if {$ok} {
       puts $res
       append msx_variant_text "\n\n$res"
@@ -158,6 +167,50 @@ if {$msx_ooc_failed} {
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
 
+# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then three more synthesis-only passes of the same host top
+set msx_host_text ""
+set msx_host_failed {}
+proc msx_synth_numbers {rptfile} {
+  if {![file exists $rptfile]} { return "no report" }
+  set fh [open $rptfile r]; set t [read $fh]; close $fh
+  return [msx_numbers $t]
+}
+if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
+  catch {
+    set h [report_utilization -hierarchical -hierarchical_depth 4 -return_string]
+    append msx_host_text "\n\n=== FLAT post-route hierarchical (depth 4), features [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}] defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]\n$h"
+  }
+  set base_syn [msx_synth_numbers $msx_bdir/utilization_synth.rpt]
+  puts "=== HOSTSWITCH base (as published, synthesis): $base_syn"
+  append msx_host_text "\n=== HOSTSWITCH base (as published, synthesis): $base_syn\n"
+  if {[file exists $msx_bdir/utilization_hier_synth.rpt]} {
+    set fh [open $msx_bdir/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH base: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
+  }
+  foreach k {STOP FEATURES DEFS BUILD} { set msx_env_saved($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
+  foreach {hname hfeat hdefs} {nojtag none {} nonet jtag NO_NET nojtag_nonet none NO_NET} {
+    catch {close_design}; catch {close_project}
+    set ::env(TRX_STOP) synth
+    set ::env(TRX_FEATURES) $hfeat
+    set ::env(TRX_DEFS) $hdefs
+    set ::env(TRX_BUILD) build_msx_hostsw_$hname
+    puts "=== HOSTSWITCH $hname: features {$hfeat} defs {$hdefs}: host top synthesis only"
+    set hrc [catch {source ../tools/build_core.tcl} hmsg]
+    if {$hrc == 0 || $hrc == 2} {
+      set nums [msx_synth_numbers build_msx_hostsw_$hname/utilization_synth.rpt]
+      puts "=== HOSTSWITCH $hname (synthesis): $nums"
+      append msx_host_text "\n=== HOSTSWITCH $hname (features {$hfeat} defs {$hdefs}; synthesis): $nums\n"
+      if {[file exists build_msx_hostsw_$hname/utilization_hier_synth.rpt]} {
+        set fh [open build_msx_hostsw_$hname/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH $hname: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
+      }
+    } else {
+      puts "=== HOSTSWITCH $hname FAILED: $hmsg"
+      lappend msx_host_failed "$hname: $hmsg"
+    }
+  }
+  foreach k {STOP FEATURES DEFS BUILD} { set ::env(TRX_$k) $msx_env_saved($k) }
+  catch {close_design}; catch {close_project}
+}
+
 # the OOC table into the report the entry publishes
 if {$msx_ooc_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
   set fh [open $msx_bdir/utilization.rpt a]
@@ -166,6 +219,13 @@ if {$msx_ooc_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
   puts $fh $msx_variant_text
   close $fh
 }
+if {$msx_host_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
+  set fh [open $msx_bdir/utilization.rpt a]
+  puts $fh "\n\n########## host switches (cores/msx/build.tcl) ##########"
+  puts $fh $msx_host_text
+  close $fh
+}
 if {$msx_flat_rc != 0} { return -options $msx_flat_opts $msx_flat_msg }
+if {[llength $msx_host_failed]} { puts "=== HOSTSWITCH: passes failed (measurement only, the run stays green): [join $msx_host_failed { | }]" }
 if {[llength $msx_variant_failed]} { error "cores/msx/build.tcl: variants did not synthesize: [join $msx_variant_failed { | }]" }
 if {$msx_ooc_failed} { error "cores/msx/build.tcl: msx_top did not synthesize out of context: [join $msx_ooc_errors { | }]" }

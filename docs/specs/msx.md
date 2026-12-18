@@ -251,7 +251,7 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 In the order the work needs them. None is decided.
 1. Before WP3a, ESE licence terms (no commercial use) against GPL-3.0 §10/§12 in one bitstream. Q1 was answered without this conflict being named.
 2. Before WP3a, how published bitstreams carry the licence notices.
-3. Before WP5, the cut ladder with the P3 numbers (design 6.3), one cut at a time.
+3. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A-F of design 6.5.4, then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
 4. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
 5. Before WP19, whether savestates (P14) stay in scope.
 6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
@@ -295,7 +295,9 @@ In the order the work needs them. None is decided.
 
   Top blocks, `full`: TV80a 3,084, `memory_upload` 4,120, TC8566AF 3,721, WD2793 1,523, `fdd` 1,250, V99 2,139, OPLL x2 1,842, SCC x2 919, `nvram` 1,613. Shell not in these numbers (design 2.4 estimates +2.0k..3.5k), nor the OOC-against-flat factor (review: 0.92-0.98).
   Tiles with host and shell, best case (every RAMB18 pairs, also across host and core): `full` 76, `msx1` 55, `msx2_wd` 74, `msx2_tc` 74 of 75. Usable whole tiles beside the host: 43 certain (the host's 15 RAMB18 alone), 50 if they pair. Without pairing between host and core, `msx2_*` need 81.
-  Not matching the design: `msx1` has 20 RAMB36 (VRAM 16, not 32: the unused `vram_hi` is swept), so the 16 KiB patch saves 12 more, not 28; stubbing the TMS makes the V99 452 LUT larger (2,139 to 2,591). Details design 6.2. No fit decision is drawn: Alex's.
+  Not matching the design: `msx1` has 20 RAMB36 (VRAM 16, not 32: the unused `vram_hi` is swept), so against the full set's 32 the 16 KiB patch (not built) saves 28 RAMB36, of which the measured `msx1` already shows 16 and the patch adds 12; stubbing the TMS makes the V99 452 LUT larger (2,139 to 2,591). Details design 6.2. No fit decision is drawn: Alex's.
+
+**Lever run (built 2026-12-18, not yet run).** 14 lever variants (N1-N5 each, the four bases with all no-loss levers, L1, L4-L7), the XDC field, `MSX_V_SCC1`, `measure/lever/` with diffs (checked by `test_vendor.cc` S1.7), stubs `tape`/`flash`/`keyboard`/`fdd`; host switches measured by extra synthesis passes in `build.tcl` (no `core.toml` change, no pre-release of measurement-only content; `features = ""` would not have switched JTAG off, design 6.5.2). Numbers follow with the run.
 
 **Way of working (Alex, 2026-12-17).**
 - The session orchestrates. Agents by role: Architect Opus, Coder Sonnet, Reviewer Opus, Doku Sonnet.

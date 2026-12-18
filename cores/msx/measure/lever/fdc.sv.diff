@@ -1,0 +1,16 @@
+--- a/msx/devices/fdc.sv
++++ b/fdc.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a); measurement lever N4, never in the bitstream): the WD2793's density tied to MFM; see fdc.sv.diff
+ // virtual FDC device
+ //
+ // Copyright (c) 2025-2026 Molekula
+@@ -53,7 +54,7 @@
+                .cpu_bus(cpu_bus),
+                .model(model),
+                .floppy_drive_en(floppy_drive_en),
+-               .density(io_device[DEV_WD2793][i].param[5]),
++               .density(1'b0),
+                .FDD_bus(wd_bus),
+                .cs(cs_dev),
+                .data(wd_data),
