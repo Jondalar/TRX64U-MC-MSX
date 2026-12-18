@@ -3,10 +3,11 @@
 // Names, generics and ports are those of the instances in the vendored tree (nvram.sv:156, system_memory.sv:214, keyboard.sv:73-92,
 // msx_system.sv:385-400, track_buffer.sv:143). `mem_name` names a RAM for Altera's in-system editor and has no use here.
 //
-// Read: the address is registered at the clock edge and the memory is read behind that register (altsyncram without an output register).
+// Read, spram: the address is registered at the clock edge and the memory is read behind that register (altsyncram without an output register);
+// dpram: the output register of each port is written in the same clock, which is the same one-clock latency.
 // A read after a write of the same address gives the new data (WRITE_FIRST); a read of the other port at the same address during a write is
-// not defined, as in altsyncram. One write port per array: spram one, dpram two (one per port, each its own data and enable, in one process),
-// which is true dual port, so at most 36 bits a port at any depth (docs/upstream skill c64u-gateware, section 3).
+// not defined, as in altsyncram. spram has one write port, dpram two (one per port, each its own data, enable and process), which is true
+// dual port, so at most 36 bits a port at any depth (docs/upstream skill c64u-gateware, section 3).
 //
 // Initial contents: zero, or the file of `mem_init_file`. Upstream names Altera .mif files; the build reads $readmemh files made from them by
 // app/tools/mif2mem.py (rtl/gen/kbd.mem, kbd_pc.mem, regenerated and compared by sim/lint.sh). The path is relative to the working directory of
@@ -63,14 +64,13 @@ module dpram #(
     input      [addr_width-1:0]    address_a,
     input      [data_width-1:0]    data_a,
     input                          wren_a,
-    output     [data_width-1:0]    q_a,
+    output reg [data_width-1:0]    q_a,
     input      [addr_width-1:0]    address_b,
     input      [data_width-1:0]    data_b,
     input                          wren_b,
-    output     [data_width-1:0]    q_b
+    output reg [data_width-1:0]    q_b
 );
     logic [data_width-1:0] mem [0:(1 << addr_width) - 1];
-    logic [addr_width-1:0] raddr_a, raddr_b;
 
     generate
         if (mem_init_file == "") begin : g_init
@@ -80,19 +80,27 @@ module dpram #(
         end
     endgenerate
 
-    always_ff @(posedge clock) begin
-        if (wren_a) mem[address_a] <= data_a;
-        if (wren_b) mem[address_b] <= data_b;
-        raddr_a <= address_a;
-        raddr_b <= address_b;
+    // one process a port, the output register written with the write data in a write cycle (WRITE_FIRST): the form Vivado reads as a true dual port
+    // RAM template (the vendored matsushita.sv:117-130 and rtc.sv ram_v are recognised in the run log). Both ports in one process, with the read
+    // behind a registered address, was not: Vivado dissolved it into registers (run 50212652166: track_dpram 190k LUT, nvram buffer 8.9k LUT).
+    always @(posedge clock) begin
+        if (wren_a) begin
+            mem[address_a] <= data_a;
+            q_a            <= data_a;
+        end else q_a <= mem[address_a];
     end
-    assign q_a = mem[raddr_a];
-    assign q_b = mem[raddr_b];
+    always @(posedge clock) begin
+        if (wren_b) begin
+            mem[address_b] <= data_b;
+            q_b            <= data_b;
+        end else q_b <= mem[address_b];
+    end
 endmodule
 
 // Two widths: the memory is organised by the narrower port; the wider port reads and writes RATIO consecutive words (lane k at bits
 // [k*narrow +: narrow], lowest address first), written lane by lane with constant indices. No file of the vendored tree instantiates it
-// (grep of rtl/: spram, dpram only); it is here because docs/specs/msx-architecture.md 1.3 names it, and is elaborated by sim/lint.sh.
+// (grep of rtl/: spram, dpram only); it is here because docs/specs/msx-architecture.md 1.3 names it, and is elaborated by sim/lint.sh. Both ports are in one
+// process here, the form Vivado did not infer for dpram (run 50212652166): split it as dpram is before the first instance.
 module dpram_dif #(
     parameter int    addr_width_a  = 8,
     parameter int    data_width_a  = 8,
