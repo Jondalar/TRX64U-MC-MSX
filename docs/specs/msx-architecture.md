@@ -1,7 +1,8 @@
 # MSX core: architecture and work breakdown (`cores/msx/`)
 
 **Status:** PROPOSED by the Architect, 2026-12-17, revised the same day after the review `docs/specs/msx-architecture-review.md`
-(dispositions in section 10). Input to `docs/specs/msx.md` (D1-D4, Q1-Q6). Nothing built.
+(dispositions in section 10). Input to `docs/specs/msx.md` (D1-D4, Q1-Q6). Revised 2026-12-18 with the first measurement: fit in 6.1 and 6.5,
+decision order in 8, packages in 9.
 **Evidence:** file:line of code read. Upstream paths are MSX_MiSTer `0aac8a51d36db9fb8ea3cf8cafa68131946982bb` (`rtl/...`, `tools/...`,
 `MSX.sv` at its root), host paths this fork's (`blocks/host/...`, `tools/...`, `ci/...`), SDK paths the pinned 0.6.5 (`.sdk/trx64-sdk-0.6.5/...`).
 The step-1 Vivado entry `bit-msx-47b268e228b57685` (`reports.tar.gz`) was read for the measured baseline. Comments are not evidence;
@@ -19,8 +20,8 @@ section 11 lists those found wrong.
    write-combining. The staging port is upstream's `ddram.sv`, unchanged, on the machine clock, behind an Avalon adapter (3.5).
 4. **The app is MiSTer's ARM side**: it builds the machine and firmware packs in DDR2 staging and downloads them as `ioctl_download`
    does; it speaks Main_MiSTer's NV protocol on `hps_ext_*` and serves every block device (FDD, SRAM) from the SD card (4.5).
-5. **The full scope does not fit one bitstream by estimate, probably not two** (section 6). P3 measures every block and every split in
-   one builder run (OOC variants in our own `cores/msx/build.tcl`, 2.5); then each cut is one decision for Alex with numbers.
+5. **Measured: no variant fits as upstream wrote it, not even MSX1** (6.1, 6.5). The levers that lose nothing leave MSX1 near the line and
+   MSX2/2+ 4-6k LUT over; every MSX2/2+ option needs our own, smaller implementations of four upstream parts (6.5.3). The option is Alex's (6.5.4).
 
 ---
 
@@ -64,7 +65,8 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
 ### 1.3 Changed copies, stubs, generated files
 
 - **14 changed copies**, each with its `.diff`, each with a first line "Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): ...; see <name>.diff" (the diff carries it;
-  `make_notice.py` writes the list of NOTICE from these lines). The reasons are four: our parameters, three Vivado refusals, the shell's ports, a one-line fix.
+  `make_notice.py` writes the list of NOTICE from these lines). The two `tv80` copies are under Wallner's licence, not the GPL: their line is a plain modification notice without
+  "GPL-3.0 section 5(a)" (WP2 fix check F2; `rtl/patched/tv80.sv` and `tv80_mcode.sv` still carry the GPL wording and are corrected with their diffs). The reasons are four: our parameters, three Vivado refusals, the shell's ports, a one-line fix.
   - `cores/msx/rtl/msx_package.sv`: `package.sv` with the parameters of 2.2, and the enum types in `package MSX_TYPES` (a package must not name `$unit`: Synth 8-10854).
     `N_OPLL` and `N_TC8566AF` follow `MSX_V_OPLL1` / `MSX_V_NO_TC` for the measurement variants (6.2). Both declare `package MSX`; only ours is in `rtl`.
   - `rtl/patched/fdc_package.sv` and its five users `receive.sv`, `transmit.sv`, `tc8566af.sv`, `wd279x_demodulator.sv`, `wd279x_modulator.sv`: `package FDC` becomes
@@ -254,8 +256,8 @@ shell, the interface-array ports (`msx_system.sv:44-45`) and the packages comes 
 `synth_design -verilog_define`; a device that a variant removes is replaced by an idle module of the same name and ports in `measure/stub/` (the not-enabled output values of the original). Each variant prints
 `=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP .. BRAMtiles ..`, its summary and its hierarchical table into `vivado.log` and `utilization.rpt` (and `utilization_ooc_<name>.rpt`), and a
 `=== VARIANT TABLE` of all of them. A variant that does not synthesize makes the run red after the flat flow. Everything under `cores/msx/measure/` is keyed, so the builder runs it. The flat flow is untouched.
-`sim/lint.sh` step 6 elaborates each variant with Verilator, with a control (the same without its stubs fails) and checks that the defines reach the package. Not built: the lever variants of 6.3 step 0 (`no_r800`, `ROM_STYLE`,
-`N_SCC = 1`), the host switches run.
+`sim/lint.sh` step 6 elaborates each variant with Verilator, with a control (the same without its stubs fails) and checks that the defines reach the package. Not built yet: the lever run of 6.5.2 (lever variants, the XDC field, the host switches
+in the flat flow, the flat hierarchical table).
 
 Rejected: a failing-on-purpose build as the plan (only one configuration per run); a pull request first (it would block P3 on upstream). Requested of core-example all the same, so every fork gets it: `tools/build_core.sh:87` copy and `ci/bits.py:36` `REPORTS`
 gain `utilization_hier_synth.rpt` (section 12). Local checks before every push: Verilator `--lint-only` of the exact list
@@ -502,16 +504,19 @@ an ack after 2 s (nothing loaded) and EXIT with the AUTO limits (the FDC-busy sa
 
 ## 6. Fit strategy
 
-### 6.1 Verdict
+### 6.1 Verdict (2026-12-18, measured; the estimate of 2.4 is history)
 
-- **The full scope (252 machines, every in-scope device) does not fit one bitstream** by estimate: the core side needs 19,400-29,500 LUT
-  and the headroom to the best routed total is 15,214 (2.4). D2's condition ("unless MSX1 and MSX2+ cannot share one") is met by estimate.
-- **What a split buys:** MSX1 drops the V99, TC8566AF, the machine OPLL and the MSX2 devices; MSX2/2+ drops only `vdp18`. The parts that make
-  MSX2/2+ large (CPU, V99, loader, slots and mappers) are needed by every MSX2 machine, so no grouping of machines shrinks them.
-- **Covering all 252 is possible only if P3 lands in the lower third of the estimates**, and then with at least three bitstreams and
-  feature cuts. At the middle of the estimates MSX1 is ~2,200 LUT over and MSX2/2+ ~5,000 over in every split by machines; then the only
-  way left is a smaller implementation of upstream parts (a patched or rewritten `memory_upload`, slots and mapper set), which leaves D1's
-  "vendored unchanged" and is Alex's.
+- **Nothing fits as upstream wrote it** (6.5.1): with the shell and the OOC-to-flat range, `msx1` is 1.5k-5.0k LUT over the 15,214 of
+  headroom, `msx2_wd` 4.2k-8.0k, `msx2_tc` 6.4k-10.3k, `full` 8.6k-12.8k. Block RAM: `msx1` fits; MSX2/2+ only if the host's RAMB18 pair; `full` is over.
+  D2's condition is met by measurement.
+- **The levers that lose nothing** (6.5.2: CPU register file as RAM, R800 out, ROMs in LUTs, MFM only in the disk chain, two head-seek units,
+  JTAG debug master off in release builds) save 2.0k-3.1k. Then `msx1` is ~1.0k over at the middle of the range (fits at its low end) and
+  MSX2/2+ stays 3.9k-5.6k over. Small lossy levers (SCC, Ethernet, cassette, flash cartridges) add ~2.1k: enough for MSX1, not for MSX2/2+.
+- **Every MSX2/2+ option needs step 4** (6.5.3): the app builds the machine tables instead of `memory_upload`, the app saves SRAM instead of
+  the NV protocol, the app translates keys, the disk chain works at sector level. With it, MSX2/2+ with both FDCs fits one bitstream at the
+  middle of the range, and all 252 machines in one only at the middle or better. Splitting by machines does not replace it: the parts that
+  make MSX2/2+ large (CPU, V99, loader, NV) are in every MSX2 machine.
+- The options and their costs are 6.5.4; the choice is Alex's (decision 3). The lever run (6.5.2) comes first.
 
 ### 6.2 Estimated core-side LUT per variant (P3 measures each, 2.5)
 
@@ -542,30 +547,27 @@ The `full` run adds 3 LUT to the WP2 run (24,378): the patched copies changed no
 
 Block RAM tiles, counted with the host (17 RAMB36 + 15 RAMB18) and the shell (cache data 4 + writer 2 RAMB36, tags 1 RAMB18), RAMB36 + RAMB18 / 2 (a tile is one RAMB36 or two RAMB18): `full` 76, `msx1` 55, `msx2_wd` 74, `msx2_tc` 74 of 75, **if every RAMB18 pairs, also across host and core**.
 Usable whole tiles beside the host: 75 - 17 = 58 minus the RAMB18 tiles: 43 if the host's 15 RAMB18 sit alone (certain), 50 if they pair. Without any pairing between host and core (core and shell RAMB18 only pair among themselves) `msx2_wd`/`msx2_tc` need 59 + 15 + 7 = 81.
-The measured numbers are not drawn into a fit decision here; the factor of the review (0.92-0.98 for OOC against flat) and the shell (+2.0k..3.5k) are not applied.
+The fit drawn from these numbers (shell, OOC-to-flat range, levers) is 6.5.
 
 **Against the estimates above:** all three measured variants lie inside their low .. high ranges, near the middle of `msx2_wd_opll1` (16,200 .. 24,300 core side: 19,613 before the shell) and in the lower half of `msx2_tc_opll1`'s. What did not match:
-- `msx1` has 20 RAMB36, not the 16 KiB-VRAM case of 1.3 item 3: without the patched VRAM depth the unused `vram_hi` is swept, VRAM is 16 RAMB36 (`vram_lo`, 64 K x 8); the patch (not built) would bring it to 4, so it saves 12 beyond what is measured here, not 28 against the full set's 32.
-- Stubbing the TMS makes the V99 larger by 452 LUT (2,139 -> 2,591): the shared VRAM bus lost its merge and its constants. The saving of the TMS is 584 LUT in the WP2 table and ~130 net.
+- `msx1` has 20 RAMB36, not the 16 KiB-VRAM case of 1.3 item 3: without the patched VRAM depth the unused `vram_hi` is swept, so VRAM is 16 RAMB36 (`vram_lo`, 64 K x 8).
+  Against the full set's 32, the depth patch (not built) brings VRAM to 4 RAMB36, a saving of 28 (6.4): 16 of them the measured `msx1` already shows, the patch adds 12.
+  With host and shell: 55 tiles measured, 43 with the patch.
+- Stubbing the TMS makes the V99 larger by 452 LUT (2,139 -> 2,591), all of it in `VDP_i`'s own logic (5 -> 462; its sub-blocks within 15 LUT). The TMS row is 584 LUT; removing it saves ~130-150 net.
 
 ### 6.3 The ladder
 
 Order: measure, then cuts that lose nothing, then cuts that lose a feature, then splits; each step re-measured; each feature cut and each
 split one question to Alex with the numbers.
-0. **Measure** (WP4): all variants of 6.2 plus the lever variants below, OOC, in one builder run; the host's own blocks from the flat run.
-1. **No loss (my decisions):** R800 paths out of `msx_cpu`/`tv80a` (patched copies; no in-scope machine has an R800); `eseRam` stubbed
-   (done in 1.3); writer line buffer and VDP buffers placed where the BRAM/LUT balance is best.
-2. **Feature levers (Alex, one at a time):** `N_OPLL = 1` (FM-PAC together with built-in MSX-MUSIC stops); host switches in our `core.toml`:
-   `features` without `jtag` (no JTAG debug master: `NO_JTAG_DBG`, `build_core.tcl:32-37`), `defs = "NO_NET"` (no network: `top.v:126,780`);
-   keyboard character mode; `N_SCC = 1`; cartridge types of decision 1 (8).
-3. **Splits (Alex):** by generation (MSX1 | MSX2/2+), then by FDC type inside MSX2/2+ (WD2793 or none | TC8566AF), or MSX2 without OPLL |
-   MSX2+ — whichever measured set covers all 252 with the fewest bitstreams.
-4. **Still over:** smaller implementations of upstream parts, or machines left out. Alex's.
+0. **Measure** (WP4): the variants of 6.2 are measured (2026-12-18); **next: the lever run of 6.5.2** (lever variants OOC, host switches and
+   the host's own blocks from the flat flow), one builder run.
+1. **No loss (my decisions, patched copies):** N1-N5 and N7 of 6.5.2; `eseRam` stubbed (done in 1.3).
+2. **Levers for Alex, one at a time:** N6 (JTAG debug master off in release builds: nothing lost for the user) and L1-L7 of 6.5.2 (`N_SCC = 1`,
+   `N_OPLL = 1`, `NO_NET`, cassette, flash cartridges, keyboard character mode, disk).
+3. **Splits (Alex):** by generation (MSX1 | MSX2/2+), by FDC type inside MSX2/2+; measured, they do not reach MSX2/2+ without step 4 (6.1).
+4. **Our own implementations of upstream parts** (6.5.3), or machines left out. Alex's (6.5.4).
 
-**Smallest set covering all 252, by estimate:** two bitstreams (MSX1 | MSX2/2+) only if P3 comes in well under the low end; three
-(MSX1 | MSX2/2+ WD-or-none | MSX2/2+ TC8566AF, each with `N_OPLL = 1`) at the low end, and only if the host switches save at least
-1,000 (`msx2_wd_opll1`, 16,200) and 1,800 LUT (`msx2_tc_opll1`, 17,000) — not measured yet; WP4's flat table gives the JTAG debug master's
-and the network's share; none at the middle without step 4.
+The "smallest set covering all 252" of the first version (three bitstreams at the low end of the estimates) is superseded by 6.5.
 
 ### 6.4 What a split costs
 
@@ -574,7 +576,177 @@ and the network's share; none at the middle without step 4.
   `cores/msx1/` etc. from `cores/msx/`, committed, and S1 checks the copies equal.
 - The user sees one core per bitstream in the host menu (MSX1, MSX2 ...), each listing its machines, unless MultiCore adds a switch from
   one core's app to another core's bitstream (section 12). The app is the same code with a variant filter.
-- An MSX1 variant uses the patched VRAM depth (1.3) and frees 28 tiles.
+- An MSX1 variant uses the patched VRAM depth (1.3): 28 RAMB36 fewer than the full set, 12 fewer than the measured `msx1` (6.2).
+
+### 6.5 Fit after the first measurement (2026-12-18)
+
+**Inputs.** The OOC tables of 6.2, read from the per-hierarchy tables in `utilization.rpt` of `bit-msx-54704fa4305b95bd` (run 50223863251).
+The budget is the headroom to the best routed total: 15,214 LUT = 28,450 - 13,236. The 28,450 is MultiCore's C128 flat build (T113 task 5,
+`b_r6`): 28,451 LUT = 87.27 %, 73 of 75 tiles, WNS +0.039, host overlay stubbed. Its core and glue put 17,034 LUT beside an 11,417 host
+(T142 §1). Our host + example is 13,236 (step 1), with the menu overlay. Above ~80 % (26,080, i.e. 12,844 beside our host) routing depends
+on the build (c64u-gateware §2). So 15,214 is a ceiling, not a target.
+
+#### 6.5.1 The gap per variant
+
+Core side = OOC x f + shell.
+
+**f (OOC to flat): 0.92-1.00.**
+- Down: the flat flow runs `opt_design`, which removed 969 cells of host + example (Retarget 309, Sweep 660, `vivado.log`). It absorbs
+  part of `msx_top`'s 1,655 LUT1, and it sweeps the outputs layer2 leaves open (`cpu_acc_start`, `cpu_mem_free`, LEDs).
+- Up: in the flat design `msx_top`'s inputs come from registers, not constants, so little more propagates. Placement replicates drivers.
+  The OOC figure is already Vivado's combined count (28,841 LUT primitives counted as 24,381).
+- The review's 0.92-0.98 lies inside this range. I keep 1.00 as the upper end because nothing measured excludes it.
+
+**Shell, net of the example's layer2 it replaces: +1.4k-3.6k.** Design 2.4 had 1.5k-2.5k, the review 2.0k-3.5k.
+
+| Part (WP) | Holds | LUT | Basis |
+|---|---|---|---|
+| clock, gate, registers, JTAG read (3a) | MMCM, BUFGCE, `run`; STATUS, download, EXT port with framing and readback FIFO, save window FSM, `info` latch, statistics counters | 650-1,000 | `nes_regs` 613 (MultiCore T95 §5.17); `msx_regs.v` 193 + `msx_jrd.v` 98 lines today |
+| DDR2 (3b, 7) | hub with 4 clients and the `c_en` gap 200-350; 16 KiB 2-way cache with ch1-ch3 300-550; write queue with combining and gray FIFO 250-450; staging adapter 150-300 | 900-1,650 | `nes_mem` 392 (a simpler cache, T95) |
+| writer (3c) | 576 x 576 RGB565, TMS doubling, interlace | 250-450 | `nes_pixw` 235; `msx_pixw.v` 215 lines |
+| audio (3c) | hold, silence under halt | 50-150 | `nes_audio` 57 |
+| input (3c) | events into `keyboard.sv`, joysticks, mouse | 150-400 | |
+| sector service (3c) | `blockDevMux`'s hps side, 2 FDD + 3 NV, sector buffer as a hub client | 250-500 | |
+| the example's layer2 it replaces | regs, pixw, dots, video, jrd, clk_load (681 lines) | -500..-900 | not measured: the published flat report has no hierarchy (the lever run adds it) |
+| **net** | | **+1,400..3,600** | |
+
+Block RAM of the shell: cache data 4 RAMB36 and writer 2 RAMB36, tags 1 RAMB18.
+
+**LUT.** Low = f 0.92 with shell 1.4k; middle = 0.96 with 2.5k; high = 1.00 with 3.6k.
+
+| Variant | OOC | Core side low / middle / high | Over 15,214: low / middle / high |
+|---|---|---|---|
+| `full` | 24,381 | 23,831 / 25,906 / 27,981 | 8,617 / 10,692 / 12,767 |
+| `msx1` | 16,630 | 16,700 / 18,465 / 20,230 | 1,486 / 3,251 / 5,016 |
+| `msx2_wd` | 19,613 | 19,444 / 21,328 / 23,213 | 4,230 / 6,114 / 7,999 |
+| `msx2_tc` | 21,918 | 21,565 / 23,541 / 25,518 | 6,351 / 8,327 / 10,304 |
+
+Against the 80 % line, add 2,370 to each "over".
+
+**Block RAM, whole tiles beside the host.** 75 - 17 RAMB36 = 58 tiles. The host's 15 RAMB18 take 15 of them if each sits alone, leaving
+**43 (certain)**, or 8 if they pair, leaving **50**. Two core RAMB18 share one tile.
+
+| Variant | RAMB36 (core + shell) | RAMB18 (core + tags) -> tiles | Tiles | Against 43 / 50 |
+|---|---|---|---|---|
+| `full` | 36 + 6 = 42 | 18 -> 9 | 51 | 8 over / 1 over |
+| `msx1` | 20 + 6 = 26 | 9 -> 5 | 31 | 12 spare / 19 spare |
+| `msx2_wd`, `msx2_tc` | 42 | 14 -> 7 | 49 | 6 over / 1 spare |
+
+#### 6.5.2 The levers
+
+Savings are LUT per variant (`-` = less). Estimates name their basis; the lever run below measures each one.
+
+**No loss for the user:**
+
+| # | Lever (how) | `msx1` | `msx2_wd` | `msx2_tc` | `full` | Cost |
+|---|---|---|---|---|---|---|
+| N1 | `TV80_Reg` as a RAM: patched `tv80_reg.sv` without `DIRSet`/`DIR`/`DOR`. The all-pairs load (`tv80_reg.sv:84`) is a second write port, so Vivado keeps 128 FF plus read muxes (811 LUT). With one write port and three reads it becomes 8 RAM32M | -700..780 | same | same | same | none for the user. P14 then needs another CPU-register path (the RAM's fourth port while the CPU is stopped) |
+| N2 | R800 out: patched `msx_cpu.sv` with `TV80a #(.R800_MULU(0))` and `.R800_mode(1'b0)` (`msx_cpu.sv:274-276`). This removes the MULUB/MULUW decode (`tv80_mcode.sv:2046,2066`), the 16 x 4 multiply-add (`tv80.sv:863-889`) and the R800 branches (`tv80.sv:555,566,805,831`) | -100..300 (estimate) | same | same | same | none: every in-scope CPU is a Z80 (2.2) |
+| N3 | `ROM_STYLE distributed`, an XDC property with no patch: `IKAOPLL_logsinrom`/`IKAOPLL_exprom` (`IKAOPLL_op.v:277,325`: case ROMs of 32 x 46 and 32 x 48, 2 RAMB18 each today) and `jt49_exp` (128 x 8) | +60..120, -5 RAMB18 | same | same | +110..220, -9 RAMB18 | none |
+| N4 | MFM only in the disk chain. WD: `fdc.sv:56` `.density(...)` tied to MFM (patched copy, one line). No in-scope definition sets `density` (`deviceParams.json`: default 0 = MFM; none of the XMLs names it), so the WD's `fmdem` (348) and the drive's `dem_fm` (355) and `mod_fm` (32) are dead logic Vivado cannot see. TC: the patched `tc8566af.sv` answers an FM command (MF = 0) with "no data", as a real drive does on an MFM disk; then its `FMD` (477) and the drive's FM path go | -650..800 | -650..800 | -750..950 | -1,100..1,300 | none: a `.DSK` holds sectors, no density (`fdd.sv:62-68`). The drive model makes FM sectors from it only because it is asked (`receive.sv:65-69`); a real MFM disk would not answer |
+| N5 | TC with two head-seek units: `hds2`, `hds3` (`tc8566af.sv:4279,4300`, 195 + 205 LUT) out; units 2-3 not ready | | | -350..400 | -350..400 | none: one drive model serves two drives (`fdd.sv` `sel = FDD_bus.USEL`) |
+| N6 | JTAG debug master off in release builds: `core.toml` `features = ""` (`build_core.tcl:36`, `top.v:1229-1244`) | -690..734 | same | same | same | none for the user. Board debugging (trxdbg console, statistics, `msx_jrd`) only in dev builds. MultiCore measured `jtag_dbg` 692-696 + `rv_dbg` 38 (T140, T164). Probably also -4 RAMB18: `con_ring` has no other reader (`top.v:1172,1240,1249`) |
+| N7 | VRAM 16 KiB (1.3 item 3) | 0, -12 RAMB36 | | | | none; not needed (block RAM is not MSX1's limit) |
+| N8 | 8 KiB direct-mapped cache (2.4) | -2 RAMB36 | same | same | same | more misses (held share); no function lost |
+
+N1-N6 together, net of N3: `msx1` and `msx2_wd` -2.0k..2.6k, `msx2_tc` -2.4k..3.1k, `full` -2.7k..3.5k.
+
+**With a loss (Alex, one at a time):**
+
+| # | Lever | Saving | What is lost |
+|---|---|---|---|
+| L1 | `N_SCC = 1` (define `MSX_V_SCC1`; `N_SCC` 0..2, `msx_package.sv:638`, `scc.sv:56`) | -440..470 (one `scc_wave` 454-465) | two SCC-class cartridges (SCC, SCC+, MegaSCC) sounding at once in slots A and B |
+| L2 | `N_OPLL = 1` (already in the three variants) | `full` -~920, -4 RAMB18 | FM-PAC together with a built-in MSX-MUSIC (the 15 MSX2+ with OPLL) |
+| L3 | `NO_NET`: `core.toml` `defs` (`top.v:126-134,780-825,1260-1268`; `ultimate_sys.vhd:637`) | -~730 (T164), -4 RAMB18 (`g_eth` FIFOs and table, `pkh`: flat `vivado.log` block RAM map) | wired Ethernet, and what the base serves over it, while the MSX core runs |
+| L4 | cassette out | -250..400 (`tape` 195, `ddram` 60, the adapter's tape part) | P8 |
+| L5 | flash cartridges out | -~600 (`flash` 596) | ASCII16X/KUC flash types (changes decision 1) |
+| L6 | keyboard character mode out | -~400, -2 RAMB36 | typing by character; without that loss as R3 (6.5.3) |
+| L7 | disk out (MSX2/2+) | `msx2_wd` -~2.8k (`dev_FDC` + `fdd`) | the disk drive, the main medium of European MSX2 software |
+
+**After N1-N6 (middle of the range):**
+- `msx1`: ~1.0k over. It fits at its low end and is 3.0k over at its high end.
+- `msx2_wd`: ~3.9k over. `msx2_tc`: ~5.6k. `full`: ~7.6k.
+- L1 + L3-L5 give ~2.1k. That carries `msx1`, but no MSX2/2+ variant.
+- Block RAM: with N3, MSX2/2+ needs 47 tiles. That is 4 over the certain 43, and it fits against 50. With L3 the certain figure becomes
+  47 as well; with R3 the need drops to 44.
+
+**The lever run (next step, one builder run).**
+- `measure/variants.tcl` gains an optional fifth field: XDC files that `build.tcl` reads with `read_xdc` before `synth_design`.
+- `rtl/msx_package.sv` gains `MSX_V_SCC1` (its `.diff` grows; `sim/lint.sh` checks that the define reaches the package).
+- New `measure/lever/`: `tv80_reg.sv` (N1), `msx_cpu.sv` (N2), `rom_style.xdc` (N3), `fdc.sv` (N4 WD), `tc8566af.sv` (N4 TC + N5).
+  Each is the vendored or patched file with only the lever's change.
+- New `measure/stub/`: idle `tape`, `flash`, `keyboard` (all keys up), `fdd`.
+- In the table below, `+tms` means `tms.sv` is left out and `measure/stub/dev_tms.sv` is added, as `msx2_wd` already does. Defines
+  `MSX_V_OPLL1 MSX_V_NO_TC` unless named.
+
+| Variant | Left out -> added | Measures |
+|---|---|---|
+| `msx2_wd_reg` | `+tms`; `peripheral/CPU/tv80_reg.sv` -> `lever/tv80_reg.sv` | N1 |
+| `msx2_wd_r800` | `+tms`; `msx_cpu.sv` -> `lever/msx_cpu.sv` | N2 |
+| `msx2_wd_rom` | `+tms`; XDC `lever/rom_style.xdc` | N3 (RAMB18 13 -> 8) |
+| `msx2_wd_mfm` | `+tms`; `msx/devices/fdc.sv` -> `lever/fdc.sv` | N4 WD |
+| `msx2_tc_tc2` | (`MSX_V_OPLL1`) `+tms`, `wd2793.sv` -> `stub/dev_WD2793.sv`; `rtl/patched/tc8566af.sv` -> `lever/tc8566af.sv` | N4 TC + N5 |
+| `msx1_nl`, `msx2_wd_nl`, `msx2_tc_nl`, `full_nl` | each base with every no-loss lever that applies (N1-N5) | the bases after the no-loss levers, with their interactions |
+| `msx2_wd_scc1` | `+tms`; define `MSX_V_SCC1` | L1 |
+| `msx2_wd_notape`, `msx2_wd_noflash` | `+tms`; `tape.sv` / `flash.sv` -> stub | L4, L5 |
+| `msx2_wd_kbd` | `+tms`; `keyboard.sv` -> stub | L6, and the upper bound of R3 |
+| `msx2_wd_nodisk` | `+tms`; `wd2793.sv`, `fdd.sv` -> stubs | L7 |
+
+- 14 variants of about 2 min each: about 30 min more.
+- In the same run, `core.toml` `features = ""` and `defs = "NO_NET"`. These are key fields, so the flat total against 13,236 gives
+  N6 + L3 together; MultiCore's figures give the split. The setting is reverted in the next push. That run's pre-release `.cor` has no
+  JTAG and no Ethernet; `core_round` must stay green.
+- `build.tcl` also appends the flat design's `report_utilization -hierarchical -hierarchical_depth 4` to `utilization.rpt`. That gives the
+  host's own blocks and the example's layer2, which the shell estimate above nets out.
+- `memory_upload`, `nvram` and the disk rewrite (6.5.3) cannot be measured by a stub: constant tables or idle device ports would collapse
+  logic downstream and overstate the saving. Their figures come from their own rows.
+
+#### 6.5.3 Step 4: our own implementations of upstream parts
+
+| # | Part (row in `full`) | Today (code) | Ours | Saving | Effort | Risk |
+|---|---|---|---|---|---|---|
+| R1 | `memory_upload` 4,120 LUT, 2,185 FF, 216 LUTRAM (17 %) | Parses the machine pack, the firmware pack and `vampier.db` in DDR2 at load time. Fills `io_device[32][3]`, the slot expanders, the block/RAM lookups by `layout_id`, `lookup_SRAM`, `flash_area`, `msx_config` (`memory_upload.sv:19-56`), and copies the ROMs into system memory | The app computes the same tables (it writes the packs byte for byte already, WP8) and writes them into a register file and the two lookup RAMs. The ROM bytes go through the copy engine of 3.4, or the app writes them itself once system memory moves into the app's window (3.2: 0x01000000-0x03FFFFFF, 32 MiB of it freed when staging goes) | -2.9k..3.5k (0.6k-1.2k left) | L | M: every loader behaviour must be reproduced (firmware switch, reload, eject, cartridge configuration, flash areas, error codes). Proof: an equivalence bench, the vendored `memory_upload` in Verilator on each pack against the app's table writes, all 252 machines and the cartridge cases of S5/S6 |
+| R2 | `nvram` 1,613 + `nvram_hps` 201, the NV side of `blockDevMux`; in the shell the EXT port, the save window FSM and the NV sector path | Main_MiSTer's NV protocol and a save window under halt (4.5) | Needs R1 with system memory in the app's window. The app reads and writes SRAM and flash images directly. The RTC, S1985 and Matsushita RAMs go through a small device-RAM port while the gate is shut. The app finds dirty images by comparing with the last saved copy | -1.5k..1.7k core, -0.2k..0.5k shell | L | M. Removes risk 3 rather than proving it; WP10 shrinks |
+| R3 | `keyboard.sv` 521, `kbd_ram`, `chr_ram`, `pc_rom` | PS/2 events translated by position and by character in RTL (`keyboard.sv:73,82,92`) | The app translates (it already holds the 2 layouts and 29 character tables, 4.1). The core keeps a 16 x 8 matrix written through `ps2_key` | -420..470, -2 RAMB36, -2 RAMB18 | M | L |
+| R4 | WD2793 1,523, TC8566AF 3,721, `fdd` 1,250 (6,497) | The drive model MFM-modulates each sector of the `.DSK` and the controller demodulates it, and back on a write. The medium is a plain sector image (`fdd.sv:62-68`: 720/640/360/320 KB only), so nothing the bit level adds reaches the software | A WD279x face and a µPD765/TC8566AF face (registers, commands, status, DRQ and INT timing in machine clocks) on a shared sector buffer that talks to the sector service | WD with drive: ~2.0k after N4 -> 0.7k-1.0k. TC: ~3.7k after N4/N5 -> 1.0k-1.5k. Both FDCs in one bitstream: 6,497 -> 1.9k-2.8k | WD L, TC L-XL | M: disk-ROM polling and status behaviour. WD proven with C-BIOS's disk ROM (S7), TC with our Z80 program and a Panasonic ROM on the board (S15) |
+
+- An alternative form of R4: the app serves the FDC commands while the gate holds the machine (3.3), so machine time does not move. The
+  core keeps only the register faces and a buffer (~0.3k-0.6k for both). That saves ~1k more, but the mechanism is new. XL, risk M-H.
+- Not candidates: TV80a beyond N1/N2, the V99 (2.1k-2.6k), IKAOPLL, slots and mappers (829). No smaller equivalent is known; the mapper set
+  follows decision 1.
+
+**What step 4 reaches** (middle of the range, after N1-N6; the rewrite sizes are estimates without code):
+- R1-R3 give 5.0k-6.2k with the shell.
+  - `msx1`: ~4.6k spare.
+  - `msx2_wd`: ~1.7k spare. At the high end it is ~1.0k over, which R4 (WD) covers.
+  - `msx2_tc`: about even; with R4 (TC), ~2.4k spare.
+- **MSX2/2+ with both FDCs in one bitstream** (R1-R4, `N_OPLL = 1`, no TMS): OOC about 12.0k-14.1k, core side ~13.9k at the middle.
+  - That leaves ~1.3k spare at the middle; at the high end it is ~1.3k over.
+  - Tiles: 32 + 6 RAMB36 (VRAM 32; `pc_rom` out by R3, the track buffer by R4) and ~7 RAMB18 (4 tiles) = 42 of the certain 43.
+- **All 252 in one** (the above, plus the TMS and the second OPLL, ~1.1k): ~14.9k at the middle, which is inside 15,214. At the high end
+  it is ~2.4k over.
+
+**The "vendored pristine" rule.** A replaced module stays vendored unchanged in `vendor/` and is no longer compiled. Our file lives in
+`cores/msx/rtl/own/` with its own header: GPL-3.0-or-later where written from the interface, GPL-3.0-only where derived from the
+TC8566AF code. NOTICE lists it as "replaced by". S1 still proves the vendored tree. Upstream fixes to these modules then no longer flow in
+by themselves; the pack format is pinned with `createComp.py` at `0aac8a5`. D1's "vendored unchanged" then holds for the tree, not for
+what is compiled. That is part of decision 3.
+
+#### 6.5.4 Options for Alex (decision 3)
+
+| | On the board | Cost |
+|---|---|---|
+| A | MSX1 only: 131 machines (HitBit MSX1, Philips, C-BIOS MSX1, ...), one bitstream | No-loss levers + R3, plus L1 + L3 if the lever run lands at the middle, or R1 at the high end. No MSX2/2+ (HB-F700P, HB-F1XD, FS-A1F, ...). M-L |
+| B | All 252 as two bitstreams, MSX1 and MSX2/2+ (both FDCs in the second) | No-loss levers + R1-R4: four rewrite packages (L-XL), our own files for the loader, the NV path, the keyboard and the disk chain. Two cores in the host menu until the core switch exists (12) |
+| C | All 252 in one bitstream | As B, then measured. It fits only at the middle of the range or better; if not, the result is B with no work lost |
+| D | All 252 as three bitstreams: MSX1, MSX2/2+ with WD2793 or no disk, MSX2/2+ with TC8566AF | No-loss levers + R1-R3, no disk rewrite. A third core id and its copy (6.4). The TC bitstream is about even at the middle and ~2.9k over at the high end |
+| E | MSX1, plus MSX2/2+ without a disk drive | L7. Most European MSX2 software comes on disk. Still needs R1 at the middle. Same effort class as D with less function |
+| F | Ask MultiCore for a smaller host | A `NO_C64VIDEO` switch (`vic_scaler` ~100 LUT + 4 RAMB36, C64 freeze text ~260 LUT; T164) helps every option by ~0.36k + 4 tiles and decides none. A partial-reconfiguration path is closed (ADR-0065, Alex 2026-12-04) |
+
+- No option dominates on function against effort. Two steps are shared by every option:
+  - the lever run, first;
+  - R1, in every option except A at its low end. R3 is cheap and serves all.
+- B or C can wait for R1's measured size.
 
 ---
 
@@ -582,17 +754,17 @@ and the network's share; none at the middle without step 4.
 
 | # | Risk | Resolved by |
 |---|---|---|
-| 1 | **Fit:** the full scope does not fit one bitstream; at the middle of the estimates MSX2/2+ does not fit in any split by machines (6) | WP4 measures every variant in one run; the ladder of 6.3; Alex decides each cut |
+| 1 | **Fit (measured, 6.5):** no variant fits as upstream wrote it; after the no-loss levers MSX1 is near the line and MSX2/2+ 3.9-5.6k LUT over; every MSX2/2+ option needs step 4, whose sizes are estimates without code | the lever run (6.5.2); decision 3 (6.5.4); each rewrite measured by its own OOC variant before the next is started |
 | 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy. **Found by Vivado in WP2:** `package FDC` collides with the unisim primitive (Synth 8-11475), a package may not name `$unit` (Synth 8-10854), a bare `output` driven in an `always` block is refused (five copies). **Open, not closed by synthesis:** 47 Synth 8-7137 warnings ("set and reset with same priority") in vendored files: `VDP/` (vdp_register 7, vdp_sprite 7, vdp_ssg 3, vdp_text12, vdp_command), `VDP18/vdp18_col_mux` 3, the FDC (seekcont 4, fmdem/mfmdem 2 each, ...), jt49 (3). Example `vdp_register.sv:463` loads `FF_SPVDPS0RESETREQ <= ~SPVDPS0RESETACK` in the asynchronous reset branch (not a constant: a flip-flop with PRE and CLR driven by logic); it can differ from Quartus only while reset is active, and the Verilator bench runs the source, not the netlist. A board fault in the VDP sprite collision, the FDC seek or the PSG envelope looks here first |
 | 3 | NV protocol and save window: the 2 s deadline, EXT only with the gate open, the window under halt, the FDC busy at an exit | `sim/nv/` with three controls, app host test, S6/S12/S15 on the board |
-| 4 | Block RAM: measured 59 RAMB36 + 33 RAMB18 with host and shell = at least 76 tiles of 75 (2.4) | the `N_OPLL = 1` and `ROM_STYLE distributed` levers (2.4), the variants of 6.2 |
+| 4 | Block RAM: measured 59 RAMB36 + 33 RAMB18 with host and shell = at least 76 tiles of 75 (2.4); MSX2/2+ 49 tiles against 43 certain (6.5.1) | `N_OPLL = 1` (in the variants), N3 `ROM_STYLE distributed`, L3, R3 (6.5.2, 6.5.3) |
 | 5 | Pacer exactness: a `msx_free` consumer that ignores the advance rule, the CE path timing | S4 with four controls; CE path in `timing.rpt` |
 | 6 | No raw USB keyboard for a core (`keys_read` gives the C64 matrix, `api.md` 4.15.15): MSX keys without a C64 twin have no way in | request to MultiCore before WP16 (12) |
 | 7 | Board DDR2 latency differs from the model; held share too high | statistics registers read over JTAG on the board |
 | 8 | Several bitstreams: duplicated trees, several cores in the host menu | requests of section 12; fallback generator of 6.4 |
 | 9 | Licences: header-less files, `vdp_access_slots.sv` after openMSX, binary notices | WP1; the upstream question (12) |
 | 10 | Pack drift from `createComp.py` | S5 |
-| 11 | P14 touches ~40 vendored modules | patched copies with diffs, one XL package last |
+| 11 | P14 touches ~40 vendored modules | patched copies with diffs, one XL package last; N1 takes away the CPU registers' all-pairs port (another path needed); R1/R2 with system memory in the app's window let the app read and write system memory directly (no copy engine) |
 | 12 | Audio pitch and RTC drift under stalls | held share < 1 % expected; RTC set from the wall clock |
 
 ---
@@ -605,14 +777,17 @@ and the network's share; none at the middle without step 4.
    notice (`bits.py:129-137`), while Wallner's T80 licence and the ESE terms want the notice with a synthesized redistribution; WP3a's push
    is the first entry with TV80a and the VDP inside. I recommend the request to core-example (12) and, until it ships, entries whose release
    text names their commit (`bits.py:178`), whose tree carries `NOTICE`.
-3. **Before WP5, with WP4's numbers, one question at a time — the cuts and the split:** I recommend `N_OPLL = 1` first, then the JTAG debug
-   master off, then a split by generation, then by FDC type, and network or keyboard character mode only if still short.
-4. **Before WP5, only if a split is chosen — how it reaches the user:** I recommend one core per bitstream in the host menu now and the
+3. **After the lever run (next step, 6.5.2), before WP3a's EXT port and save window and before WP3b, one question at a time — the fit
+   option of 6.5.4 (A-F), then inside it the lossy levers L1-L7.** It moved forward from "before WP5": R1 and R2 change what WP3a and WP3b
+   build (EXT port, save window, staging adapter, the DDR2 map of 3.2, P14's copy engine) and D1's "vendored unchanged" (6.5.3). The
+   no-loss levers N1-N5, N7 are mine (6.3 step 1); N6 (JTAG off in release builds) is asked with the option. No recommendation: no option
+   dominates (6.5.4).
+4. **With decision 3, only if a split is chosen — how it reaches the user:** I recommend one core per bitstream in the host menu now and the
    core-to-core switch asked of MultiCore (12) for later.
 5. **Before WP19 — savestates:** I recommend keeping P14 in scope as specified, with patched copies of ~40 vendored files, last.
 
 Decided here (technical defaults): cartridge images up to 8 MiB a slot; a ROM found by name with a differing SHA1 is used and marked; cache
-16 KiB 2-way; frame buffer 576 x 576; "Autosave SRAM" on by default; save names of 4.5; R800 paths and `eseRam` removed; benches local under
+16 KiB 2-way; frame buffer 576 x 576; "Autosave SRAM" on by default; save names of 4.5; R800 paths and `eseRam` removed; the no-loss levers N1-N5, N7 of 6.5.2 once measured; benches local under
 `nice -n 15` with timeouts.
 
 ---
@@ -626,16 +801,16 @@ Step 1 (fork path, pipeline green) is done. S = one agent session, M = one to tw
 |---|---|---|---|---|---|
 | WP1 | Vendor and provenance (P1) | upstream `0aac8a5`; 1.1-1.4 | `vendor/msx_mister/**`, `app/data/**`, `app/tools/vendor_msx_mister.py`, root `PROVENANCE.md`, `LICENSING.md`, `app/tests/test_vendor.cc` | S1 + byte-flip control | M |
 | WP2 | Trim, RAMs, shell | WP1; 1.3, 2.1, 2.2 | `rtl/msx_package.sv`+`.diff`, `rtl/patched/msx_system.sv`+`.diff`, `rtl/stub/*.sv`, `rtl/msx_ram.sv`, `rtl/gen/*.mem`, `app/tools/mif2mem.py`, `rtl/patched/nvram.sv`+`.diff`, `rtl/msx_top.sv`, `sim/lint.sh`, `core.toml` `rtl`, `build.tcl` (one OOC entry, 2.5) | Verilator `--lint-only` clean; `--stage-only`; a green builder run whose log shows `msx_top` synthesized OOC | M |
-| WP3a | Clock, gate, registers, layer2 | WP2; 2.3, 3.3, 4.5 | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v` (status, download, EXT command port with enable framing and readback FIFO, STATUS `gate_open`/`nv_busy`/`upload_busy`/`nv_dirty`, save window FSM with kind and mode AUTO/EXIT, `info` latch, menumask, statistics), `rtl/msx_jrd.v`, `msx.xdc`, `app/gateware.toml` | `layer2_ports.py check msx`; `sim/l2/l2.sh` with its controls (halt rule, gate under halt with hold/window) | M |
-| WP3b | DDR2 hub, uncached bridge, staging | WP3a; 3.2, 3.4, 3.5 | `rtl/msx_ddr.v` (combining, `c_en` gap), `rtl/msx_mem.v` (uncached), `rtl/msx_avl.sv`, `sim/ddr/` | sim/ddr: order, combining, regions, download strobe; control `ready` one clock late fails | M |
+| WP3a | Clock, gate, registers, layer2 (clock, gate, registers go ahead; EXT port and save window wait for decision 3: R2 removes them) | WP2; 2.3, 3.3, 4.5 | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v` (status, download, EXT command port with enable framing and readback FIFO, STATUS `gate_open`/`nv_busy`/`upload_busy`/`nv_dirty`, save window FSM with kind and mode AUTO/EXIT, `info` latch, menumask, statistics), `rtl/msx_jrd.v`, `msx.xdc`, `app/gateware.toml` | `layer2_ports.py check msx`; `sim/l2/l2.sh` with its controls (halt rule, gate under halt with hold/window) | M |
+| WP3b | DDR2 hub, uncached bridge, staging (waits for decision 3: with R1 the DDR2 map changes and the adapter serves the tape only) | WP3a, decision 3; 3.2, 3.4, 3.5 | `rtl/msx_ddr.v` (combining, `c_en` gap), `rtl/msx_mem.v` (uncached), `rtl/msx_avl.sv`, `sim/ddr/` | sim/ddr: order, combining, regions, download strobe; control `ready` one clock late fails | M |
 | WP3c | Writer, audio, input, sector service skeletons | WP3a | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v`, `rtl/msx_hps.v` | `l2.sh` writer checks at 576 x 576 | M |
-| WP4 | P3 measurement (**OOC half done 2026-12-18**, 6.2 "Measured"; the flat host-switch run and the lever variants remain) | WP3a-c | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
-| WP5 | Fit | WP4, decisions 3-4 | levers applied (R800 patch, switches), variant ids or generator (6.4), green bitstream(s) | S3 per bitstream: LUT, tiles, WNS >= 0 | M-L |
+| WP4 | P3 measurement (**OOC half done 2026-12-18**, 6.2 "Measured"; **next: the lever run of 6.5.2**: 14 lever variants, the XDC field, `MSX_V_SCC1`, `measure/lever/`, stubs, the host switches in the flat flow, the flat hierarchical table) | WP2 | `build.tcl` with the variant loop, `measure/variants.tcl` (+ variant `defs`/`rtl` deltas), per-block per-variant table into `msx.md` | S3: the tables read from `bit-msx-<key>` (green) or `bitlog-msx-<key>-<n>` (red), the release named in `msx.md`; host switch shares; the routed variant or the `MSX_V_MEASURE` fallback | M (+ builder) |
+| WP5 | Fit | WP4, decisions 3-4, the chosen R packages | no-loss levers applied (N1-N5, N7 as patched copies; N3 as XDC), the chosen lossy levers and switches, variant ids or generator (6.4), green bitstream(s) | S3 per bitstream: LUT, tiles, WNS >= 0 | M-L |
 | WP6 | Machine bench (P2) | WP3 | `sim/machine/` (ideal memory), our Z80 test program and generator | S2: C-BIOS MSX1/MSX2/MSX2+ logo hashes, test program signature; control: one opcode wrong fails | L |
 | WP7 | Cache (P4) | WP3b, WP6 | `rtl/msx_mem.v` cache, queue, ch2/ch3, flush, statistics; `sim/mem/` | S4, four controls; held share | L |
 | WP8 | Machine table and pack writer (P5) | WP1; 4.1 | `app/tools/mkmachines.py`, `app/lib/machines.inc`, `app/lib/msxpack.cc`, `app/tests/test_pack.cc` | S5 incl. both firmware packs; control | L |
 | WP9 | App core | WP7, WP8 | `app/lib/msx.cc` (hooks, F5 list, 4.2, errors), ROM lookup + "Scan ROM folder" (4.4), `app/desc.toml`, `app/sdk.toml`, record 8 list, `--files-old` | app host tests (load order, lookup); emulator round `ue2emu.toml` | L |
-| WP10 | NV: SRAM, RTC RAM, S1985 RAM | WP3a, WP9 | `nv_service()`, `msx_hps` NV path, save window use, `media_flush`/`media_pending`, Autosave setting, `sim/nv/` | `sim/nv/` + three controls (4.5); app test of the EXT sequence, gate rule, names | L |
+| WP10 | NV: SRAM, RTC RAM, S1985 RAM (as written without R2; with R2 it becomes the app's direct save and the device-RAM port, L) | WP3a, WP9 | `nv_service()`, `msx_hps` NV path, save window use, `media_flush`/`media_pending`, Autosave setting, `sim/nv/` | `sim/nv/` + three controls (4.5); app test of the EXT sequence, gate rule, names | L |
 | WP11 | Cartridges (P6) | WP10, decision 1 | ROM A/B, mapper override, firmware cartridges, flash images of 8 MiB + 1 sector | S6: generated banked ROMs per mapper (bench); ASCII8-SRAM save only after a change; a flash case | L |
 | WP12 | Disk (P7) | WP10 | `msx_hps` FDD path, app `.DSK` service, `app/tools/mkdsk.py` | S7: C-BIOS MSX-DOS 1 boot, read, write (WD2793); TC8566AF by the test program in `sim/machine/` | M-L |
 | WP13 | Cassette (P8) | WP9 | CAS load, tape controls | S8: our `.CAS` with C-BIOS | S-M |
@@ -647,7 +822,12 @@ Step 1 (fork path, pipeline green) is done. S = one agent session, M = one to tw
 | WP19 | Savestates (P14) | all; decision 5 | patched copies + diffs, chunked copy engine (queue drained before a save, cache invalidated after a restore), VRAM port, app save/load | S14: RAM, VRAM, registers equal after restore; control | XL |
 | WP20 | Board session | WP18 | photos, notes into `msx.md` | S15 (with Alex's ROMs) | S (Alex) |
 
-**22 packages** (WP3 counted as three). Parallel where inputs allow: WP8 beside WP3-WP7; WP15 beside WP14.
+| WP-R1 | Loader tables by the app (6.5.3 R1), only if decision 3 chooses it | WP4 lever run, decision 3, WP8 | `rtl/own/` table register file and lookups, copy path or system memory in the app's window (3.2), app table writer, `sim/loader/` | equivalence with the vendored `memory_upload` over all 252 machines and S5/S6 cartridge cases; control: one table entry changed fails; its own OOC variant | L |
+| WP-R2 | NV by the app (R2), only with R1 | WP-R1 | device-RAM port, app save/load of SRAM, flash and device RAMs | S6/S12 cases on the bench; control: a dirty image not saved fails | L |
+| WP-R3 | Keys by the app (R3) | WP4 lever run, decision 3 | matrix module in `rtl/own/`, app translation from the tables of 4.1 | S11 for every key and character of the international table; control | M |
+| WP-R4 | Disk at sector level (R4): WD279x face, TC8566AF face, shared sector buffer | WP-R1, decision 3 | `rtl/own/` faces, `sim/fdc/` | S7 (C-BIOS MSX-DOS boot, read, write); the TC test program; the vendored chain as the reference in the bench; control | L (WD), L-XL (TC) |
+
+**22 packages** (WP3 counted as three), **plus WP-R1 to WP-R4 if decision 3 chooses them.** Parallel where inputs allow: WP8 beside WP3-WP7; WP15 beside WP14; WP-R3 beside WP-R1.
 
 ---
 
@@ -721,6 +901,7 @@ The fork never edits `tools/`, `ci/`, `.github/` (`ci/upstream.toml`). What it n
 - **MultiCore base, core switch** (wanted if split): a call from a core's app that loads another installed core's bitstream with a
   start argument (the chosen machine), so one MSX menu can offer every machine across bitstreams.
 - **MultiCore base, USB keyboard** (needed before WP16): raw USB HID key events (usage code, down/up) for a core's app.
-- **MultiCore host, scaler** (only if WP4 shows it is worth it): a host switch that leaves the C64 VIC scaler out of frame-buffer cores
-  (`houti_8/scaler` `ring_reg` 32K x 4 = 4 RAMB36 in the step-1 mapping, plus its logic).
+- **MultiCore host, `NO_C64VIDEO`** (option F of 6.5.4; it exists in MultiCore's console builds, T164, not in core-example's `top.v`): leaves the C64 VIC scaler
+  (`houti_8/scaler` `ring_reg` 32K x 4 = 4 RAMB36 in the step-1 mapping, ~100 LUT) and the C64 freeze text (~260 LUT) out of frame-buffer cores. A
+  partial-reconfiguration path is not asked: ADR-0065 (Alex, 2026-12-04) closed it.
 - **MSX_MiSTer upstream** (outward; with Alex's OK): the licence of `vdp_access_slots.sv`, `vdp_ram.sv`, `crc32.sv`, `ps2mouse.sv`.
