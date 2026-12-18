@@ -59,8 +59,8 @@ output wire [63:0] SaveStateBus_Dout    // the word Adr, combinational from the 
 
 | Words | Block |
 |---|---|
-| 0x000-0x00F | Z80: TV80 registers and control (0x000-0x007), the register RAM (0x008-0x00F: one word is four 16-bit entries, both sets get the write) |
-| 0x010-0x03F | system: `clock.sv` phase counters, `msx_slots` (selects, expander registers), `msx.sv` glue, wait/turbo state |
+| 0x000-0x00F | Z80: 0x000-0x001 TV80 registers, 0x002 `msx_cpu` counters, 0x008-0x00F the register RAM (one 16-bit entry a word, bits 15:0; the write goes to both sets) |
+| 0x010-0x03F | system: 0x010 `clock.sv` dividers and the 1 ms / 100 ms counters, `msx_slots` (selects, expander registers), `msx.sv` glue, wait/turbo state |
 | 0x040-0x07F | PPI, PSG (`jt49`), `reset_status`, `latch_port`, `rensha_turbo`, the DAC |
 | 0x080-0x0BF | cartridge mappers (`msx_slots/mappers/*`: only the active one answers), `subslot` |
 | 0x0C0-0x0FF | TMS9918 (`VDP18/`) |
@@ -106,9 +106,24 @@ For a register already driven by a clock enable this is the enable and one mux i
 - A module that cannot hold a register on `act` for a reason of its own (an asynchronous reset in the same process, a dual-clock FIFO) says
   so in its step 2 line.
 
+
+## 3a. The CPU: state at the instruction boundary (decided by the code, not by the MiSTer T80)
+
+Mid-instruction state of TV80 (about 250 flip-flops in 10 blocks plus `tv80a`'s bus latches) is not covered. The CPU is saved and restored at **T1 of an
+M1** (`msx_cpu.sv`: `cpu_bnd`, the condition `swap` already waits for, bit 63 of word 0x002). The app brings the held machine there by plain steps
+(`SS_CMD` b1 with `act` = 0: each is one ordinary machine edge, at most ~150 for the longest instruction), re-reading word 0x002 after each.
+Everything else is exact at any edge, so stepping costs nothing. `act` stops the CPU through `CE_p/CE_n & ~act` in `msx_cpu` (all of `tv80`/`tv80a` is
+clock-enabled), so TV80 needs no hold wrapper. Restore: word 0x002 first (CE phase, wait counters), then 0x008-0x00F, 0x000, and **0x001 last**: it loads PC
+and A, IFF1/2, IM, Alternate, WZ, HALT, NMI latch and sets TState = 1, MCycle = 1, M1_n = 0, no interrupt cycle: the state `swap` leaves. Not covered and
+re-derived within a few CPU edges, as after `swap`: the bus latches of `tv80a` (MREQ_n, RD_n, WR_n, DI_Reg), `RFSH_n`, the ALU pipeline registers.
+R800 (`r800_active`, bit 62 of word 0x002) is not covered; the app refuses a state while it is 1. Risk for the board: restore at T1 relies on `swap`'s
+semantics (A and PC loaded, T-state held); S14 and a boot-to-prompt test decide.
+
+Reset reaching the covered state: the integrator's `reset & ~act` (section 3) also masks `Reset_s` in `tv80a`.
+
 ## 4. Stop, save, restore
 
-**Stop (the app, the machine is running or in the menu freeze):**
+**Stop (the app, the machine is running or in the menu freeze):** (the CPU boundary of 3a is part of a save: after step 1, step with `SS_CMD` b1 until bit 63 of word 0x002 is 1)
 1. `CTRL b1` (halt) = 1; wait STATUS b1 "held" (the gate is shut: no `msx_clk` edge after b1 reads 1, 3.3). The base's menu freeze does this
    already (`freeze.cc:17-23`).
 2. For system memory: wait STATUS b7 "no machine write in flight" (the queue is empty, 3.2, WP7). Nothing writes the DDR2 behind the app
