@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -62,12 +62,6 @@ module msx_system (
     output                      fdd_sp_we,
     output              [8:0]   fdd_sp_wa,
     output              [7:0]   fdd_sp_wd,
-    block_device_if.device_mp   block_device_NV[3],     // SRAM save images: machine, slot A, slot B
-    input              [15:0]   hps_ext_din,            // EXT_BUS of hps_io: SRAM save commands
-    input                       hps_ext_strobe,
-    input                       hps_ext_enable,
-    output             [15:0]   hps_ext_dout,
-    output                      hps_ext_dout_en,
     output MSX::msx_config_t    msx_config,
 
     // Peripherals
@@ -107,7 +101,16 @@ module msx_system (
     input                       ld_we,
     input              [11:0]   ld_addr,
     input               [7:0]   ld_wdata,
-    input                       load_hold
+    input                       load_hold,
+
+    // R2 (rtl/own/msx_devram.sv): the device RAMs and the dirty bits through the forwarded bus `nv` of msx_regs (cpu_clk) and the gate's term (msx_free)
+    input                       nv_we,
+    input                       nv_re,
+    input                [12:0] nv_addr,
+    input                 [7:0] nv_wdata,
+    output               [7:0]  nv_rdata,
+    input                       msx_free,
+    output                      dev_win
 );
 
 localparam int sysCLK = MSX::CLK_CORE_HZ;
@@ -149,33 +152,21 @@ MSX::cart_report_t cart_report[2];
 wire  [26:0] flash_addr;
 wire   [7:0] flash_dout;
 wire         flash_req, flash_ready, flash_done;
-wire  [26:0] backup_ram_addr;
-wire   [7:0] backup_ram_din, backup_ram_dout;
-wire         backup_ram_req, backup_ram_rnw, backup_ram_ready;
 MSX::nvram_dev_t nvram_dev;
 wire   [7:0] nvram_q;
 wire         nvram_wr;
-// SRAM save (nvram)
-wire   [2:0] nv_present;
-wire  [15:0] nv_sectors[3];
-wire   [7:0] nv_gen, nv_ack_gen;
-wire         nv_ack_wr, nv_hello, nv_hps_ok, nv_upload_ok, nv_hold, nv_pause, nv_saved;
+wire         nv_busy_w;
+wire   [2:0] nv_dirty_w;
+wire         nv_pause;                   // msx_devram's hold of the CPU (system_memory cpu_held)
 wire         nv_wait;                    // nv_pause as /WAIT for the CPU (system_memory)
 wire         cpu_bus_phase, cpu_bus_phase_next, mem_phase_next;
-wire  [10:0] nv_dev_addr;
-wire   [1:0] nv_dev_sel;
-wire         nv_dev_we;
-wire   [7:0] nv_dev_din;
-wire   [1:0] nv_kind[3];
-wire  [31:0] nv_key[3];
-wire [255:0] nv_id[3];
 wire   [3:0] sram_wr;
 wire [255:0] machine_id;
 wire  [31:0] rom_crc[2];
 MSX::flash_area_t flash_area[4];
 wire         upload_pending;
-assign nvram_dev = {nv_dev_addr, nv_dev_sel, nv_dev_we, nv_dev_din};
-assign nv_busy   = nv_hold || nv_pause;
+assign nv_busy   = nv_busy_w;
+assign nv_dirty  = |nv_dirty_w;
 
 /////////////////   OSD   /////////////////
 assign status_menumask[0]     = io_device[DEV_OCM_BOOT][0].enable || cart_conf[0].typ == CART_TYP_MFRSD;
@@ -183,14 +174,14 @@ assign status_menumask[1]     = ROM_A_load_hide || io_device[DEV_OCM_BOOT][0].en
 assign status_menumask[2]     = ROM_B_load_hide || io_device[DEV_OCM_BOOT][0].enable;
 assign status_menumask[3]     = io_device[DEV_OCM_BOOT][0].enable;
 assign status_menumask[9:4]   = msx_config.fdd[5:0];
-assign status_menumask[10]    = nv_present == 3'd0 || !nv_hps_ok;         // no SRAM to save, or a Main that cannot
+assign status_menumask[10]    = 1'b1;                                     // "Save SRAM" is the app's (R2)
 assign status_menumask[11]    = msx_user_config.cas_audio_src == CAS_AUDIO_ADC || io_device[DEV_OCM_BOOT][0].enable;   // no CAS file (OCM: no tape)
 assign status_menumask[12]    = io_device[DEV_S1990][0].enable || io_device[DEV_MATSUSHITA][0].enable || fw_switch;   // firmware switch
 assign status_menumask[14:13] = '0;
 assign status_menumask[15]    = io_device[DEV_RENSHA_TURBO][0].enable;    // Ren-Sha Turbo of the machine
 
 // a machine error first; "SRAM saved" (CONF_STR info 25) after SRAM Save
-assign info_req = error != ERR_NONE || nv_saved;
+assign info_req = error != ERR_NONE;
 assign info     = error != ERR_NONE ? 8'(error) : 8'd25;
 
 user_config user_config
@@ -213,7 +204,7 @@ initial reset = 1'b1;
 always_ff @(posedge clock_bus.clk) begin
    hard_reset <= rst_core_async || status[0] || upload_reset;
    sram_init  <= upload_reset;
-   reset      <= rst_core_async || status[0] || upload_reset || status[10] || status[21] || nv_hold
+   reset      <= rst_core_async || status[0] || upload_reset || status[10] || status[21]
               || (status[12] && sd_img_mounted && io_device[DEV_OCM_BOOT][0].enable);   // OCM: reset after VHD mount
 end
 
@@ -314,7 +305,7 @@ memory_upload memory_upload(
    .firmware_sw(msx_user_config.firmware_sw),
    .fw_switch(fw_switch),
    .load_sram(load_sram),
-   .nv_wait(!nv_upload_ok),
+   .nv_wait(1'b0),
    .upload_pending(upload_pending),
    .upload_busy(upload_busy),
    .machine_id(machine_id),
@@ -437,13 +428,11 @@ assign memory_bus_flash.sram_cs  = 1'b0;
 assign flash_ready               = memory_bus_flash.sdram_ready;
 assign flash_done                = memory_bus_flash.sdram_done;
 
-assign memory_bus_backup.addr    = backup_ram_addr;
-assign memory_bus_backup.data    = backup_ram_din;
-assign memory_bus_backup.rnw     = backup_ram_rnw;
-assign memory_bus_backup.ram_cs  = backup_ram_req;
+assign memory_bus_backup.addr    = '0;                       // nvram's channel: idle (the app reaches the SRAM itself, R2)
+assign memory_bus_backup.data    = '0;
+assign memory_bus_backup.rnw     = 1'b1;
+assign memory_bus_backup.ram_cs  = 1'b0;
 assign memory_bus_backup.sram_cs = 1'b0;
-assign backup_ram_dout           = memory_bus_backup.q;
-assign backup_ram_ready          = memory_bus_backup.sdram_ready;
 
 system_memory #(.BRAM_WIDTH(MSX::BRAM_WIDTH)) system_memory(
    .clk(clock_bus.clk),
@@ -493,101 +482,15 @@ end
 endgenerate
 
 /////////////////   SRAM SAVE   /////////////////
-// Images mounted by the HPS per owner (doc/ukladani-sram.md): 0 machine, 1 slot A, 2 slot B
-
-// image name of a cartridge chosen in the OSD (character i in [8*i +: 8])
-function automatic logic [255:0] cart_id(input cart_typ_t t);
-    logic [255:0] r;
-    r = '0;
-    case (t)
-        CART_TYP_FM_PAC: r[47:0] = {"C", "A", "P", "_", "M", "F"};
-        CART_TYP_GM2:    r[23:0] = {"2", "M", "G"};
-        CART_TYP_MFRSD:  r[39:0] = {"D", "S", "R", "F", "M"};
-        default: begin
-            r[39:0]  = {"_", "T", "R", "A", "C"};
-            r[47:40] = {4'h3, t};
-        end
-    endcase
-    return r;
-endfunction
-
-// generation 0: no upload finished yet, nothing to mount
-wire   [2:0] nv_own = nv_gen == 8'd0 ? 3'd0 : nv_present;
-assign nv_kind[0] = nv_own[0] ? 2'd1 : 2'd0;
-assign nv_kind[1] = !nv_own[1] ? 2'd0 : cart_conf[0].typ == CART_TYP_ROM ? 2'd2 : 2'd3;
-assign nv_kind[2] = !nv_own[2] ? 2'd0 : cart_conf[1].typ == CART_TYP_ROM ? 2'd2 : 2'd3;
-assign nv_key[0]  = 32'd0;
-assign nv_key[1]  = rom_crc[0];
-assign nv_key[2]  = rom_crc[1];
-assign nv_id[0]   = machine_id;
-assign nv_id[1]   = nv_kind[1] == 2'd3 ? cart_id(cart_conf[0].typ) : 256'd0;
-assign nv_id[2]   = nv_kind[2] == 2'd3 ? cart_id(cart_conf[1].typ) : 256'd0;
-
-logic [1:0] osd_q = '0;
-always_ff @(posedge clock_bus.clk) osd_q <= {osd_q[0], osd_status};
-
+// R2: the app saves and loads the images (the SRAM sits in system memory); what stays in the machine is the device RAMs' window, the dirty bits and the flash marks
 wire [MSX::N_FDC-1:0] fdc_busy;                    // a floppy controller runs a command
 
-nvram #(.CLK_HZ(sysCLK)) nvram
+msx_devram msx_devram
 (
-   .clk(clock_bus.clk),
-   .lookup_SRAM(lookup_SRAM),
-   .rtc_en(io_device[DEV_RTC][0].enable),
-   .matsu_en(io_device[DEV_MATSUSHITA][0].enable && io_device[DEV_MATSUSHITA][0].param[1]),
-   .s1985_en(io_device[DEV_S1985][0].enable),
-   .upload_busy(upload_busy),
-   .upload_pending(upload_pending),
-   .upload_ok(nv_upload_ok),
-   .load_sram(load_sram),
-   .hold(nv_hold),
-   .pause(nv_pause),
-   .saved(nv_saved),
-   .nv_dirty(nv_dirty),
-   .save_all(status[38]),
-   .save_dirty(!status[28] && osd_q[1]),          // autosave (status[28] 0 = on) when the OSD opens
-   .disk_busy(|fdc_busy),
-   .sram_wr(sram_wr),
-   .dev_wr(nvram_wr),
-   .flash_area(flash_area),
-   .fl_we(flash_req),
-   .fl_addr(flash_addr),
-   .gen(nv_gen),
-   .present(nv_present),
-   .sectors(nv_sectors),
-   .ack_wr(nv_ack_wr),
-   .ack_gen(nv_ack_gen),
-   .hello(nv_hello),
-   .hps_ok(nv_hps_ok),
-   .nv_dev(block_device_NV),
-   .ram_addr(backup_ram_addr),
-   .ram_req(backup_ram_req),
-   .ram_rnw(backup_ram_rnw),
-   .ram_ready(backup_ram_ready),
-   .ram_dout(backup_ram_dout),
-   .ram_din(backup_ram_din),
-   .dev_addr(nv_dev_addr),
-   .dev_sel(nv_dev_sel),
-   .dev_we(nv_dev_we),
-   .dev_din(nv_dev_din),
-   .dev_q(nvram_q)
-);
-
-nvram_hps #(.VD_BASE(1 + 2*MSX::N_FDC)) nvram_hps
-(
-   .clk(clock_bus.clk),
-   .io_din(hps_ext_din),
-   .io_strobe(hps_ext_strobe),
-   .io_enable(hps_ext_enable),
-   .io_dout(hps_ext_dout),
-   .dout_en(hps_ext_dout_en),
-   .gen(nv_gen),
-   .kind(nv_kind),
-   .sectors(nv_sectors),
-   .key(nv_key),
-   .id(nv_id),
-   .ack_wr(nv_ack_wr),
-   .ack_gen(nv_ack_gen),
-   .hello(nv_hello)
+   .cpu_clk(ld_clk), .nv_we(nv_we), .nv_re(nv_re), .nv_addr(nv_addr), .nv_wdata(nv_wdata), .nv_rdata(nv_rdata),
+   .msx_free(msx_free), .dev_win(dev_win),
+   .clk(clock_bus.clk), .sram_init(sram_init), .sram_wr(sram_wr), .dev_wr(nvram_wr), .fl_we(flash_req), .fl_addr(flash_addr),
+   .nvram_dev(nvram_dev), .nvram_q(nvram_q), .pause(nv_pause), .busy(nv_busy_w), .dirty_o(nv_dirty_w)
 );
 
 /////////////////   CASSETTE   /////////////////

@@ -8,7 +8,7 @@
 # Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
 # Every other range of 9.5 is declared, so each library's DRV_ names exist before its block does: the integrator declares the range as one block with one byte
 # property (`data`, the base of the range), and the owner of the block replaces that property with its fields when it hands them over (docs/handover/m1-<block>.md):
-# mouse 0B4 (coder V), rtc 0E4 (the integrator), tape 0F0 and stats_ext 188 (coder M), disk 100 (R4a), nv 140 and nv_page2 (R2).
+# mouse 0B4 (coder V), rtc 0E4 (the integrator), tape 0F0 and stats_ext 188 (coder M), disk 100 (R4a), nv 140 (R2).
 # desc.toml names a register of this file as "block.property" (the SDK's tools/descrec.py), so each number stands once.
 [io]
 iobase = 0x10000000
@@ -631,7 +631,8 @@ size = 0x40
   width = 32
   dir = "r"
 
-# 140-17F NV: the device-RAM path of 4.5 (WP-R2): forwarded to msx_devram
+# 140-17F NV (WP-R2, msx_devram.sv, the nv bus; form (a): the window): ctrl b0 OPEN (set, wait status.ready, access, clear, wait status.closed); status b0 READY, b1 BUSY, b2 LOST, b3 INIT, b4-b6 DIRTY of owner 0-2 (live), b7 CLOSED;
+# sel the space (0 RTC, 1 Matsushita SRAM, 2 S1985 RAM, 3 the module's own: FLMAP, DIRTY, LOST, FLASH), addr (16 bit, 11 used), din, dout, go (b0 write, b1 ADDR+1 after it), version = 1. Page 2 is unused (reads 0)
 [[block]]
 name = "nv"
 module = "msx_regs"
@@ -639,10 +640,89 @@ owner = "core"
 address = 0x101A0140
 size = 0x40
   [[block.property]]
-  name = "data"
+  name = "ctrl"
   offset = 0x0
   width = 8
   dir = "rw"
+    [[block.property.field]]
+    name = "open"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "status"
+  offset = 0x1
+  width = 8
+  dir = "r"
+    [[block.property.field]]
+    name = "ready"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "busy"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "lost"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "init"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "dirty0"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "dirty1"
+    shift = 5
+    bits = 1
+    [[block.property.field]]
+    name = "dirty2"
+    shift = 6
+    bits = 1
+    [[block.property.field]]
+    name = "closed"
+    shift = 7
+    bits = 1
+  [[block.property]]
+  name = "sel"
+  offset = 0x2
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "addr"
+  offset = 0x4
+  width = 16
+  dir = "rw"
+  [[block.property]]
+  name = "din"
+  offset = 0x6
+  width = 8
+  dir = "rw"
+  [[block.property]]
+  name = "dout"
+  offset = 0x7
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "go"
+  offset = 0x8
+  width = 8
+  dir = "w"
+    [[block.property.field]]
+    name = "write"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "inc"
+    shift = 1
+    bits = 1
+  [[block.property]]
+  name = "version"
+  offset = 0xF
+  width = 8
+  dir = "r"
 
 # 188-1BF STATS, the rest (WP3b, WP7; block 5, coder M; msx_mem.v): fills (line fills asked: cache misses and bypass reads), writes (machine writes committed), stall (msx_free clocks with the
 # cache's stall up), qhw (high water of the command FIFO, 0..16). A read of byte 0 of a 32 bit field copies the whole field; refresh about every 10 ms. 195-1BF read 0.
@@ -672,16 +752,3 @@ size = 0x38
   offset = 0xC
   width = 8
   dir = "r"
-
-# 0x101A2000-0x101A2FFF page 2: WP-R2's form (b), forwarded to msx_devram with the NV range (reads 0 until R2 fills it)
-[[block]]
-name = "nv_page2"
-module = "msx_regs"
-owner = "core"
-address = 0x101A2000
-size = 0x1000
-  [[block.property]]
-  name = "data"
-  offset = 0x0
-  width = 8
-  dir = "rw"

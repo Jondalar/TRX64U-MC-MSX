@@ -293,7 +293,7 @@ module layer2_msx (
         .halt(halt_q), .reset_hold(ctrl[0]), .load_hold(ctrl[2]), .locked_c(locked_c), .ack_c(ack_c), .load_done_c(load_done_c),
         .msx_hz(msx_hz), .held_clks(held_clks),
         .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
-        .stall(mem_stall), .dev_win(1'b0),                 // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window
+        .stall(mem_stall), .dev_win(dev_win),              // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window (msx_devram, msx_free)
         .msx_free(msx_free), .msx_clk(msx_clk), .rst_core(rst_core),
         .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
         .m_load_hold(m_load_hold), .m_reset_hold(m_reset_hold), .ps2_key(ps2_key), .status(ms_status), .rtc(rtc)
@@ -321,7 +321,8 @@ module layer2_msx (
     wire [12:0] fw_addr;
     wire [7:0]  fw_wdata;
     wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
-    wire [7:0]  nv_rdata = 8'd0;
+    wire [7:0]  nv_rdata;
+    wire        dev_win;
     wire [7:0]  ms_rdata;
     wire [7:0]  dk_rdata;
     wire [7:0]  mm_rdata;
@@ -414,9 +415,6 @@ module layer2_msx (
         .status(ms_status), .status_menumask(), .info_req(), .info(),
         .ps2_key(ps2_key), .ps2_mouse(ps2_mouse), .joy_a(joy_a), .joy_b(joy_b),
         .ioctl_download(io_dl), .ioctl_index(io_idx), .ioctl_addr(io_addr), .rtc(rtc), .osd_status(1'b0), .tape_adc(1'b0),
-        .hps_ext_din(16'd0), .hps_ext_strobe(1'b0), .hps_ext_enable(1'b0), .hps_ext_dout(), .hps_ext_dout_en(),
-        .hps_sd_lba(), .hps_sd_blk_cnt(), .hps_sd_rd(), .hps_sd_wr(), .hps_sd_ack(6'd0), .hps_sd_buff_addr(14'd0), .hps_sd_buff_dout(8'd0),
-        .hps_sd_buff_din(), .hps_sd_buff_wr(1'b0), .hps_img_mounted(6'd0), .hps_img_size(64'd0), .hps_img_readonly(1'b0),
         .video_r(video_r), .video_g(video_g), .video_b(video_b), .video_de(), .video_hs(), .video_vs(), .video_hblank(video_hblank), .video_vblank(video_vblank), .video_ce_pix(video_ce_pix),
         .video_interlace(video_interlace), .video_f1(video_f1), .audio_l(audio_l16), .audio_r(audio_r16),
         .led_turbo(), .led_pause(), .led_fdd(), .led_caps(led_caps), .led_kana(led_kana), .led_r800(), .pause(),
@@ -426,6 +424,7 @@ module layer2_msx (
         .cpu_phase(), .cpu_phase_next(), .cpu_acc_start(cpu_acc_start), .cpu_mem_free(),
         .DDRAM_BUSY(ddram_busy), .DDRAM_BURSTCNT(ddram_burst), .DDRAM_ADDR(ddram_addr), .DDRAM_DOUT(ddram_dout), .DDRAM_DOUT_READY(ddram_dout_ready),
         .DDRAM_RD(ddram_rd), .DDRAM_DIN(ddram_din), .DDRAM_BE(ddram_be), .DDRAM_WE(ddram_we),
+        .nv_we(nv_we), .nv_re(nv_re), .nv_addr(fw_addr), .nv_wdata(fw_wdata), .nv_rdata(nv_rdata), .msx_free(msx_free), .dev_win(dev_win),
         .nv_busy(), .upload_busy(), .nv_dirty(),
         .fdd_en(fd_en),
         .fdd_t_ms(fd_t_ms), .fdd_t_byte(fd_t_byte), .fdd_t_rot0(fd_t_rot0), .fdd_t_idxw(fd_t_idxw),

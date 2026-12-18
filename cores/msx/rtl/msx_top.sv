@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The SystemVerilog shell of the MSX core (docs/specs/msx-architecture.md 2.1): msx_system's ports are interfaces, interface arrays and package structs
 // (msx_system.sv:22,44-45,64-67), and tools/build_core.tcl reads a .v without -sv and layer2 as plain Verilog, so this module holds the interface
-// instances, the patched msx_system, blockDevMux, clock.sv and ddram.sv, and shows flat ports. layer2_msx.v and the Verilog blocks (WP3a ...) sit on these ports.
+// instances, the patched msx_system, clock.sv and ddram.sv, and shows flat ports. layer2_msx.v and the Verilog blocks (WP3a ...) sit on these ports.
 //
 // What MiSTer's MSX.sv did around msx_system and what stays out of this file:
 //   clk            the machine clock, 21.477273 MHz, the gated one (the gate is WP3a). clock.sv makes the clock enables from it; clk_mem is the same clock
@@ -9,15 +9,12 @@
 //   status ...     hps_io's status word, OSD flags, keys, mouse, joysticks, download, RTC: inputs, the registers of WP3a / WP11 / WP12 drive them.
 //                  sdram_sz is fixed here: bit 15 valid, bit 14 clear, size code 1 = 32 MiB (memory_upload.sv:164-167); the SD card image, the UART and
 //                  the ext. SD card of MiSTer are tied idle (uart_rx is instantiated by msx_system.sv:247; uart_speed 115200, rx high).
-//   hps_ext_*      Main_MiSTer's EXT_BUS port of nvram_hps (the NV protocol, WP3a / WP10).
-//   hps_sd_*       blockDevMux's HPS side: VD 0 = SD card (tied idle here), 1..2*N_FDC = the FDD drives, the last 3 = the SRAM images (WP7 / WP10).
+//   (no hps_ext_*, hps_sd_*: blockDevMux, nvram_hps and the block devices are gone; the floppy is msx_secbuf's (fdd_*), the device RAMs msx_devram's (nv_*))
 //   video_*, audio the machine's picture and sound (WP5, WP6), `pause` and the LEDs.
 //   ch1..ch3       system_memory's three request channels, byte wide; ch4 (the OPL4 sample memory) is idle: dev_opl4 is a stub (WP4).
 //   DDRAM_*        ddram.sv's Avalon master (the cassette image and the configuration upload read the DDR2 through it); `ddram` is unchanged (3.5).
 //   nv_busy, upload_busy, nv_dirty  the patched outputs of msx_system (rtl/patched/msx_system.sv.diff): the save window and the load sequence (4.2, 4.5).
-module msx_top #(
-    parameter int VDNUM = 6                 // 1 + 2*MSX::N_FDC + 3, checked below
-) (
+module msx_top (
     input                          clk,
     input                          rst_core_async,
     output                         reset,
@@ -45,25 +42,6 @@ module msx_top #(
     input                   [64:0] rtc,
     input                          osd_status,
     input                          tape_adc,
-
-    input                   [15:0] hps_ext_din,
-    input                          hps_ext_strobe,
-    input                          hps_ext_enable,
-    output                  [15:0] hps_ext_dout,
-    output                         hps_ext_dout_en,
-
-    output       [32*VDNUM-1:0]    hps_sd_lba,
-    output       [6*VDNUM-1:0]     hps_sd_blk_cnt,
-    output       [VDNUM-1:0]       hps_sd_rd,
-    output       [VDNUM-1:0]       hps_sd_wr,
-    input        [VDNUM-1:0]       hps_sd_ack,
-    input                   [13:0] hps_sd_buff_addr,
-    input                    [7:0] hps_sd_buff_dout,
-    output       [8*VDNUM-1:0]     hps_sd_buff_din,
-    input                          hps_sd_buff_wr,
-    input        [VDNUM-1:0]       hps_img_mounted,
-    input                   [63:0] hps_img_size,
-    input                          hps_img_readonly,
 
     output                   [7:0] video_r,
     output                   [7:0] video_g,
@@ -125,6 +103,15 @@ module msx_top #(
     output                   [7:0] DDRAM_BE,
     output                         DDRAM_WE,
 
+    // R2 (rtl/own/msx_devram.sv inside msx_system): the device RAMs and the dirty bits through the forwarded bus `nv` of msx_regs (cpu_clk) and the gate's term (msx_free)
+    input                          nv_we,
+    input                          nv_re,
+    input                   [12:0] nv_addr,
+    input                    [7:0] nv_wdata,
+    output                   [7:0] nv_rdata,
+    input                          msx_free,
+    output                         dev_win,
+
     output                         nv_busy,
     output                         upload_busy,
     output                         nv_dirty,
@@ -152,24 +139,11 @@ module msx_top #(
     output                   [7:0] fdd_sp_wd
 );
 
-    // blockDevMux numbers 1 SD card, then the FDD drives (2 per FDC position: msx_system's block_device_FDD[2*N_FDC]), then NVNUM = 3 SRAM images
-    // (msx_system's block_device_NV[3]; nvram_hps VD_BASE = 1 + 2*N_FDC)
-    localparam int NVNUM = 3;
-    localparam int FDNUM = 2 * MSX::N_FDC;
-    generate
-        if (VDNUM != 1 + FDNUM + NVNUM) begin : g_vdnum
-            msx_top_vdnum_is_not_1_plus_drives_plus_3 vdnum_mismatch ();
-        end
-    endgenerate
-
     // ---- clock ----
     clock_bus_if clock_bus (.clk(clk), .clk_mem(clk));
     clock clock_gen (.clock_bus(clock_bus));
 
     // ---- interfaces of msx_system's ports ----
-    block_device_if block_device_FDD[FDNUM] ();
-    block_device_if block_device_NV[NVNUM] ();
-    block_device_if block_device_SD ();
     ext_sd_card_if  ext_SD_card_bus ();
     memory_bus_if   memory_bus_ch1 ();
     memory_bus_if   memory_bus_ch2 ();
@@ -181,24 +155,6 @@ module msx_top #(
     assign ext_SD_card_bus.busy         = 1'b0;
     assign wave_bus_ch4.ack             = 1'b0;
     assign wave_bus_ch4.rdata           = 16'h0000;
-
-    // no machine drives block_device_FDD any more (the floppy is msx_secbuf's); blockDevMux keeps its slots until WP-R2 takes the NV side out and with it the mux
-    genvar gd;
-    generate
-        for (gd = 0; gd < FDNUM; gd++) begin : g_fdd_idle
-            assign block_device_FDD[gd].rd       = 1'b0;
-            assign block_device_FDD[gd].wr       = 1'b0;
-            assign block_device_FDD[gd].lba      = 32'd0;
-            assign block_device_FDD[gd].blk_cnt  = 6'd0;
-            assign block_device_FDD[gd].buff_din = 8'd0;
-        end
-    endgenerate
-
-    assign block_device_SD.rd       = 1'b0;
-    assign block_device_SD.wr       = 1'b0;
-    assign block_device_SD.lba      = 32'd0;
-    assign block_device_SD.blk_cnt  = 6'd0;
-    assign block_device_SD.buff_din = 8'd0;
 
     assign memory_bus_ch1.q           = ch1_q;
     assign memory_bus_ch1.sdram_ready = ch1_ready;
@@ -256,12 +212,6 @@ module msx_top #(
         .fdd_d_present(fdd_d_present), .fdd_d_ds(fdd_d_ds), .fdd_d_spt8(fdd_d_spt8), .fdd_d_ro(fdd_d_ro), .fdd_d_gen(fdd_d_gen),
         .fdd_sp_req(fdd_sp_req), .fdd_sp_op(fdd_sp_op), .fdd_sp_drv(fdd_sp_drv), .fdd_sp_lba(fdd_sp_lba), .fdd_sp_ack(fdd_sp_ack),
         .fdd_sp_ra(fdd_sp_ra), .fdd_sp_rq(fdd_sp_rq), .fdd_sp_we(fdd_sp_we), .fdd_sp_wa(fdd_sp_wa), .fdd_sp_wd(fdd_sp_wd),
-        .block_device_NV(block_device_NV),
-        .hps_ext_din(hps_ext_din),
-        .hps_ext_strobe(hps_ext_strobe),
-        .hps_ext_enable(hps_ext_enable),
-        .hps_ext_dout(hps_ext_dout),
-        .hps_ext_dout_en(hps_ext_dout_en),
         .msx_config(msx_config),
         .video_bus(video_bus),
         .audio_L(audio_l),
@@ -288,6 +238,7 @@ module msx_top #(
         .ddr3_din(ddr3_din),
         .ddr3_dout(ddr3_dout),
         .ddr3_ready(ddr3_ready),
+        .nv_we(nv_we), .nv_re(nv_re), .nv_addr(nv_addr), .nv_wdata(nv_wdata), .nv_rdata(nv_rdata), .msx_free(msx_free), .dev_win(dev_win),
         .nv_busy(nv_busy),
         .upload_busy(upload_busy),
         .nv_dirty(nv_dirty),
@@ -336,39 +287,4 @@ module msx_top #(
         .ready(ddr3_ready),
         .dout64()
     );
-
-    // ---- the sector side: blockDevMux, its unpacked arrays shown as flat vectors ----
-    logic [31:0] sd_lba[VDNUM];
-    wire   [5:0] sd_blk_cnt[VDNUM];
-    wire   [7:0] sd_buff_din[VDNUM];
-
-    blockDevMux #(.VDNUM(VDNUM), .NVNUM(NVNUM)) block_dev_mux (
-        .clk(clk),
-        .reset(reset),
-        .msx_config(msx_config),
-        .sd_lba(sd_lba),
-        .sd_blk_cnt(sd_blk_cnt),
-        .sd_rd(hps_sd_rd),
-        .sd_wr(hps_sd_wr),
-        .sd_ack(hps_sd_ack),
-        .sd_buff_addr(hps_sd_buff_addr),
-        .sd_buff_dout(hps_sd_buff_dout),
-        .sd_buff_din(sd_buff_din),
-        .sd_buff_wr(hps_sd_buff_wr),
-        .img_mounted(hps_img_mounted),
-        .img_size(hps_img_size),
-        .img_readonly(hps_img_readonly),
-        .block_device_FDD(block_device_FDD),
-        .block_device_SD(block_device_SD),
-        .block_device_NV(block_device_NV)
-    );
-
-    genvar g;
-    generate
-        for (g = 0; g < VDNUM; g++) begin : g_hps
-            assign hps_sd_lba[32*g +: 32]     = sd_lba[g];
-            assign hps_sd_blk_cnt[6*g +: 6]   = sd_blk_cnt[g];
-            assign hps_sd_buff_din[8*g +: 8]  = sd_buff_din[g];
-        end
-    endgenerate
 endmodule

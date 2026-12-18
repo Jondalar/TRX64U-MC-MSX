@@ -93,7 +93,7 @@ rtl/patched/msx_cpu.sv  <-  vendor rtl/msx_cpu.sv
 rtl/msx_package.sv  <-  vendor rtl/package.sv
     enum types moved into package MSX_TYPES; FDD_if carries the timebase, the drives and the sector port of msx_secbuf; the package values of this core (N_*, BRAM_WIDTH, VRAM_AW, sdram_sz; N_OPLL, N_SCC, N_TC8566AF and VRAM_AW follow the MSX_V_* defines of core.toml and of the measurement variants), 2026-12-18, GPL-3.0-or-later; diff: rtl/msx_package.sv.diff
 rtl/patched/msx_system.sv  <-  vendor rtl/msx_system.sv
-    FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_system.sv.diff
+    FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_system.sv.diff
 rtl/patched/nvram.sv  <-  vendor rtl/nvram.sv
     nv_dirty output added, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/nvram.sv.diff
 rtl/patched/receive.sv  <-  vendor rtl/peripheral/FDD/receive.sv
@@ -113,9 +113,10 @@ rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_d
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
 
-4 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
+5 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
 
 rtl/own/keyboard.sv  replaces  vendor rtl/peripheral/keyboard.sv  (GPL-3.0-or-later)
+rtl/own/msx_devram.sv  replaces  vendor rtl/nvram.sv  (GPL-3.0-or-later)
 rtl/own/msx_loader.sv  replaces  vendor rtl/memory_upload.sv  (GPL-3.0-or-later)
 rtl/own/msx_secbuf.sv  replaces  vendor rtl/blockDevMux.sv  (GPL-3.0-or-later)
 rtl/own/msx_wdface.sv  replaces  vendor rtl/msx/devices/wd2793.sv  (GPL-3.0-or-later)
