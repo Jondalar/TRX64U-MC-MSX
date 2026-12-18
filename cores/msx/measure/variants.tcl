@@ -5,8 +5,8 @@
 #   variant <name> {<verilog defines>} {<`rtl` entries of core.toml left out>} {<files of cores/msx added>} [{<XDC files of cores/msx>}]
 #
 # The optional fifth field (the lever run, docs/specs/msx-architecture.md 6.5.2): XDC files that build.tcl reads with read_xdc before synth_design of that variant.
-# measure/lever/*.sv are patched copies of vendored files (each with a .diff to the vendored original, checked by app/tests/test_vendor.cc S1.7 like rtl/patched/)
-# for the levers N1, N2, N4, N5; they replace the entry they leave out. Nothing under measure/ is in the `rtl` list of core.toml (sim/lint.sh checks it): none of it
+# measure/lever/*.sv and *.v are patched copies of vendored files (each with a .diff to the vendored original, checked by app/tests/test_vendor.cc S1.7 like rtl/patched/)
+# for the levers N1, N2, N4, N5 (tv80_reg.sv, msx_cpu.sv, fdc.sv, tc8566af.sv) and N3 as an rtl attribute (IKAOPLL_op.v, jt49_exp.v); they replace the entry they leave out. Nothing under measure/ is in the `rtl` list of core.toml (sim/lint.sh checks it): none of it
 # reaches the published bitstream.
 #
 # Defines (rtl/msx_package.sv, a patched copy: its .diff carries them): MSX_V_OPLL1 N_OPLL = 1, MSX_V_NO_TC N_TC8566AF = 0, MSX_V_SCC1 N_SCC = 1.

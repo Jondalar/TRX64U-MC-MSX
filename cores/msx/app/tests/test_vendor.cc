@@ -418,7 +418,7 @@ int main() {
 
     // S1.7 the patched copies, and its controls
     Files pf; load_patched(pf);
-    CHECK(pf.size() >= 40);   // 18 copies and their diffs: msx_package.sv, 13 of rtl/patched, 6 lever copies
+    CHECK(pf.size() >= 40);   // 20 copies and their 20 diffs: msx_package.sv, the 13 .sv of rtl/patched, the 6 .sv/.v of measure/lever
     CHECK(check_patched(pf, false) == 0);
     {
         std::string a, b;
