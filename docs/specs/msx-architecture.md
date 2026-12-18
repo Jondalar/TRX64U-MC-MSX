@@ -105,7 +105,7 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
 - `cores/msx/rtl/msx_ram.sv`: `spram`, `dpram` with `bram.vhd`'s names and generics, inferred, one write port each (`dpram` as two processes: the one-process form is
   dissolved to registers by Vivado). `dpram_dif` is not built: no vendored file instantiates it. `cores/msx/app/tools/mif2mem.py` makes `rtl/gen/kbd.mem`, `kbd_pc.mem`; committed, regenerated and compared by S1.
 - `cores/msx/rtl/stub/msx1/*.sv` (V99, RTC, S1985, Matsushita, Kanji12, rensha, mapper RAM) and `rtl/stub/msx2/dev_tms.sv`: the idle versions of the devices outside a bitstream's set (9.4), in the `rtl` list of the bitstream that needs them (WP-M1; they were `measure/stub/*.sv` for the OOC variants). `cores/msx/measure/`: `variants.tcl` (`msx2`, the MSX2/2+ list, and the lever variants) and `lever/`; `build.tcl` runs the variants only with `msx_measure` 1.
-- P14 later adds patched copies the same way. The vendored tree itself never changes.
+- The vendored tree itself never changes. (P14 would have added patched copies the same way; savestates are out, Q-P14.)
 
 ### 1.4 NOTICE, PROVENANCE, LICENSING
 
@@ -303,7 +303,7 @@ The small RAMs stay where upstream puts them (2.4).
 
 The app reaches `0x01000000 + off` up to `0x03FFFFFF` (`api.md` 4.15.7); above `0x04000000` only the core's gateware. **Map under B**
 (WP3b builds it): R1 and R2 need system memory where the app can write ROM bytes and read and write save images, so system memory moves
-into the app's window; the packs, the DB and the cartridges are no longer staged (R1 reads them as files), and P14 needs no transfer window.
+into the app's window; the packs, the DB and the cartridges are no longer staged (R1 reads them as files), and there is no P14 transfer window (savestates are out, Q-P14).
 
 | Range | Size | Use |
 |---|---|---|
@@ -312,15 +312,15 @@ into the app's window; the packs, the DB and the cartridges are no longer staged
 | `0x01100000-0x01AFFFFF` | 10 MiB | not used by this core |
 | `0x01B00000-0x01B00FFF` | 4 KiB | reserved: `DDR3_INFO` of `cfg_report`, built only with `MSX_CFG_REPORT` (`msx_system.sv:302-321`); our `defs` never sets it |
 | `0x01B10000-0x01B1FFFF` | 64 KiB | sector buffer of R4 (WP-R4a): the faces' sectors, the app's `.DSK` service |
-| `0x01B20000-0x01BFFFFF` | 896 KiB | reserved for P14 (CPU and device state) |
+| `0x01B20000-0x01BFFFFF` | 896 KiB | was reserved for P14 (CPU and device state); savestates are out (Q-P14), nothing uses it |
 | `0x01C00000-0x01FFFFFF` | 4 MiB | four frame buffers of 1 MiB (576 x 576 x 2 = 648 KiB used each) |
-| `0x02000000-0x03EFEFFF` | 31 MiB - 4 KiB | system memory (`0x02000000 + sysaddr`): the machine through the cache; the app writes ROM bytes (R1), reads and writes save images (R2) and state (P14) while the machine is held. The machine uses at most ~21 MiB of it (`0x02000000-0x034FFFFF`, below); the rest of the range is the limit R1 checks against, not a pool for anything else |
+| `0x02000000-0x03EFEFFF` | 31 MiB - 4 KiB | system memory (`0x02000000 + sysaddr`): the machine through the cache; the app writes ROM bytes (R1), reads and writes save images (R2) while the machine is held. The machine uses at most ~21 MiB of it (`0x02000000-0x034FFFFF`, below); the rest of the range is the limit R1 checks against, not a pool for anything else |
 | `0x03EFF000-0x03EFFFFF` | 4 KiB | **on loan to the base:** the hand-over page (`coreapp/src/handover.h:11`), written before the core starts, copied by the app at its start; never reached by the machine (the worst case ends at `0x034FFFFF`) |
 | `0x03F00000-0x03FFFFFF` | 1 MiB | **on loan to the base:** the host's core loader runs its copy routine at `0x03F00000` (`host/app/lib/coreboot.h:16`) and stages an app at `0x03000000` and a partial bitstream at `0x03400000-0x03BFFFFF` (`coreboot.h:12-14`); both only while a core is being started, before this machine exists. Not used by this core |
 | `0x04000000-0x07FFFFFF` | 64 MiB | not used by this core |
 
 Before B the range `0x02000000-0x03FFFFFF` held the staging areas (machine pack, firmware pack, `vampier.db`, cassette, cartridges A and B)
-and the P14 transfer window, and system memory sat at `0x04000000` (core only).
+and a P14 transfer window (since dropped), and system memory sat at `0x04000000` (core only).
 
 Limits: a cartridge image up to 8 MiB a slot (upstream 16 MiB, `package.sv:612`; larger is refused with a message), a cassette up to
 1 MiB. System memory worst case: machine ~2.2 MiB + 2 x 8 MiB cartridges + firmware RAM < 21 MiB of the 31 MiB - 4 KiB that end below
@@ -370,7 +370,7 @@ port; neither is built.)
 ### 3.4 Cache and DDR2 hub
 
 The cache is in milestone 1 (9.1); its bypass (CTRL b3, 9.5) is the uncached path on the board without a new build. The app writes
-system memory itself (R1's ROM bytes, R2's images, P14's state) only while the machine is held, so the cache has an invalidate and
+system memory itself (R1's ROM bytes, R2's images) only while the machine is held, so the cache has an invalidate and
 STATUS b7 "no machine write in flight" (9.5).
 
 - **Cache** (`msx_mem.v`, `msx_free`): 16 KiB, 2-way, 16-byte lines (one `c_*` word), 512 sets, LRU bit; data 512 x 256 (4 RAMB36), tags
@@ -566,7 +566,7 @@ an ack after 2 s (nothing loaded) and EXIT with the AUTO limits (the FDC-busy sa
 
 ## 5. P7-P14: what they demand of P1-P4
 
-**Under B** (9.1): P7 is WP-R4a/WP-R4b (sector level; no `msx_hps` FDD path), the keyboard of P11 is WP-R3, P14 has no copy engine.
+**Under B** (9.1): P7 is WP-R4a/WP-R4b (sector level; no `msx_hps` FDD path), the keyboard of P11 is WP-R3, P14 is out (Q-P14).
 
 - **P6 cartridges:** cartridge types offered per slot by `msx_config.sv:49-79` (ROM, FDC, SCC, SCC+, FM-PAC, MegaSCC 1/2, MFRSD, GM2,
   MoonSound, MSX-MIDI, MegaRAM ASCII-8/16); in/out is decision 1 (8). Flash cartridges (`ASCII16X`, `KUC`) are ROM types from `vampier.db`:
@@ -583,8 +583,8 @@ an ack after 2 s (nothing loaded) and EXIT with the AUTO limits (the FDC-busy sa
   `docs/upstream/multicore/core-app-guide.md:124,320`; MultiCore's Amiga core routes its whole USB keyboard this way). KANA on USB only (Q5).
 - **P12:** `rtc[64:0]` from `wall_time`; RTC RAM through NV (4.5).
 - **P13:** machine choice in F5; slots Cartridge 1/2, Disk A/B, Tape; "Persist medium mounts"; Reset; power cycle = a new index-1 download.
-- **P14 savestates:** no upstream support; every stateful module needs a state path (patched copies with `.diff`), a VRAM port, the chunked
-  copy engine (3.4). Largest package, last.
+- **P14 savestates: out of both cores (Q-P14, 2026-12-18).** No upstream support; every stateful module would have needed a state path
+  (patched copies with `.diff`), a VRAM port and a copy engine. The first build measured the state ports at +6,948 LUT (msx) and +9,206 LUT (msx2): too much for the part.
 
 ---
 
@@ -1061,7 +1061,7 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 | 8 | **Two core ids (9.4):** `cores/msx2/` is a generated copy of files of `cores/msx/`; a change under `cores/msx/` outside `app/`, `sim/`, `logo/` moves `msx`'s key even when only MSX2/2+ compiles it (one Vivado run more, on a builder shared with MultiCore); two MSX cores in the host menu. A comment edit usually moves no key, because `ci/code_hash.py` cuts comment nodes before hashing (`:97-110`, `normalise`); but a comment that names a tool word (`vivado`, `verilator`, `xilinx`, `synthesis`, `pragma`, ...: `_PRAGMA`, `:94`) counts as a token, and a file whose cut text does not re-parse to the same tokens is hashed raw (`:160-171`): in both cases a comment edit moves the key | `make_variant.py --check` in CI (WP-V); the `[[variant]]` request to core-example (12, wanted); the core switch request (8, open) |
 | 9 | Licences: header-less files, `vdp_access_slots.sv` after openMSX, binary notices | WP1; the upstream question (12) |
 | 10 | Pack drift from `createComp.py` | S5 |
-| 11 | P14 touches ~40 vendored modules and our own (R3's matrix, R4's faces) | patched copies with diffs, one XL package last; N1 takes away the CPU registers' all-pairs read (P14 reads them through the RAMs' read ports while the CPU is stopped); under B the app reads and writes system memory directly (no copy engine) and the device RAMs through R2's path (4.5); R3's matrix needs no port: its writers are the app's events and the base's USB events, and a savestate is taken from the menu, where the base has released every USB key (`rawkeys.cc:272-281`) and ignores keys held across the close (`:284-303`), so the app's copy of its own keys is the whole state; R4's faces get a state port from the start (Q-P14 decided yes, section 8). The LUT of P14's state ports is in no fit figure of 6.5 |
+| 11 | **Closed 2026-12-18: savestates out (Q-P14).** (Was: P14 touches ~40 vendored modules and our own (R3's matrix, R4's faces).) | The state ports cost +6,948 LUT (msx) and +9,206 LUT (msx2) in the first build; nothing is built. Earlier plan, kept as history: patched copies with diffs, one XL package last; N1 takes away the CPU registers' all-pairs read (P14 reads them through the RAMs' read ports while the CPU is stopped); under B the app reads and writes system memory directly (no copy engine) and the device RAMs through R2's path (4.5); R3's matrix needs no port: its writers are the app's events and the base's USB events, and a savestate is taken from the menu, where the base has released every USB key (`rawkeys.cc:272-281`) and ignores keys held across the close (`:284-303`), so the app's copy of its own keys is the whole state; R4's faces get a state port from the start (Q-P14 decided yes, section 8). The LUT of P14's state ports is in no fit figure of 6.5 |
 | 12 | Audio pitch and RTC drift under stalls | held share < 1 % expected; RTC set from the wall clock |
 | 13 | **Host timing at a fuller part:** the published flat build (`timing.rpt` of `bit-msx-a52f6a4a052852f6`) has `cpu_mmcm` (100 MHz) at WNS +0.084 ns with 40.6 % LUT, `pix_mmcm` +0.532 ns. Every option's largest bitstream ends at 82-90 % of the part at the middle (6.5.4); the only precedent at 87 % closed with +0.039 ns. The MSX clock (21.477 MHz, 46.6 ns) is not the issue | the flat build per bitstream (milestone 1, 9.1: S3, WNS >= 0); if the 100 MHz domain fails, a floorplan for it or host changes asked of MultiCore (12), not LUT levers. With N6 the release build cannot be inspected over JTAG (6.5.4) |
 | 14 | **The rewrites must reproduce upstream:** the loader's behaviour (firmware switch, reload, eject, cartridge configuration, flash areas, error codes), the save images, the key matrix, the disk ROMs' status polling and DRQ/INT timing. Upstream fixes to the replaced modules no longer flow in (the pack format pinned at `0aac8a5`) | an equivalence bench per rewrite with the vendored module as the reference and controls (WP-R1 to WP-R4b); S15 with the Philips and Panasonic disk ROMs on the board |
@@ -1085,13 +1085,23 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 
 (Q-USB is gone: the USB keyboard reaches a core already, fix check F2, risk 6.)
 
-- **Q-P14: are savestates part of the MSX cores? DECIDED 2026-12-18 (Alex, option 1: "Versuchen wir es mal. A.").** *What:* save the running machine at any moment and continue it later, as a file
-  (WP19). *Why now:* milestone 1 builds every block at once (9.1). With savestates about 40 upstream modules and R4's faces get a port
-  to read and restore their state, block 11 of milestone 1, so its FPGA space shows in the first build; no fit figure contains it yet
-  (MSX2/2+ at the middle estimate is 0.7k LUT under the 87 % ceiling only with N6, and 1.7k over the 80 % line below which routing is
-  expected, 6.1). The keyboard needs no port either way: a savestate is taken from the menu, where every USB key is up. The app's save
-  and load come after the first picture. *Options:* (1) yes: the ports are built in milestone 1; if MSX2/2+ then does not fit with them,
-  that is asked again with the measured figure. (2) no: block 11 and WP19 go, the faces stay smaller. **Chosen: (1).**
+- **Q-P14: are savestates part of the MSX cores? DECIDED 2026-12-18 (Alex): OUT of both cores.** *What:* save the running machine at any
+  moment and continue it later, as a file (was WP19, block 11 of milestone 1). *History:* decided "yes" earlier the same day (option 1,
+  "Versuchen wir es mal. A.") on the condition that it is asked again if MSX2/2+ does not fit with the state ports. *Measured* by the first
+  full build (synthesis, whole design, same flat flow; run 50341373962 on branch `m1` at `348c7e7`; write-up `docs/handover/integrator-turn2.md`
+  on branch `m1`, commit `0891736`; pre-state `m1` at `24ad2f8`):
+
+  | bitstream | LUT with state ports | without | difference | FF difference |
+  |---|---|---|---|---|
+  | msx | 34,836 | 27,888 | +6,948 | +1,638 |
+  | msx2 | 41,480 | 32,274 | +9,206 | +2,083 |
+
+  After opt_design (about -1.5k) msx with the ports is ~102 % of the part's 32,600 LUT, ~96 % even with a much leaner read path (the cost is
+  the read side: one 64-bit OR tree of every port's read data); msx without them is ~81 %. msx2 without them is ~94 %, still about 2.4k over
+  the 87 % routing ceiling (the levers N6, L3, L1 are a separate, open decision). *Asked again with this figure, Alex: "Dann raus."*
+  *Options were:* (1) yes (chosen first); (2) no: block 11 and WP19 go, the faces stay smaller. **Chosen: (2).** The state convention and the
+  patched copies stay in git history: branch `m1`, merge `a58053e` of branch `m1-state` (head `f1114f8`), with `docs/specs/msx-savestate.md`
+  there. Milestone 1 is blocks 1-10. The review rows below that mention Q-P14 are history.
 
 **Open, one question at a time, each by the point named** (earlier is fine; section 9 is planned so that no answer causes rework):
 4. **Notices with the bitstream entries** (the rest of the old decision 2). Alex: every release carries GitHub's source archive of its
@@ -1100,7 +1110,7 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
    `ci/ghrel.py:166-167` (the built commit in its own repository, else the default branch); so on our builder host the tag points at `main`
    at upload time, not at the built commit, and its archive may show a later tree. And the core-example request for a `notices` list (12).
    **By push 1 of milestone 1** (9.1), the first flat design with TV80a and the VDPs inside.
-5. ~~Savestates (P14) in scope~~: decided 2026-12-18, option 1 (Q-P14 above).
+5. ~~Savestates (P14) in scope~~: decided 2026-12-18, out (Q-P14 above).
 6. **The core switch request to MultiCore** (12; was decision 4): a call from one core's app that starts the other MSX core with the
    chosen machine. Until it exists both apps list all 252 machines and point to the other core (9.4); with it the same entry calls the
    switch. **By the time `msx2` reaches `main` (WP-F2)**, when the second core appears in the host menu; at the latest before WP18.
@@ -1125,7 +1135,7 @@ in both bitstreams (one disk path); `cores/msx/` builds MSX1 and is the only fol
 `main` outside `[fork] cores` until WP-F2 (9.4); both apps list all 252 machines; the cache in milestone 1 with a bypass (CTRL b3). After the
 plan-b review: the register map of 9.5 (loader page, load hold CTRL b2, STATUS bits, status word with commit, KEY event); R1 enters the
 `rtl` list at WP-R1's end, the vendored loader stays for the benches behind `MSX_UPSTREAM_LOADER`; R1's memory limit is the hole below
-the hand-over page; the gate term `dev_win` reserved for WP-R2; R3's matrix without a read port (savestates from the menu, every USB key up); the USB keyboard by `[rawkeys]`; `msx2`'s own ID "MSX2".
+the hand-over page; the gate term `dev_win` reserved for WP-R2; R3's matrix without a read port (no state port: every USB key is up in the menu); the USB keyboard by `[rawkeys]`; `msx2`'s own ID "MSX2".
 
 ---
 
@@ -1154,7 +1164,7 @@ over `git for-each-ref`) or in the worktrees; the MultiCore files named are wher
 | 8 | Sector buffer, WD face R4a (WP-R4a) | `rtl/own/msx_secbuf.sv`, `rtl/own/msx_wdface.sv` | to write; weigh MultiCore `cores/cpc/trx/cpc_fdc.v` first (the sector service from DDR2 behind MiSTer's `sd_*`, T92, T233) | coder R4a | every command, both drives, every `model` style; WD2793, `fdd`, `blockDevMux` out; command timing first-cut; DISK registers; both bitstreams |
 | 9 | TC face R4b (WP-R4b), `msx2` only | `rtl/own/msx_tcface.sv` | to write; weigh MultiCore `cores/cpc/rtl/u765/u765.sv` (GPL-2.0+) first | coder R4b | every command with its three phases, N4 TC, N5; the TC chain out; timing first-cut |
 | 10 | Second core id (WP-V) | `app/tools/make_variant.py`, `cores/msx2/**` | to write | coder G | complete: `msx2` cannot build without it |
-| 11 | State ports (WP19) | new patched copies of ~40 modules (one another block changes: through the integrator) | decided yes, 2026-12-18 (8) | coder S | every module with state has its port; the restore sequence first-cut |
+| ~~11~~ | ~~State ports (WP19)~~ | removed 2026-12-18: savestates out, the ports cost +6,948 / +9,206 LUT (8, Q-P14); milestone 1 is blocks 1-10 | - | - | - |
 
 **Complete, or the reports mean nothing:** everything that holds block RAM (VRAM with N7, cache data and tags, the writer's lines, the
 sector buffer, R2's RAMs); every clock and crossing with its constraint (`msx_free`, the BUFGCE, `ui_clk`, `cpu_clk`); the paths at the edge
@@ -1216,10 +1226,10 @@ to four, XL = more. A block is done when its function works on the board (WP-M1,
 | WP16 | Joysticks, pad, mouse (P11; keys are WP-R3) | joystick and pad mapping, mouse (the reserved MOUSE offsets, 9.5); before it builds input of its own it weighs the base's `[mouse]` sink (`coreapp/src/mousesink.h`, the USB mouse) and `[pad]` (`pad.h`, USB pads); the options [13], [84:86], [95:96] of 9.5 | S11: joystick and mouse bits | S-M |
 | WP17 | Clock (P12) | RTC vector from `wall_time` (MSX2/2+) at the reserved RTC offsets (9.5) | S12: time after start; RTC RAM across a restart (board) | S |
 | WP18 | Menu and media (P13) | icons of both cores, slots, persist, progress, Reset, power cycle; the other bitstream's machines (pointer, or the switch if MultiCore gives it: decision 6); the options [26], [41], [57:83] of 9.5 and every option no earlier package took | S13 on the board | M |
-| WP19 | Savestates (P14) | Q-P14 decided yes: the state ports are block 11 of milestone 1 (9.1): patched copies with diffs (~40 vendored modules), the state ports of R4 (R3 needs none, 9.2), a VRAM port, save and load in both apps (the app reads system memory after "queue empty", writes it and invalidates on a restore; CPU registers through N1's RAMs, both sets written) | S14: RAM, VRAM, registers, device state equal after a restore; control | XL |
+| WP19 | Savestates (P14) | **Dropped 2026-12-18** (Q-P14: out, "Dann raus."). Was: the state ports as block 11 of milestone 1, save and load in both apps | S14 not built | - |
 | WP20 | Board sessions | photos, notes into `msx.md` | S15 per bitstream (with Alex's ROMs) | S (Alex) |
 
-**After milestone 1** the open work is the app parts (WP9b, WP11, WP13-WP18, the app halves of R2 and R4, P14's save and load), the
+**After milestone 1** the open work is the app parts (WP9b, WP11, WP13-WP18, the app halves of R2 and R4), the
 equivalence benches and the board sessions (WP20); their gateware is in milestone 1. Size by option B's own work: R1 L, R2 L, R3 M,
 R4a L, R4b L-XL, WP-V M, WP-M1 and WP-F2 M each.
 
@@ -1486,7 +1496,7 @@ Review: `docs/specs/msx-architecture-review.md`. Every finding was checked again
 | M1 "rise" vs already high; M2 `osd_status` feeds `osd_pause`; M3 no upper bound for the autosave; M4 CPU runs 64 clocks | **Accepted** (`nvram.sv:253`, `msx_config.sv:103-104`): "high within", `status[27]` held 0, AUTO 5 s, text corrected | 2.1, 4.5 |
 | M5 source at global level; M6 the guard must stop Vivado | **Accepted** (`build_core.tcl:18-20,106`): global `source`; missing-module guard | 2.5, 1.3 |
 | M7 wording of 15,214; M8 6.1/6.2 optimistic | **Accepted**: "headroom to the best routed total"; MSX1 ~2,200 over at the middle; host-switch savings named as unmeasured | 2.4, 6 |
-| M9 copy engine bypasses the cache | **Accepted** | 3.4, WP19 |
+| M9 copy engine bypasses the cache | **Accepted** (WP19 has since been dropped, Q-P14) | 3.4 |
 | M10 bitstream entries carry no notice | **Accepted** (`bits.py:129-137`): decision 2 and a request | 8, 12 |
 | VRAM parameter must drop `vram_hi` | **Accepted** (`tms.sv:54-55,79`) | 1.3 |
 
@@ -1519,7 +1529,7 @@ not a re-plan):
 | I5 device RAMs on the gated clock | **Accepted** (`msx.sv:127`, `peripheral/rtc.sv:487`, `matsushita.sv:124`, `s1985.sv:64`): `dev_win` reserved in the gate now; WP-R2 chooses (a) window (default) or (b) port B before coding | 3.3, 4.5, WP-R2, risk 3 |
 | I6 WP-M1 changes the measurement base | **Accepted** (`build.tcl:32-41,135-143`): WP-M1 rewrites `variants.tcl`, lint step 6, the machine bench's list; every package that changes `rtl` keeps `variants.tcl` in step (`build.tcl:143` turns a missing dropped entry red) | WP-M1, WP5, WP-R1, WP-R3, 9.3 |
 | I7 identity register, builder time, documents, `msx2`'s list | **Accepted** (`coreapp/src/run.cc:860-868`, `layer2_msx.v:295`, `build.tcl:102,135,190`) | WP-V, 9.4 |
-| I8 Q-USB and P14 due now | **Accepted** for Q-P14 (section 8). Q-USB was written, then withdrawn by the fix check (F2). R3's matrix needs no read port, so WP-R3 does not wait for Q-P14 | 8, WP-R3, risk 11 |
+| I8 Q-USB and P14 due now | **Accepted** for Q-P14 (section 8; since decided out, 2026-12-18). Q-USB was written, then withdrawn by the fix check (F2). R3's matrix needs no read port, so WP-R3 does not wait for Q-P14 | 8, WP-R3, risk 11 |
 | M1 3.4 body stale | **Accepted**: rewritten (no copy engine, no ch3, `0x02000000`) | 3.4 |
 | M2 "32 MiB + 1 byte" | **Accepted** (`memory_upload.sv.diff`) | 2.1 |
 | M3 "no download emulation" | **Accepted**: index 5 only | 0, 3.5 |

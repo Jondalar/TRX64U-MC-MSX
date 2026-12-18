@@ -119,7 +119,7 @@ The arithmetic for MSX1 (from the sizes above, not measured): VRAM 16 KB = 4 RAM
   - Machine choice in F5, mount slots "Cartridge 1", "Cartridge 2", "Disk A" and "Tape", with "Persist medium mounts" and loading
     progress as in the GameBoy fork.
   - Reset and power cycle of the machine.
-- **P14 Savestates.** As the last step, as in the GameBoy fork. Decided 2026-12-18 (Alex, "Versuchen wir es mal. A."): in scope; the state ports are block 11 of milestone 1; if MSX2/2+ then does not fit, it is asked again with the measured figure.
+- **P14 Savestates: OUT of both cores (Alex, 2026-12-18, "Dann raus.").** Decided in scope earlier the same day on the condition that it is asked again if MSX2/2+ does not fit with the state ports. The first full build measured them: +6,948 LUT (msx), +9,206 LUT (msx2), so msx with ports would be ~102 % of the part. Asked again with the figure: out. Details in `msx-architecture.md` Q-P14. The state convention and the patched copies stay in git history (branch `m1`, merge `a58053e` of `m1-state`).
 
 ## 3. Decisions and the questions for Alex
 
@@ -241,7 +241,7 @@ Sony ROMs are hand steps with Alex's files.
 | S11 | P11 | Every key of the C64 keyboard and the USB keyboard sets its row and column in the matrix of the international table. The joystick and mouse bits arrive at the PSG ports | bench and app test |
 | S12 | P12 | The RTC keeps its registers across a restart of the core, and its time advances by the time it was off | app test, board |
 | S13 | P13 | On the board: the machine choice, both cartridge slots, the disk and the tape mount, "Persist medium mounts" and Reset work as in the GameBoy fork | board, with a photo |
-| S14 | P14 | A savestate taken and restored gives the same RAM, VRAM and register dump | bench |
+| S14 | P14 | not built: dropped with P14 (2026-12-18) | - |
 | S15 | all | On the board, with Alex's files: an HB-75P with its Personal Data Bank, an HB-F700P booting a disk, an HB-F1XV with MSX-MUSIC, a MegaROM game with SCC; picture, sound, keys, joystick, a save across a restart | hand step, with a photo |
 
 ## 5. Order
@@ -249,7 +249,7 @@ Sony ROMs are hand steps with Alex's files.
 1. **Fork path.** As GameBoy's step 0: `new_core.py msx`, the GitHub repository (Q4), the pipeline green, a pre-release `.cor`, the example
    picture on the board.
 2. **P3 first.** Vendor P1, trim the devices to Q2's set, run Vivado on the builder and read the numbers. The numbers decide D2.
-3. P2 and P4 (benches S2 and S4), then P5 to P13, then P14. The board steps go to Alex in one session (MultiCore practice: board sessions
+3. P2 and P4 (benches S2 and S4), then P5 to P13 (P14 is out). The board steps go to Alex in one session (MultiCore practice: board sessions
    bundled).
 
 The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-architecture.md`). The list above stays as the short form.
@@ -263,7 +263,7 @@ In the order the work needs them, one question at a time; decided ones say so in
 2. N6: JTAG debug master off in release builds.
 3. The lossy levers B needs at the high end of the range: L3 (NO_NET) and L1 (N_SCC=1).
 4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
-5. Savestates (P14) in scope: decided 2026-12-18, yes (option 1); asked again only if MSX2/2+ does not fit with the state ports.
+5. ~~Savestates (P14) in scope~~: decided 2026-12-18, out (Alex, "Dann raus."), after the first build measured the state ports (Q-P14 in `msx-architecture.md`).
 6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 7. Registry field `listed` (MultiCore T239.4.6: hidden / test / stable, read by F5 Download): decided 2026-12-18, Alex "test ja": `test` while the core is in work, `stable` at its first real release. Nothing changes yet: when core-example's template brings `[registry] listed` (MultiCore says when), merge upstream once, keep our `[registry]` lines, set `listed = "test"`.
 
