@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); see tv80.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; see tv80.sv.diff
 //
 // Z80 compatible microprocessor core
 //
@@ -394,10 +394,10 @@ module TV80#( parameter Mode      = 0,
                              Save_ALU_r ? ALU_Q  :
                                           DI_Reg ;
 
-    // Register file in logical order regardless of EXX (Alternate swaps pairs 0-2 with 4-6)
-    wire [127:0] DOR;
-    wire [127:0] DOR_logical = Alternate ? {DOR[127:112], DOR[47:0], DOR[63:48], DOR[111:64]} : DOR;
-    assign REG = {IntE_FF2, IntE_FF1, IStatus, DOR_logical, PC, SP, R, I, Fp, Ap, F, ACC};
+    // N1: the register file (TV80_Reg) is a RAM and has no all-pairs read, so REG carries no register pairs (zeros); the pairs TV80 itself
+    // reads at M1 (BC, HL, IX/IY) come from the second RAM set of TV80_Reg, addressed by Alternate and XY_State
+    wire [15:0] RegS0, RegS1, RegS2;
+    assign REG = {IntE_FF2, IntE_FF1, IStatus, 128'd0, PC, SP, R, I, Fp, Ap, F, ACC};
 
     always_ff @(negedge RESET_n or posedge CLK_n) begin
         if (~RESET_n) begin
@@ -836,9 +836,9 @@ module TV80#( parameter Mode      = 0,
                 wr_seen <= '0;
             end
             if (MCycle == 3'd1 && T_Res) begin
-                s_bc <= DOR_logical[15:0];
-                s_hl <= DOR_logical[47:32];
-                s_xy <= XY_State[1] ? DOR_logical[127:112] : DOR_logical[63:48];
+                s_bc <= RegS0;
+                s_hl <= RegS1;
+                s_xy <= RegS2;
                 s_f  <= F;
             end
             if (MCycle != 3'd1 && T_Res && ~NoRead) begin
@@ -1047,9 +1047,12 @@ module TV80#( parameter Mode      = 0,
         .DOBL(RegBusB[7:0]),
         .DOCH(RegBusC[15:8]),
         .DOCL(RegBusC[7:0]),
-        .DOR(DOR),
-        .DIRSet(DIRSet),
-        .DIR(DIR[207:80])                   // logical = physical order with Alternate = 0
+        .AddrS0({Alternate, 2'b00}),        // BC (logical pair 0 is physical 4 with Alternate)
+        .AddrS1({Alternate, 2'b10}),        // HL
+        .AddrS2({XY_State[1], 2'b11}),      // IY (pair 7) or IX (pair 3); IX and IY do not swap with Alternate
+        .DOS0(RegS0),
+        .DOS1(RegS1),
+        .DOS2(RegS2)
     );
 
 // Buses

@@ -70,18 +70,26 @@ eseRam mappers (out of scope, decision Q2; they are replaced by stubs of ours); 
 
 Changed copies
 --------------
-14 copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays
+19 copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays
 unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is its modification notice (GPL-3.0 section 5(a) for the GPL copies),
 with the date; the diff carries it. Each copy keeps the licence of its original.
 
+rtl/patched/IKAOPLL_op.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
+    N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_op.v.diff
 rtl/patched/dev_latch_port.sv  <-  vendor rtl/msx/devices/latch_port.sv
     output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_latch_port.sv.diff
 rtl/patched/dev_msx2_ram.sv  <-  vendor rtl/msx/devices/msx2_ram.sv
     output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_msx2_ram.sv.diff
+rtl/patched/fdc.sv  <-  vendor rtl/msx/devices/fdc.sv
+    N4, the WD2793's density tied to MFM (no in-scope definition sets param[5]); the FM demodulator and modulator are dead logic, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc.sv.diff
 rtl/patched/fdc_package.sv  <-  vendor rtl/peripheral/FDC/package.sv
     package FDC renamed FDC_PKG (Xilinx primitive FDC; Vivado Synth 8-11475), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc_package.sv.diff
+rtl/patched/jt49_exp.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
+    N3, rom_style distributed on lut (LUT ROM instead of a RAMB18), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_exp.v.diff
 rtl/patched/memory_upload.sv  <-  vendor rtl/memory_upload.sv
     output ddr3_request declared logic; mem_limit counts no byte of block RAM when BRAM_WIDTH is 0, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/memory_upload.sv.diff
+rtl/patched/msx_cpu.sv  <-  vendor rtl/msx_cpu.sv
+    N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_cpu.sv.diff
 rtl/msx_package.sv  <-  vendor rtl/package.sv
     enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL, N_SCC and N_TC8566AF follow the MSX_V_* defines of the measurement variants), 2026-12-18, GPL-3.0-or-later; diff: rtl/msx_package.sv.diff
 rtl/patched/msx_system.sv  <-  vendor rtl/msx_system.sv
@@ -95,9 +103,11 @@ rtl/patched/tc8566af.sv  <-  vendor rtl/peripheral/FDC/TC8566AF/tc8566af.sv
 rtl/patched/transmit.sv  <-  vendor rtl/peripheral/FDD/transmit.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/transmit.sv.diff
 rtl/patched/tv80.sv  <-  vendor rtl/peripheral/CPU/tv80.sv
-    output DO declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
+    output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs, 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
 rtl/patched/tv80_mcode.sv  <-  vendor rtl/peripheral/CPU/tv80_mcode.sv
     the 44 outputs declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_mcode.sv.diff
+rtl/patched/tv80_reg.sv  <-  vendor rtl/peripheral/CPU/tv80_reg.sv
+    N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY, 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_reg.sv.diff
 rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_demodulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_demodulator.sv.diff
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv

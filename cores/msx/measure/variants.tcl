@@ -5,8 +5,8 @@
 #   variant <name> {<verilog defines>} {<`rtl` entries of core.toml left out>} {<files of cores/msx added>} [{<XDC files of cores/msx>}]
 #
 # The optional fifth field (the lever run, docs/specs/msx-architecture.md 6.5.2): XDC files that build.tcl reads with read_xdc before synth_design of that variant.
-# measure/lever/*.sv and *.v are patched copies of vendored files (each with a .diff to the vendored original, checked by app/tests/test_vendor.cc S1.7 like rtl/patched/)
-# for the levers N1, N2, N4, N5 (tv80_reg.sv, msx_cpu.sv, fdc.sv, tc8566af.sv) and N3 as an rtl attribute (IKAOPLL_op.v, jt49_exp.v); they replace the entry they leave out. Nothing under measure/ is in the `rtl` list of core.toml (sim/lint.sh checks it): none of it
+# measure/lever/*.sv is a patched copy of a patched file (with a .diff to the vendored original, checked by app/tests/test_vendor.cc S1.7 like rtl/patched/)
+# for the lever N4 TC + N5 (tc8566af.sv); it replaces the entry it leaves out. Nothing under measure/ is in the `rtl` list of core.toml (sim/lint.sh checks it): none of it
 # reaches the published bitstream.
 #
 # Defines (rtl/msx_package.sv, a patched copy: its .diff carries them): MSX_V_OPLL1 N_OPLL = 1, MSX_V_NO_TC N_TC8566AF = 0, MSX_V_SCC1 N_SCC = 1.
@@ -51,139 +51,26 @@ variant msx2_tc {MSX_V_OPLL1} {
   measure/stub/dev_WD2793.sv
 }
 
-# ---- the lever run (design 6.5.2): each lever on its base, then the bases with every no-loss lever. `+tms` = tms.sv left out, measure/stub/dev_tms.sv added.
-# N1 TV80_Reg as a RAM, N2 R800 out, N3 ROM_STYLE distributed (msx2_wd_rom: XDC, which Vivado applied or not; msx2_wd_rom_rtl and the four *_nl: the attribute in patched copies of IKAOPLL_op.v and jt49_exp.v), N4 MFM only (WD: fdc.sv; TC: tc8566af.sv), N5 two head-seek units (tc8566af.sv)
+# ---- the lever run (design 6.5.2). The no-loss levers N1 (fixed form), N2, N3 (rom_style attribute) and N4 WD are in the base now: rtl/patched/{tv80_reg,msx_cpu,fdc,IKAOPLL_op,jt49_exp}.sv|.v
+# are in the `rtl` list, so `msx1`, `msx2_wd`, `msx2_tc` and `full` are the former `_nl` bases (the lever variants of that run, with the measured broken N1, are gone; their figures stay in the design's table).
+# What is not in the base: N4 TC + N5 (the lever copy measure/lever/tc8566af.sv: MF forced to MFM, units 2 and 3 without a head-seek unit). It is WP-R4b's rule, not a patched copy of the build,
+# so `msx2_tc_nl` and `full_nl` are the base with that lever: the figure the bases reach once R4's TC face answers an FM command with "no data" and has two units.
 # L1 N_SCC = 1, L4 no cassette, L5 no flash, L6 no keyboard characters (keyboard stubbed: also the upper bound of R3), L7 no disk (WD2793 and drive model stubbed)
-
-variant msx2_wd_reg {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/CPU/tv80_reg.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/lever/tv80_reg.sv
-}
-
-variant msx2_wd_r800 {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx_cpu.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/lever/msx_cpu.sv
-}
-
-variant msx2_wd_rom {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-} {
-  measure/stub/dev_tms.sv
-} {
-  measure/lever/rom_style.xdc
-}
-
-variant msx2_wd_rom_rtl {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-  vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
-} {
-  measure/stub/dev_tms.sv
-  measure/lever/IKAOPLL_op.v
-  measure/lever/jt49_exp.v
-}
-
-variant msx2_wd_mfm {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx/devices/fdc.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/lever/fdc.sv
-}
-
-variant msx2_tc_tc2 {MSX_V_OPLL1} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx/devices/wd2793.sv
-  rtl/patched/tc8566af.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/dev_WD2793.sv
-  measure/lever/tc8566af.sv
-}
-
-# the four bases with every no-loss lever that applies (N1-N5; N3 as the rtl attribute)
-variant msx1_nl {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/v99.sv
-  vendor/msx_mister/rtl/msx/devices/rtc.sv
-  vendor/msx_mister/rtl/msx/devices/s1985.sv
-  vendor/msx_mister/rtl/msx/devices/matsushita.sv
-  vendor/msx_mister/rtl/msx/devices/kanji12.sv
-  vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv
-  rtl/patched/dev_msx2_ram.sv
-  vendor/msx_mister/rtl/peripheral/CPU/tv80_reg.sv
-  vendor/msx_mister/rtl/msx_cpu.sv
-  vendor/msx_mister/rtl/msx/devices/fdc.sv
-  vendor/msx_mister/rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-  vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
-} {
-  measure/stub/dev_v99.sv
-  measure/stub/dev_rtc.sv
-  measure/stub/dev_s1985.sv
-  measure/stub/dev_matsushita.sv
-  measure/stub/dev_kanji12.sv
-  measure/stub/dev_rensha_turbo.sv
-  measure/stub/dev_msx2_ram.sv
-  measure/lever/tv80_reg.sv
-  measure/lever/msx_cpu.sv
-  measure/lever/fdc.sv
-  measure/lever/IKAOPLL_op.v
-  measure/lever/jt49_exp.v
-}
-
-variant msx2_wd_nl {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/CPU/tv80_reg.sv
-  vendor/msx_mister/rtl/msx_cpu.sv
-  vendor/msx_mister/rtl/msx/devices/fdc.sv
-  vendor/msx_mister/rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-  vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
-} {
-  measure/stub/dev_tms.sv
-  measure/lever/tv80_reg.sv
-  measure/lever/msx_cpu.sv
-  measure/lever/fdc.sv
-  measure/lever/IKAOPLL_op.v
-  measure/lever/jt49_exp.v
-}
 
 variant msx2_tc_nl {MSX_V_OPLL1} {
   vendor/msx_mister/rtl/msx/devices/tms.sv
   vendor/msx_mister/rtl/msx/devices/wd2793.sv
   rtl/patched/tc8566af.sv
-  vendor/msx_mister/rtl/peripheral/CPU/tv80_reg.sv
-  vendor/msx_mister/rtl/msx_cpu.sv
-  vendor/msx_mister/rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-  vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
 } {
   measure/stub/dev_tms.sv
   measure/stub/dev_WD2793.sv
   measure/lever/tc8566af.sv
-  measure/lever/tv80_reg.sv
-  measure/lever/msx_cpu.sv
-  measure/lever/IKAOPLL_op.v
-  measure/lever/jt49_exp.v
 }
 
 variant full_nl {} {
-  vendor/msx_mister/rtl/peripheral/CPU/tv80_reg.sv
-  vendor/msx_mister/rtl/msx_cpu.sv
-  vendor/msx_mister/rtl/msx/devices/fdc.sv
   rtl/patched/tc8566af.sv
-  vendor/msx_mister/rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-  vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
 } {
-  measure/lever/tv80_reg.sv
-  measure/lever/msx_cpu.sv
-  measure/lever/fdc.sv
   measure/lever/tc8566af.sv
-  measure/lever/IKAOPLL_op.v
-  measure/lever/jt49_exp.v
 }
 
 # the levers that lose something, on msx2_wd

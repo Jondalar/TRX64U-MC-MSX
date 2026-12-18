@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL; measurement lever N3, never in the bitstream): rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom; see IKAOPLL_op.v.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each); see IKAOPLL_op.v.diff
 module IKAOPLL_op (
     //master clock
     input   wire            i_EMUCLK, //emulator master clock

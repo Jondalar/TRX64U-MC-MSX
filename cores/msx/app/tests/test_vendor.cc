@@ -9,7 +9,7 @@
 //   S1.4  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) anywhere in cores/msx/ except app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/*.rom
 //   S1.5  make_notice.py --check: NOTICE and ESE-NOTICE are what the vendored files give and every vendored file is in a licence group
 //   S1.7  the patched copies (design 1.5), also the lever copies of measure/lever/ (6.5.2): every rtl/**/*.diff and measure/lever/*.diff applied (unified, fuzz 0, offset 0, done here, no `patch`) to the vendored file named on
-//         its `--- a/` line gives our copy byte for byte; msx_package.sv and every rtl/patched/*.sv has its .diff, every .diff its copy
+//         its `--- a/` line gives our copy byte for byte; msx_package.sv and every rtl/patched/*.sv and *.v has its .diff, every .diff its copy
 //   S1.6  control, each must turn the check red: a changed byte (manifest left alone); a changed byte with its manifest row rewritten; an added
 //         file (with and without a row); a removed file with its row; a ROM named in the list; a ROM added anywhere in cores/msx/; a bad commit line
 //   S1.7 control: a copy with one byte changed (diff alone), a diff with one line changed (copy alone), a copy without its diff, a diff without its copy,
@@ -301,11 +301,11 @@ static bool apply_diff(const std::string &orig, const std::string &diff, std::st
     return true;
 }
 
-// a patched copy of a vendored file: msx_package.sv, rtl/patched/*.sv, and the lever copies of the measurement variants (measure/lever/*.sv)
+// a patched copy of a vendored file: msx_package.sv, rtl/patched/*.sv and *.v, and the lever copies of the measurement variants (measure/lever/*.sv)
 static bool is_copy(const std::string &p) {
     auto sv = [&](const char *dir) { size_t n = strlen(dir); return p.compare(0, n, dir) == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".sv") == 0; };
     auto v = [&](const char *dir) { size_t n = strlen(dir); return p.compare(0, n, dir) == 0 && p.size() > 2 && p.compare(p.size() - 2, 2, ".v") == 0; };
-    return p == "rtl/msx_package.sv" || sv("rtl/patched/") || sv("measure/lever/") || v("measure/lever/");
+    return p == "rtl/msx_package.sv" || sv("rtl/patched/") || v("rtl/patched/") || sv("measure/lever/") || v("measure/lever/");
 }
 
 // the number of defects: a diff that does not give its copy, a copy without a diff, a diff without a copy
@@ -418,7 +418,7 @@ int main() {
 
     // S1.7 the patched copies, and its controls
     Files pf; load_patched(pf);
-    CHECK(pf.size() >= 40);   // 20 copies and their 20 diffs: msx_package.sv, the 13 .sv of rtl/patched, the 6 .sv/.v of measure/lever
+    CHECK(pf.size() >= 40);   // 20 copies and their 20 diffs: msx_package.sv, the 16 .sv and 2 .v of rtl/patched, the 1 .sv of measure/lever
     CHECK(check_patched(pf, false) == 0);
     {
         std::string a, b;
@@ -444,6 +444,14 @@ int main() {
             CHECK(check_patched(c8, true) == 1);
             Files c9 = pf; c9.erase(l + ".diff");
             CHECK(check_patched(c9, true) == 1);
+        }
+        {   // the .v copies of rtl/patched/ (IKAOPLL_op.v, jt49_exp.v: the N3 attribute) are checked too: a changed copy, a copy without its diff
+            std::string l = "rtl/patched/jt49_exp.v";
+            CHECK(pf.count(l) && pf.count(l + ".diff") && pf.count("rtl/patched/IKAOPLL_op.v"));
+            Files c10 = pf; c10[l][c10[l].size() / 2] ^= 0x01;
+            CHECK(check_patched(c10, true) == 1);
+            Files c11 = pf; c11.erase(l + ".diff");
+            CHECK(check_patched(c11, true) == 1);
         }
         Files c6 = pf; { std::string &d = c6[b]; size_t at = d.find("@@ -"); d.insert(at + 4, "1"); }   // a hunk that stands at another line: offset 0, so red
         CHECK(check_patched(c6, true) == 1);

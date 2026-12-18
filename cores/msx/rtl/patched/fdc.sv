@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a); measurement lever N4, never in the bitstream): the WD2793's density tied to MFM; see fdc.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): N4, the WD2793's density tied to MFM (no in-scope definition sets param[5]); the FM demodulator and modulator are dead logic; see fdc.sv.diff
 // virtual FDC device
 //
 // Copyright (c) 2025-2026 Molekula

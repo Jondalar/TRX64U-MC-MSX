@@ -227,15 +227,15 @@ Changed copies
 
 
 def changed_copies():
-    """one entry per modified copy (cores/msx/rtl/msx_package.sv and rtl/patched/*.sv): read from the copy and its .diff, never typed here. The text
-    is the copy's own first line, the modification notice (GPL-3.0 section 5(a), or Wallner's licence for the two tv80 files): `// Modified <date> for TRX64U-MC-MSX (GPL-3.0 section 5(a)): <what>; see <x>.diff`"""
+    """one entry per modified copy (cores/msx/rtl/msx_package.sv and rtl/patched/*.sv, *.v): read from the copy and its .diff, never typed here. The text
+    is the copy's own first line, the modification notice (GPL-3.0 section 5(a), or Wallner's licence for the tv80 files, BSD-2-Clause for IKAOPLL): `// Modified <date> for TRX64U-MC-MSX (GPL-3.0 section 5(a)): <what>; see <x>.diff`"""
     import glob
     rtl = os.path.join(CORE, "rtl")
-    copies = sorted([os.path.join(rtl, "msx_package.sv")] + glob.glob(os.path.join(rtl, "patched", "*.sv")), key=lambda p: os.path.basename(p))
+    copies = sorted([os.path.join(rtl, "msx_package.sv")] + glob.glob(os.path.join(rtl, "patched", "*.sv")) + glob.glob(os.path.join(rtl, "patched", "*.v")), key=lambda p: os.path.basename(p))
     out = ["%d copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays" % len(copies),
            "unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is its modification notice (GPL-3.0 section 5(a) for the GPL copies),",
            "with the date; the diff carries it. Each copy keeps the licence of its original.", ""]
-    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \((?:GPL-3\.0 section 5\(a\)|modification notice, Wallner's licence)\): (.+); see (\S+)\.diff$")
+    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \((?:GPL-3\.0 section 5\(a\)|modification notice, Wallner's licence|modification notice, BSD-2-Clause licence of IKAOPLL)\): (.+); see (\S+)\.diff$")
     for c in copies:
         txt = open(c, encoding="utf-8").read()
         m = pat.match(txt.split("\n", 1)[0])
@@ -247,7 +247,7 @@ def changed_copies():
             orig = f.readline().rstrip("\n")
         if not orig.startswith("--- a/"):
             raise SystemExit("make_notice: %s.diff has no '--- a/<path>' line" % c)
-        lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Daniel Wallner" in txt else "GPL-3.0-or-later"
+        lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Daniel Wallner" in txt else "BSD-2-Clause (IKAOPLL)" if "IKAOPLL" in os.path.basename(c) else "GPL-3.0-or-later"
         out.append("%s  <-  vendor rtl/%s" % (os.path.relpath(c, CORE), orig[len("--- a/"):]))
         out.append("    %s, %s, %s; diff: %s.diff" % (m.group(2), m.group(1), lic, os.path.relpath(c, CORE)))
     return "\n".join(out) + "\n"

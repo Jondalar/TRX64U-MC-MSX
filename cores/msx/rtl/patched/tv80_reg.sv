@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence; measurement lever N1, never in the bitstream): no DIRSet/DIR load and no DOR read, one write port, so the registers become a RAM; see tv80_reg.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY; see tv80_reg.sv.diff
 // TV80 Registers, technology independent
 //
 // Version : 0250 (+k05) (+m01)
@@ -56,6 +56,7 @@
 //
 //  +m01 : Revrite to systemVerilog by Molekula 2025.01.26, original: https://github.com/gnogni/ocm-pld-dev.git 95aa5e2179f28c0d8028e17203909804ce6ff66b
 //  +m02 : Savestate ports DOR / DIRSet / DIR as T80_Reg.vhd of the MiSTer T80 (T80(c) version 350, Sorgelig)
+//  TRX64U-MC-MSX: DOR, DIRSet, DIR out (the all-pairs read and load keep the register file in flip-flops); the second RAM set and its three read ports AddrS0-2 / DOS0-2 carry what TV80 reads of BC, HL and IX/IY at M1
 
 module TV80_Reg (
     input           Clk,
@@ -73,26 +74,30 @@ module TV80_Reg (
     output    [7:0] DOBL,
     output    [7:0] DOCH,
     output    [7:0] DOCL,
-    output  [127:0] DOR,            // all pairs, physical order: [16n+15:16n] = pair n (H:L)
-    input           DIRSet,         // load all pairs from DIR (works without CEN)
-    input   [127:0] DIR
+    input     [2:0] AddrS0,         // the M1 copy (N1): three more read ports of a second RAM set, for the pairs TV80 copies at every M1
+    input     [2:0] AddrS1,
+    input     [2:0] AddrS2,
+    output   [15:0] DOS0,
+    output   [15:0] DOS1,
+    output   [15:0] DOS2
 );
 
     typedef logic [7:0] Register_Image[8];
-    Register_Image RegsH, RegsL;
+    Register_Image RegsH, RegsL;     // the register file: write port AddrA, read ports A, B, C
+    Register_Image CopyH, CopyL;     // the same writes, read ports S0, S1, S2 (the M1 copy of BC, HL, IX/IY of TV80)
 
     always_ff @( posedge Clk ) begin
         if ( CEN ) begin
             if ( WEH ) begin
                 RegsH[AddrA] <= DIH;
+                CopyH[AddrA] <= DIH;
             end
             if ( WEL ) begin
                 RegsL[AddrA] <= DIL;
+                CopyL[AddrA] <= DIL;
             end
         end
     end
-
-    assign DOR = '0;   // measurement lever N1: no all-pairs read, no all-pairs load (DIRSet, DIR unused)
 
     assign DOAH = RegsH[AddrA];
     assign DOAL = RegsL[AddrA];
@@ -100,5 +105,9 @@ module TV80_Reg (
     assign DOBL = RegsL[AddrB];
     assign DOCH = RegsH[AddrC];
     assign DOCL = RegsL[AddrC];
+
+    assign DOS0 = {CopyH[AddrS0], CopyL[AddrS0]};
+    assign DOS1 = {CopyH[AddrS1], CopyL[AddrS1]};
+    assign DOS2 = {CopyH[AddrS2], CopyL[AddrS2]};
 
 endmodule

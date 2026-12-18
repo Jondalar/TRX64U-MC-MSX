@@ -12,12 +12,13 @@
 #   5  every stub is needed: the list without it does not elaborate and Verilator names the module it misses (so no vendored file defines it)
 #   6  the OOC measurement variants of measure/variants.tcl (build.tcl runs them in Vivado): each one, with its defines, entries left out and stubs added,
 #      elaborates under Verilator as msx_top; every entry it leaves out is in the list, every stub of measure/stub/ is used by a variant; controls: the same
-#      without its stubs (or lever copies) does not elaborate, the three defines reach the package; the lever copies of measure/lever/ have their .diff and dated
-#      first line (step 1), XDC files named by a variant exist, nothing of measure/ is in the rtl list
+#      without its stubs (or lever copies) does not elaborate, the three defines reach the package; the lever copy of measure/lever/ (N4 TC + N5, WP-R4b's rule) has its .diff and dated
+#      first line (step 1), as do the rtl/patched/*.sv and *.v copies (the no-loss levers N1-N4 WD are patched copies in the `rtl` list), XDC files named by a variant exist, nothing of measure/ is in the rtl list
 #   7  controls: a copy with one byte changed, a .mem with one byte changed, a diff that no longer applies, a list without msx_package.sv, a duplicate
 #      definition: each must turn its check red
 # Needs verilator (5.x), python3, patch. Run from anywhere:  cores/msx/sim/lint.sh
 set -uo pipefail
+shopt -s nullglob   # a folder without a .v or .xdc (measure/lever/) has no entry, not the pattern
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CORE="$(cd "$HERE/.." && pwd)"
 ROOT="$(cd "$CORE/../.." && pwd)"
@@ -56,9 +57,9 @@ while IFS= read -r d; do
 done < <(find "$CORE/rtl" "$CORE/measure/lever" -name '*.diff' | sort)
 [ "$n" -gt 0 ] && ok "$n diffs reproduce their copies (applied to the vendored files)"
 # every patched copy has a diff
-for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/rtl/patched/*.v "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do [ -f "$c.diff" ] || bad "${c#"$CORE"/} has no .diff"; done
 # every copy (also the measurement levers) carries its dated modification notice as the first line
-for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do
+for c in "$CORE"/rtl/msx_package.sv "$CORE"/rtl/patched/*.sv "$CORE"/rtl/patched/*.v "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do
   head -1 "$c" | grep -q -E '^// Modified [0-9]{4}-[0-9]{2}-[0-9]{2} for TRX64U-MC-MSX \((GPL-3\.0 section 5\(a\)|modification notice, [^)]*licence)' || bad "${c#"$CORE"/}: the first line is not the dated modification notice"
 done
 # nothing of measure/ is in the list the published bitstream is built from

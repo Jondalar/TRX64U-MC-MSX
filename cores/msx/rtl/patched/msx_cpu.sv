@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a); measurement lever N2, never in the bitstream): R800_MULU(0) and R800_mode tied low, a Z80 only; see msx_cpu.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core); see msx_cpu.sv.diff
 // msx_cpu
 //
 // Copyright (c) 2026 Molekula
