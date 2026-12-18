@@ -162,12 +162,11 @@ a restored CPU never sees stale bytes.
 
 ## 5. `msx_state`: the `cpu_clk` side (`rtl/own/msx_state.sv`, coder S) and the window
 
-The app reaches it by **page 3 of 9.5's page 0 base, `0x101A3000-0x101A3FFF`** (page 1 is the loader, page 2 R2's form (b), page 6 the host's
-pixel layer; pages 3, 4, 5 read 0 today, `msx_regs.v:140-170`). VRAM takes **page 4, `0x101A4000-0x101A4FFF`**. Page 5 stays free.
-`msx_regs` forwards a page with its `we/re/addr[11:0]/wdata[7:0]` and takes `rdata[7:0]`, as it forwards page 1 and page 6. The integrator
-declares two `gateware.toml` blocks, `state` and `vram`; both are bytes (`cw_wdata` is 8 bits).
+The app reaches it through the integrator's **forwarded register bus** (`docs/handover/integrator-plan.md` section 0 on branch `m1`: `ss_we`, `ss_re`, shared
+`fw_addr[12:0]`, `fw_wdata`, `ss_rdata` registered at `ss_re`, no ack). **Range asked from 9.5's page 0: offsets 0x200-0x27F** (0x200-0x21F the bus, 0x220-0x227 VRAM;
+page 0 offsets above 0x1C0 are unused). The integrator declares two `gateware.toml` blocks, `state` at `0x101A0200` and `vram` at `0x101A0220`; both are bytes.
 
-Page 3 (offsets from `0x101A3000`; multi-byte values little-endian, a write of a byte changes that byte):
+State bus (offsets from `0x101A0200`; multi-byte values little-endian, a write of a byte changes that byte):
 
 | Offset | Reg | Dir | Content |
 |---|---|---|---|
@@ -190,7 +189,7 @@ term is bypassed on purpose: with `act` high nothing requests memory (section 3)
 VRAM is 128 KiB, two `spram` of 64K x 8 (`msx_system.sv:453-467`, `vram_bus.addr` 16 bits, `we_lo`/`we_hi`), read in fixed slots by the
 VDP on the gated clock. Block RAM under B (3.1). **The port:** the integrator replaces the two `spram` instances by `msx_vram` (new,
 `rtl/own/msx_vram.sv`, coder S; 2 x 64K x 8, true dual port): port A is the machine's (`msx_clk`, the signals of the `spram` pair), port B is
-`cpu_clk`: `b_addr[16:0]`, `b_din[7:0]`, `b_we`, `b_q[7:0]`. Page 4:
+`cpu_clk`: `b_addr[16:0]`, `b_din[7:0]`, `b_we`, `b_q[7:0]`. VRAM (offsets from `0x101A0220`):
 
 | Offset | Reg | Dir | Content |
 |---|---|---|---|

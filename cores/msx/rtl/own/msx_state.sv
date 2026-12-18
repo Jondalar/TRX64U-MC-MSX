@@ -9,18 +9,13 @@ module msx_state #(
     parameter [15:0] VARIANT = 16'd1       // 1 MSX1, 2 MSX2/2+
 ) (
     input  wire        clk,                // cpu_clk
-    // page 3
-    input  wire        st_we,
-    input  wire        st_re,
-    input  wire [11:0] st_off,
-    input  wire  [7:0] st_wdata,
-    output reg   [7:0] st_rdata = 8'd0,
-    // page 4
-    input  wire        vr_we,
-    input  wire        vr_re,
-    input  wire [11:0] vr_off,
-    input  wire  [7:0] vr_wdata,
-    output reg   [7:0] vr_rdata = 8'd0,
+    // the forwarded register bus of msx_regs.v (integrator-plan.md section 0): ss_we/ss_re, shared fw_addr[12:0] (offset in page 0), fw_wdata[7:0]; this block
+    // owns offsets 0x200-0x27F (0x200-0x21F the bus, 0x220-0x227 VRAM). A read registers ss_rdata at the clock ss_re is high; no ack.
+    input  wire        ss_we,
+    input  wire        ss_re,
+    input  wire [12:0] fw_addr,
+    input  wire  [7:0] fw_wdata,
+    output reg   [7:0] ss_rdata = 8'd0,
     // the machine side of the bus
     output wire [63:0] ss_din,
     output wire  [9:0] ss_adr,
@@ -38,7 +33,15 @@ module msx_state #(
     output wire        vb_we,
     input  wire  [7:0] vb_q
 );
-    localparam [11:0] O_CTRL = 12'h000, O_STAT = 12'h001, O_ADR = 12'h002, O_DIN = 12'h008, O_CMD = 12'h010, O_DOUT = 12'h018, O_ID = 12'h020;
+    wire        in_st = fw_addr[12:5] == 8'h10;               // 0x200-0x21F
+    wire        in_vr = fw_addr[12:3] == 10'h044;             // 0x220-0x227
+    wire        st_we = ss_we && in_st, st_re = ss_re && in_st;
+    wire        vr_we = ss_we && in_vr, vr_re = ss_re && in_vr;
+    wire [11:0] st_off = {7'd0, fw_addr[4:0]};
+    wire [11:0] vr_off = {9'd0, fw_addr[2:0]};
+    wire  [7:0] st_wdata = fw_wdata, vr_wdata = fw_wdata;
+    reg   [7:0] st_rdata, vr_rdata;
+    localparam [11:0] O_CTRL = 12'h000, O_STAT = 12'h001, O_ADR = 12'h002, O_DIN = 12'h008, O_CMD = 12'h010, O_DOUT = 12'h018;
     reg        act_r = 1'b0, wren_r = 1'b0;
     reg  [9:0] adr_r = 10'h3FF;
     reg [63:0] din_r = 64'd0, q_r = 64'd0;
@@ -103,5 +106,9 @@ module msx_state #(
             12'h004: vr_rdata = vb_q;
             default: vr_rdata = 8'd0;
         endcase
+    end
+    always @(posedge clk) begin
+        if (st_re) ss_rdata <= st_rdata;
+        else if (vr_re) ss_rdata <= vr_rdata;
     end
 endmodule
