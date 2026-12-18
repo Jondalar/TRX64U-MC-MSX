@@ -1,0 +1,172 @@
+--- a/peripheral/VIDEO/VDP/vdp_register.sv
++++ b/vdp_register.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, ESE licence): WP19: state port (SaveStateBus_*), covered state held while act is high; see vdp_register.sv.diff
+ //
+ //  vdp_register.vhd
+ //
+@@ -192,7 +193,12 @@
+ 
+     // SWITCHED I/O SIGNALS
+     input logic FORCED_V_MODE,
+-    input logic [4:0] VDP_ID
++    input logic [4:0] VDP_ID,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     logic FF_ACK;
+@@ -231,7 +237,27 @@
+     logic W_EVEN_DOTSTATE;
+     logic W_IS_BITMAP_MODE;
+ 
++    localparam [9:0] SS_IDX_REG0 = 10'h100;
++    localparam [9:0] SS_IDX_REG1 = 10'h101;
++    localparam [9:0] SS_IDX_REG2 = 10'h102;
++    localparam [9:0] SS_IDX_REG3 = 10'h103;
++
++    logic [63:0] ss_dout_pal;
++
+     assign ACK = FF_ACK;
++
++    assign SaveStateBus_Dout = ss_dout_pal |
++        ((SaveStateBus_Adr == SS_IDX_REG0) ? {2'd0, REG_R1_DISP_ON, FF_PALETTE_IN, FF_PALETTE_WR_ACK, FF_PALETTE_WR_REQ, VDPCMDREGWRREQ, VDPCMDTRCLRREQ, SPVDPS5RESETREQ, FF_SPVDPS0RESETREQ,
++                                              CLR_VSYNC_INT, CLR_HSYNC_INT, VDPVRAMACCESSADDRTMP, VDPVRAMADDRSETREQ, VDPVRAMWRREQ, VDPVRAMRDREQ, VDPR17INCREGNUM, VDPR17REGNUM,
++                                              VDPR16PALNUM, VDPR15STATUSREGNUM, VDPREGWRPULSE, VDPREGPTR, VDPP1DATA, VDPP2IS1STBYTE, VDPP1IS1STBYTE} :
++         (SaveStateBus_Adr == SS_IDX_REG1) ? {11'd0, REG_R26_H_SCROLL, REG_R25_SP2, REG_R1_DISP_MODE, REG_R0_DISP_MODE, PALETTEDATARGB_IN, PALETTEWRNUM, VDPCMDREGDATA, VDPCMDREGNUM,
++                                              DBI, VDPVRAMACCESSDATA} :
++         (SaveStateBus_Adr == SS_IDX_REG2) ? {2'd0, REG_R8_VR, REG_R8_COL0_ON, REG_R8_SP_OFF, REG_R7_FRAME_COL, REG_R6_SP_GEN_ADDR, REG_R11R5_SP_ATR_ADDR, REG_R10R3_COL_ADDR,
++                                              REG_R4_PT_GEN_ADDR, FF_R2_PT_NAM_ADDR, FF_R1_DISP_ON, REG_R1_VSYNC_INT_EN, FF_R1_DISP_MODE, REG_R1_BL_CLKS, REG_R1_SP_SIZE, REG_R1_SP_ZOOM,
++                                              REG_R0_HSYNC_INT_EN, FF_R0_DISP_MODE} :
++         (SaveStateBus_Adr == SS_IDX_REG3) ? {6'd0, REG_R27_H_SCROLL, FF_R26_H_SCROLL, FF_R25_SP2, REG_R25_MSK, REG_R25_YJK, REG_R25_YAE, REG_R25_CMD, REG_R23_VSTART_LINE,
++                                              REG_R19_HSYNC_INT_LINE, REG_R18_HORZ, REG_R18_VERT, REG_R13_BLINK_PERIOD, REG_R12_BLINK_MODE, REG_R9_Y_DOTS, REG_R9_INTERLACE_MODE,
++                                              FF_R9_2PAGE_MODE, REG_R9_PAL_MODE} : 64'd0);
+     assign SPVDPS0RESETREQ = FF_SPVDPS0RESETREQ;
+ 
+     assign VDPMODEGRAPHIC1         = {REG_R0_DISP_MODE, REG_R1_DISP_MODE[0], REG_R1_DISP_MODE[1]} == 5'b00000;
+@@ -268,6 +294,9 @@
+             REG_R0_DISP_MODE    <= 3'b000;
+             REG_R1_DISP_MODE    <= 2'b00;
+             REG_R25_SP2         <= 1'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) REG_R1_DISP_ON <= SaveStateBus_Din[61:61];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) {REG_R25_SP2, REG_R1_DISP_MODE, REG_R0_DISP_MODE} <= SaveStateBus_Din[46:41];
+         end else if (HSYNC) begin
+             REG_R1_DISP_ON      <= FF_R1_DISP_ON;
+             REG_R0_DISP_MODE    <= FF_R0_DISP_MODE;
+@@ -282,6 +311,9 @@
+     // scrolls the rest of the line
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET)                       REG_R26_H_SCROLL <= '0;
++        else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) REG_R26_H_SCROLL <= SaveStateBus_Din[52:47];
++        end
+         else if (VDP_ID != 5'b00000)     REG_R26_H_SCROLL <= FF_R26_H_SCROLL;
+     end
+ 
+@@ -303,6 +335,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             FF_PALETTE_IN <= 1'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) FF_PALETTE_IN <= SaveStateBus_Din[60:60];
+         end else if (W_EVEN_DOTSTATE == 1'b0) begin
+             if (FF_PALETTE_WR_REQ != FF_PALETTE_WR_ACK) begin
+                 FF_PALETTE_IN <= 1'b1;
+@@ -315,6 +349,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             FF_PALETTE_WR_ACK <= 1'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) FF_PALETTE_WR_ACK <= SaveStateBus_Din[59:59];
+         end else if (W_EVEN_DOTSTATE == 1'b0) begin
+             if (FF_PALETTE_WR_REQ != FF_PALETTE_WR_ACK) begin
+                 FF_PALETTE_WR_ACK <= ~FF_PALETTE_WR_ACK;
+@@ -328,13 +364,20 @@
+         .WE(PALETTEWE),
+         .DBO(PALETTEDATARGB_IN),
+         .DBI(PALETTEDATARGB_OUT),
+-        .RESET(RESET)
++        .RESET(RESET),
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_dout_pal)
+     );
+ 
+     // PROCESS OF CPU READ REQUEST
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             DBI <= '0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) DBI <= SaveStateBus_Din[15:8];
+         end else if (REQ == 1'b1 && WRT == 1'b0) begin
+             case (ADR[1:0])
+                 2'b00: DBI <= VDPVRAMRDDATA; // PORT#0 (0x98): READ VRAM
+@@ -363,6 +406,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             CLR_HSYNC_INT <= 1'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) CLR_HSYNC_INT <= SaveStateBus_Din[52:52];
+         end else if (REQ == 1'b1 && WRT == 1'b0) begin
+             if (ADR[1:0] == 2'b01 && VDPR15STATUSREGNUM == 4'b0001) begin
+                 CLR_HSYNC_INT <= 1'b1; // CLEAR HSYNC INTERRUPT BY READ S#1
+@@ -386,6 +431,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             CLR_VSYNC_INT <= 1'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) CLR_VSYNC_INT <= SaveStateBus_Din[53:53];
+         end else if (REQ == 1'b1 && WRT == 1'b0) begin
+             if (ADR[1:0] == 2'b01 && VDPR15STATUSREGNUM == 4'b0000) begin
+                 CLR_VSYNC_INT <= 1'b1; // CLEAR VSYNC INTERRUPT BY READ S#0
+@@ -453,6 +500,44 @@
+             PALETTEDATARGB_IN       <= '0;
+             FF_PALETTE_WR_REQ       <= 1'b0;
+             PALETTEWRNUM            <= '0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) {VDPP2IS1STBYTE, VDPP1IS1STBYTE} <= SaveStateBus_Din[1:0];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPP1DATA <= SaveStateBus_Din[9:2];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPREGPTR <= SaveStateBus_Din[15:10];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPREGWRPULSE <= SaveStateBus_Din[16:16];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPR15STATUSREGNUM <= SaveStateBus_Din[20:17];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPR16PALNUM <= SaveStateBus_Din[24:21];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPR17REGNUM <= SaveStateBus_Din[30:25];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPR17INCREGNUM <= SaveStateBus_Din[31:31];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) {VDPVRAMADDRSETREQ, VDPVRAMWRREQ, VDPVRAMRDREQ} <= SaveStateBus_Din[34:32];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) VDPVRAMACCESSADDRTMP <= SaveStateBus_Din[51:35];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG0) {FF_PALETTE_WR_REQ, VDPCMDREGWRREQ, VDPCMDTRCLRREQ, SPVDPS5RESETREQ, FF_SPVDPS0RESETREQ} <= SaveStateBus_Din[58:54];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) VDPVRAMACCESSDATA <= SaveStateBus_Din[7:0];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) VDPCMDREGNUM <= SaveStateBus_Din[19:16];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) VDPCMDREGDATA <= SaveStateBus_Din[27:20];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) PALETTEWRNUM <= SaveStateBus_Din[31:28];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG1) PALETTEDATARGB_IN <= SaveStateBus_Din[40:32];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) FF_R0_DISP_MODE <= SaveStateBus_Din[2:0];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) {REG_R1_BL_CLKS, REG_R1_SP_SIZE, REG_R1_SP_ZOOM, REG_R0_HSYNC_INT_EN} <= SaveStateBus_Din[6:3];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) FF_R1_DISP_MODE <= SaveStateBus_Din[8:7];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) {FF_R1_DISP_ON, REG_R1_VSYNC_INT_EN} <= SaveStateBus_Din[10:9];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) FF_R2_PT_NAM_ADDR <= SaveStateBus_Din[17:11];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) REG_R4_PT_GEN_ADDR <= SaveStateBus_Din[23:18];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) REG_R10R3_COL_ADDR <= SaveStateBus_Din[34:24];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) REG_R11R5_SP_ATR_ADDR <= SaveStateBus_Din[44:35];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) REG_R6_SP_GEN_ADDR <= SaveStateBus_Din[50:45];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) REG_R7_FRAME_COL <= SaveStateBus_Din[58:51];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG2) {REG_R8_VR, REG_R8_COL0_ON, REG_R8_SP_OFF} <= SaveStateBus_Din[61:59];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) {REG_R9_Y_DOTS, REG_R9_INTERLACE_MODE, FF_R9_2PAGE_MODE, REG_R9_PAL_MODE} <= SaveStateBus_Din[3:0];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R12_BLINK_MODE <= SaveStateBus_Din[11:4];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R13_BLINK_PERIOD <= SaveStateBus_Din[19:12];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R18_VERT <= SaveStateBus_Din[23:20];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R18_HORZ <= SaveStateBus_Din[27:24];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R19_HSYNC_INT_LINE <= SaveStateBus_Din[35:28];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R23_VSTART_LINE <= SaveStateBus_Din[43:36];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) {FF_R25_SP2, REG_R25_MSK, REG_R25_YJK, REG_R25_YAE, REG_R25_CMD} <= SaveStateBus_Din[48:44];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) FF_R26_H_SCROLL <= SaveStateBus_Din[54:49];
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_REG3) REG_R27_H_SCROLL <= SaveStateBus_Din[57:55];
+         end else if (REQ == 1'b1 && WRT == 1'b0) begin
+             // READ REQUEST
+             case (ADR[1:0])
