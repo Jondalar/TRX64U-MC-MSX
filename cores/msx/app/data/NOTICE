@@ -70,8 +70,38 @@ eseRam mappers (out of scope, decision Q2; they are replaced by stubs of ours); 
 
 Changed copies
 --------------
-None yet. Each patched copy (WP2 on) is a file of ours in cores/msx/rtl/ with its .diff against the vendored original, which stays unchanged;
-this list gets one line per copy.
+14 copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays
+unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is the notice of GPL-3.0 section 5(a),
+with the date; the diff carries it. Each copy keeps the licence of its original.
+
+rtl/patched/dev_latch_port.sv  <-  vendor rtl/msx/devices/latch_port.sv
+    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_latch_port.sv.diff
+rtl/patched/dev_msx2_ram.sv  <-  vendor rtl/msx/devices/msx2_ram.sv
+    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_msx2_ram.sv.diff
+rtl/patched/fdc_package.sv  <-  vendor rtl/peripheral/FDC/package.sv
+    package FDC renamed FDC_PKG (Xilinx primitive FDC; Vivado Synth 8-11475), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc_package.sv.diff
+rtl/patched/memory_upload.sv  <-  vendor rtl/memory_upload.sv
+    output ddr3_request declared logic; mem_limit counts no byte of block RAM when BRAM_WIDTH is 0, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/memory_upload.sv.diff
+rtl/msx_package.sv  <-  vendor rtl/package.sv
+    enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL and N_TC8566AF follow the MSX_V_* defines of the measurement variants), 2026-12-18, GPL-3.0-or-later; diff: rtl/msx_package.sv.diff
+rtl/patched/msx_system.sv  <-  vendor rtl/msx_system.sv
+    FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_system.sv.diff
+rtl/patched/nvram.sv  <-  vendor rtl/nvram.sv
+    nv_dirty output added, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/nvram.sv.diff
+rtl/patched/receive.sv  <-  vendor rtl/peripheral/FDD/receive.sv
+    FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/receive.sv.diff
+rtl/patched/tc8566af.sv  <-  vendor rtl/peripheral/FDC/TC8566AF/tc8566af.sv
+    FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-only; diff: rtl/patched/tc8566af.sv.diff
+rtl/patched/transmit.sv  <-  vendor rtl/peripheral/FDD/transmit.sv
+    FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/transmit.sv.diff
+rtl/patched/tv80.sv  <-  vendor rtl/peripheral/CPU/tv80.sv
+    output DO declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
+rtl/patched/tv80_mcode.sv  <-  vendor rtl/peripheral/CPU/tv80_mcode.sv
+    the 44 outputs declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_mcode.sv.diff
+rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_demodulator.sv
+    FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_demodulator.sv.diff
+rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
+    FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
 
 ------------------------------------------------------------------------------
 Daniel Wallner's T80 licence (peripheral/CPU/tv80.sv, tv80a.sv, tv80_alu.sv, tv80_mcode.sv, tv80_reg.sv)

@@ -10,8 +10,8 @@ section 11 lists those found wrong.
 ## 0. The five choices that shape everything
 
 1. **The boundary is `msx_system`** (`rtl/msx_system.sv:21`), held by a SystemVerilog shell `rtl/msx_top.sv` under `layer2_msx.v`.
-   Upstream files are vendored unchanged; the few changes we need are patched copies with a `.diff` each (`msx_system.sv`: 3 small
-   changes, 1.3), the trim is our copy of `package.sv` plus stub modules.
+   Upstream files are vendored unchanged; the few changes we need are patched copies with a `.diff` each (14 changed copies, 1.3;
+   each carries its modification notice, 1.4), the trim is our copy of `package.sv` plus stub modules.
 2. **One clock, 21.477273 MHz exact, from the free fifth MMCM**, and the machine on a **BUFGCE-gated copy** of it. A cache miss stops the
    whole machine; it never sees a latency (3.3). Two overrides open the gate while the menu freezes: a load (machine in reset) and the
    SRAM save window (4.5).
@@ -63,7 +63,14 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
 
 ### 1.3 Changed copies, stubs, generated files
 
-- `cores/msx/rtl/msx_package.sv` (+ `.diff`): `package.sv` with the parameters of 2.2. Both declare `package MSX`; only ours is in `rtl`.
+- **14 changed copies**, each with its `.diff`, each with a first line "Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): ...; see <name>.diff" (the diff carries it;
+  `make_notice.py` writes the list of NOTICE from these lines). The reasons are four: our parameters, three Vivado refusals, the shell's ports, a one-line fix.
+  - `cores/msx/rtl/msx_package.sv`: `package.sv` with the parameters of 2.2, and the enum types in `package MSX_TYPES` (a package must not name `$unit`: Synth 8-10854).
+    `N_OPLL` and `N_TC8566AF` follow `MSX_V_OPLL1` / `MSX_V_NO_TC` for the measurement variants (6.2). Both declare `package MSX`; only ours is in `rtl`.
+  - `rtl/patched/fdc_package.sv` and its five users `receive.sv`, `transmit.sv`, `tc8566af.sv`, `wd279x_demodulator.sv`, `wd279x_modulator.sv`: `package FDC` becomes
+    `FDC_PKG` (Xilinx has the primitive `FDC`: Synth 8-11475).
+  - `rtl/patched/dev_latch_port.sv`, `dev_msx2_ram.sv`, `memory_upload.sv`, `tv80.sv`, `tv80_mcode.sv`: a bare `output` driven in an `always` block is declared `output logic`
+    (Vivado refuses it; semantics unchanged). `memory_upload.sv` also: `mem_limit` counts no byte of block RAM when `BRAM_WIDTH` is 0 (`(1 << 0)` was 1 byte, so a byte at exactly 32 MiB passed `no_room`).
 - `cores/msx/rtl/patched/msx_system.sv` (+ `.diff`), three changes:
   1. `:558` `.block_device(block_device_FDD[2*fi:2*fi+1])` becomes `.block_device(block_device_FDD)` (the slice of an interface array is
      the construct Vivado is most likely to refuse; with one FDC it is the whole array, `:44`). Guard: a generate-if that instantiates
@@ -77,8 +84,9 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
 - `cores/msx/rtl/stub/*.sv`: same module name and ports, idle outputs: `dev_YM2148`, `dev_msx_midi`, `dev_ocm`, `dev_s1990`,
   `dev_turbor_pcm`, `dev_turbor_pause`, `dev_systimer`, `dev_opm`, `dev_opl4` (`devices.sv:136,150,164,178,248,414,422,429,494`),
   `mapper_mfrsd`, `mapper_yamanooto`, `mapper_ocm_ipl`, `mapper_turbor_fdc`, `mapper_dram`, `mapper_eseRam` (`mappers.sv:111,173,276,294,308,329`).
-- `cores/msx/rtl/msx_ram.sv`: `spram`, `dpram`, `dpram_dif` with `bram.vhd`'s names and generics, inferred, one write port each, byte
-  lanes with constant indices. `cores/msx/app/tools/mif2mem.py` makes `rtl/gen/kbd.mem`, `kbd_pc.mem`; committed, regenerated and compared by S1.
+- `cores/msx/rtl/msx_ram.sv`: `spram`, `dpram` with `bram.vhd`'s names and generics, inferred, one write port each (`dpram` as two processes: the one-process form is
+  dissolved to registers by Vivado). `dpram_dif` is not built: no vendored file instantiates it. `cores/msx/app/tools/mif2mem.py` makes `rtl/gen/kbd.mem`, `kbd_pc.mem`; committed, regenerated and compared by S1.
+- `cores/msx/measure/`: `variants.tcl` and `stub/*.sv`, idle versions of vendored devices for the OOC variants only (6.2); in no `rtl` list, so `sim/lint.sh` step 5 does not ask for them.
 - P14 later adds patched copies the same way. The vendored tree itself never changes.
 
 ### 1.4 NOTICE, PROVENANCE, LICENSING
@@ -87,6 +95,7 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
   files and how each is read. **Reproduced in full** (their binary clauses): the ESE terms (`ESE-NOTICE`, the Japanese text and the
   reference translation, `vdp.sv:5-56`), Wallner's T80 notice, IKAOPLL's BSD-2, Laeuger's VDP18 notice, jt8255's MIT, C-BIOS's BSD-2.
   These files go into the core folder through `.cor` record 8 and are linked from the release text.
+- Each changed copy (1.3) starts with a dated modification notice (GPL-3.0 section 5(a)); the `.diff` carries it, so the check of 1.5 keeps the notice true. `NOTICE` lists the copies, generated from those lines (`make_notice.py --check` is in S1.5).
 - Root `PROVENANCE.md`: one row per group; vampier.db: no data licence found, the source dump is not in the repository because it holds
   personal data (`tools/CreateCRC/README.md:139-140`), removed if the author objects (D4).
 - Root `LICENSING.md`: licence per group (TC8566AF and modem are GPL-3.0-only); ESE parts no sale and no commercial use without
@@ -99,7 +108,9 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
 
 `ci/lint.sh core:msx` runs the app's host tests on GitHub too; `ci/` is upstream's. So S1 is `cores/msx/app/tests/test_vendor.cc`: the
 manifest over both trees, no unlisted file in `vendor/` or `app/data/msx_mister/`, the ROM-name rule, the `.mem` regeneration, every
-`.diff` applied to the vendored file equals our copy (compared by applying, not by diff text). Control: a copy with one byte flipped fails.
+`.diff` applied to the vendored file equals our copy (compared by applying, not by diff text: the test applies the unified diff itself, fuzz 0 and offset 0, no `patch` needed;
+every copy has a diff and every diff its copy). Controls: a copy with one byte flipped, a diff with one line changed, a copy without its diff, a diff without its copy, a diff naming no vendored
+file, a hunk at another line: each fails. `sim/lint.sh` step 1 is the same check with `patch -F0`, run locally.
 
 ---
 
@@ -191,10 +202,12 @@ host (T142). The total is the ceiling. My first version (35-51k) counted the exa
 **Block RAM** (tile = 1 RAMB36 or 2 RAMB18):
 - Host 17 RAMB36 + 15 RAMB18. If every host RAMB18 sits alone in a tile, **43 whole tiles** remain for RAMB36 and 15 halves for RAMB18;
   if they pair up, 50 whole tiles. So 50.5 tile-equivalents are left, of which only **43 whole tiles are certain**.
-- Need, full set: VRAM 32 (`msx_system.sv:385,393`, 2 x 64K x 8) + cache data 4 (512 x 256, both ways read at once) + writer line buffer 2
-  (128 x 128) + track buffer 2 (`track_buffer.sv:143`, 8K x 8) + `pc_rom` 2 (`keyboard.sv:82`, 4K x 16) = **42 RAMB36**, plus 4-9 RAMB18
-  (cache tags 512 x 30, `kbd_ram` `:73`, `chr_ram` `:92`, `nvram.sv:156`, `vdp_ram.sv`, `scc_wave.sv` if not LUTRAM). Worst case 42 of 43
-  whole tiles, the RAMB18s in the free halves: **it fits with one whole tile spare**, nothing more.
+- **Measured, WP2 (OOC `msx_top`, `d8ef0b8`): 36 RAMB36 + 17 RAMB18**, not 42 + 4-9. The RAMB36: VRAM 32, track buffer 2, `pc_rom` 2. The 17 RAMB18: IKAOPLL `logsinrom` and
+  `exprom` (2 + 2 per OPLL = 8 with `N_OPLL = 2`), `jt49_exp` (1), and `matsushita`, `rtc` `ram_v`, `kbd_ram`, `chr_ram`, the V99 FIFO and two sprite line buffers, nvram's buffer.
+  Plus the shell (not built yet): cache data 4 + writer line buffer 2 RAMB36, tags 1 RAMB18. With the host's 17 RAMB36 + 15 RAMB18:
+  **59 RAMB36 + 33 RAMB18 = at least 76 tiles of 75, even if every RAMB18 pairs with another (the flat core pairs across host and core). The full set is over by one tile**;
+  the earlier "fits with one whole tile spare" was wrong (it missed 8 RAMB18). With `N_OPLL = 1`: 29 RAMB18, 73.5 tiles at best; whole tiles for RAMB36 are 43 of the 75 only if the host's RAMB18 sit alone.
+- Lever (not measured yet): `ROM_STYLE distributed` on the IKAOPLL ROMs and `jt49_exp`, a property in `build.tcl` or an XDC (no patch): 9 RAMB18 = 4.5 tiles for ~250 LUT (estimate).
 - Levers: a direct-mapped 8 KiB cache (512 x 128 = 2 RAMB36, saves 2); an 8 KiB 2-way cache saves nothing (256 bits wide = 4 RAMB36 at any
   depth); 16 KiB needs at least 4 RAMB36 by capacity (131,072 bits > 2 x 36,864). Keyboard character mode (`pc_rom`) saves 2. An MSX1
   variant needs 16 KiB VRAM (4 RAMB36), saving 28.
@@ -235,6 +248,14 @@ over, so a red run is planned for:
 **First Vivado contact in WP2, not WP4.** `build.tcl` starts in WP2 with one OOC entry (`full` against `msx_top`) and the unchanged flow on
 the example's layer2 still in place, so the run stays green (step 1 took 5 min 13 s, synthesis 2 min 46 s) and Vivado's verdict on the
 shell, the interface-array ports (`msx_system.sv:44-45`) and the packages comes before WP3 builds on them.
+
+**The OOC half of WP4, built (2026-12-18, pulled ahead of WP3 by the orchestrator).** `build.tcl` measures `full` first (as in WP2), then every `variant <name> {defines} {rtl entries left out} {files added}` of
+`cores/msx/measure/variants.tcl`: `msx1`, `msx2_wd`, `msx2_tc` (each `N_OPLL = 1`). A define is `MSX_V_OPLL1` (`N_OPLL = 1`) or `MSX_V_NO_TC` (`N_TC8566AF = 0`), read by `rtl/msx_package.sv` (its `.diff` carries the `ifdef`s) and given to
+`synth_design -verilog_define`; a device that a variant removes is replaced by an idle module of the same name and ports in `measure/stub/` (the not-enabled output values of the original). Each variant prints
+`=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP .. BRAMtiles ..`, its summary and its hierarchical table into `vivado.log` and `utilization.rpt` (and `utilization_ooc_<name>.rpt`), and a
+`=== VARIANT TABLE` of all of them. A variant that does not synthesize makes the run red after the flat flow. Everything under `cores/msx/measure/` is keyed, so the builder runs it. The flat flow is untouched.
+`sim/lint.sh` step 6 elaborates each variant with Verilator, with a control (the same without its stubs fails) and checks that the defines reach the package. Not built: the lever variants of 6.3 step 0 (`no_r800`, `ROM_STYLE`,
+`N_SCC = 1`), the host switches run.
 
 Rejected: a failing-on-purpose build as the plan (only one configuration per run); a pull request first (it would block P3 on upstream). Requested of core-example all the same, so every fork gets it: `tools/build_core.sh:87` copy and `ci/bits.py:36` `REPORTS`
 gain `utilization_hier_synth.rpt` (section 12). Local checks before every push: Verilator `--lint-only` of the exact list
@@ -541,9 +562,9 @@ and the network's share; none at the middle without step 4.
 | # | Risk | Resolved by |
 |---|---|---|
 | 1 | **Fit:** the full scope does not fit one bitstream; at the middle of the estimates MSX2/2+ does not fit in any split by machines (6) | WP4 measures every variant in one run; the ladder of 6.3; Alex decides each cut |
-| 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy |
+| 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy. **Found by Vivado in WP2:** `package FDC` collides with the unisim primitive (Synth 8-11475), a package may not name `$unit` (Synth 8-10854), a bare `output` driven in an `always` block is refused (five copies). **Open, not closed by synthesis:** 47 Synth 8-7137 warnings ("set and reset with same priority") in vendored files: `VDP/` (vdp_register 7, vdp_sprite 7, vdp_ssg 3, vdp_text12, vdp_command), `VDP18/vdp18_col_mux` 3, the FDC (seekcont 4, fmdem/mfmdem 2 each, ...), jt49 (3). Example `vdp_register.sv:463` loads `FF_SPVDPS0RESETREQ <= ~SPVDPS0RESETACK` in the asynchronous reset branch (not a constant: a flip-flop with PRE and CLR driven by logic); it can differ from Quartus only while reset is active, and the Verilator bench runs the source, not the netlist. A board fault in the VDP sprite collision, the FDC seek or the PSG envelope looks here first |
 | 3 | NV protocol and save window: the 2 s deadline, EXT only with the gate open, the window under halt, the FDC busy at an exit | `sim/nv/` with three controls, app host test, S6/S12/S15 on the board |
-| 4 | Block RAM: 42 RAMB36 of 43 certain whole tiles | WP4 measures; levers of 2.4 |
+| 4 | Block RAM: measured 59 RAMB36 + 33 RAMB18 with host and shell = at least 76 tiles of 75 (2.4) | the `N_OPLL = 1` and `ROM_STYLE distributed` levers (2.4), the variants of 6.2 |
 | 5 | Pacer exactness: a `msx_free` consumer that ignores the advance rule, the CE path timing | S4 with four controls; CE path in `timing.rpt` |
 | 6 | No raw USB keyboard for a core (`keys_read` gives the C64 matrix, `api.md` 4.15.15): MSX keys without a C64 twin have no way in | request to MultiCore before WP16 (12) |
 | 7 | Board DDR2 latency differs from the model; held share too high | statistics registers read over JTAG on the board |

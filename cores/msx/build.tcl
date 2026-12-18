@@ -8,8 +8,11 @@
 #     not instantiate msx_top yet (WP3a), so it is the only place Vivado elaborates the MSX tree and the only place its numbers come from.
 #     The files are read one by one in the order of `rtl`, as tools/build_core.tcl reads them (the interfaces and typedefs of package.sv sit in the
 #     compilation unit). If that fails, the same files are read once more with one read_verilog command, and both outcomes are printed: which of
-#     the two reads works says whether the compilation unit is the problem. If both fail, 22 parts of the machine are then each elaborated alone
+#     the two reads works says whether the compilation unit is the problem. If both fail, 23 parts of the machine are then each elaborated alone
 #     (`=== PROBE <module>` lines), so one run names every part Vivado refuses, not only the first.
+#     Then the variants of measure/variants.tcl (docs/specs/msx-architecture.md 6.2): the same OOC synthesis with defines, with entries of `rtl` left out and idle
+#     stubs added. Each prints `=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP ..` and its per-module tables, and all go into utilization.rpt. A variant
+#     that fails makes the run red at the end (after the flat flow, so the bitstream log is there); the others still run.
 #  2. Then tools/build_core.tcl, unchanged, sourced at global level (it sets `bdir`, `stop` as globals that impl_pass reads, and `return`s at TRX_STOP synth).
 #  3. After it, the OOC table is appended to $bdir/utilization.rpt (which the entry bit-<id>-<key> publishes), and an OOC failure makes the run red.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
@@ -21,13 +24,15 @@ set msx_cdir  ../cores/$msx_id
 file mkdir $msx_bdir
 
 # the files of msx_top: the `rtl` list without the layer2's own plain-Verilog files (rtl/msx_regs.v ...)
-set msx_files {}
+set msx_rel {}
 if {[info exists ::env(TRX_RTL)]} {
   foreach f $::env(TRX_RTL) {
     if {[regexp {^rtl/[^/]+\.v$} $f]} continue
-    lappend msx_files $msx_cdir/$f
+    lappend msx_rel $f
   }
 }
+set msx_files {}
+foreach f $msx_rel { lappend msx_files $msx_cdir/$f }
 
 proc msx_read {files} {
   foreach f $files {
@@ -35,8 +40,18 @@ proc msx_read {files} {
   }
 }
 
+# the five numbers of a utilization report, on one line
+proc msx_numbers {rpt} {
+  set out {}
+  foreach {label re} {LUT {\| Slice LUTs\*? +\| +([0-9]+)} FF {\| Slice Registers +\| +([0-9]+)} RAMB36 {\| +RAMB36/FIFO\*? +\| +([0-9]+)}
+                      RAMB18 {\| +RAMB18 +\| +([0-9]+)} DSP {\| DSPs +\| +([0-9]+)} BRAMtiles {\| Block RAM Tile +\| +([0-9.]+)}} {
+    if {[regexp $re $rpt -> v]} { lappend out "$label $v" } else { lappend out "$label ?" }
+  }
+  return [join $out " "]
+}
+
 # one OOC synthesis of msx_top; returns {ok text}: the utilization text, or the error message
-proc msx_ooc {tag mode files} {
+proc msx_ooc {tag mode files {defs {}}} {
   set rc [catch {
     create_project -in_memory -part $::msx_part
     set_property target_language Verilog [current_project]
@@ -45,9 +60,15 @@ proc msx_ooc {tag mode files} {
     } else {
       msx_read $files
     }
-    synth_design -mode out_of_context -top msx_top -part $::msx_part
-    set txt "=== OOC msx_top ($tag): summary ===\n"
-    append txt [report_utilization -return_string]
+    if {[llength $defs]} {
+      synth_design -mode out_of_context -top msx_top -part $::msx_part -verilog_define $defs
+    } else {
+      synth_design -mode out_of_context -top msx_top -part $::msx_part
+    }
+    set sum [report_utilization -return_string]
+    set txt "=== VARIANT $tag: [msx_numbers $sum] (defines: $defs)\n"
+    append txt "=== OOC msx_top ($tag): summary ===\n"
+    append txt $sum
     append txt "\n=== OOC msx_top ($tag): hierarchical ===\n"
     append txt [report_utilization -hierarchical -hierarchical_depth 10 -return_string]
   } res]
@@ -85,7 +106,7 @@ if {!$ok} {
   }
 }
 if {!$ok} {
-  foreach t {memory_upload nvram nvram_hps blockDevMux ddram system_memory keyboard tape tv80a msx_cpu dev_v99 dev_tms dev_FDC dev_WD2793 dev_TC8566AF dev_opll dev_scc dev_psg mappers msx_slots devices msx msx_system} {
+  foreach t {memory_upload nvram nvram_hps blockDevMux ddram system_memory keyboard tape TV80a msx_cpu dev_v99 dev_tms dev_FDC dev_WD2793 dev_TC8566AF dev_opll dev_scc dev_psg mappers msx_slots devices msx msx_system} {
     msx_probe $t $msx_files
   }
 }
@@ -98,6 +119,42 @@ if {$ok} {
   set msx_ooc_failed 1
 }
 
+# the variants of measure/variants.tcl
+set msx_variant_text ""
+set msx_variant_failed {}
+if {$msx_ooc_failed} {
+  puts "=== VARIANTS: skipped, the full msx_top did not synthesize"
+} else {
+  source $msx_cdir/measure/variants.tcl
+  foreach v $msx_variants {
+    lassign $v vname vdefs vdrop vadd
+    set vf {}
+    foreach f $msx_rel {
+      if {[lsearch -exact $vdrop $f] >= 0} continue
+      lappend vf $msx_cdir/$f
+    }
+    foreach f $vdrop { if {[lsearch -exact $msx_rel $f] < 0} { puts "=== VARIANT $vname: `rtl` has no entry $f" ; lappend msx_variant_failed "$vname: $f not in rtl" } }
+    foreach f $vadd { lappend vf $msx_cdir/$f }
+    puts "=== VARIANT $vname: [llength $vf] files, defines {$vdefs}, left out [llength $vdrop], added [llength $vadd]"
+    foreach {ok res} [msx_ooc $vname one_by_one $vf $vdefs] {}
+    if {$ok} {
+      puts $res
+      append msx_variant_text "\n\n$res"
+      set fh [open $msx_bdir/utilization_ooc_$vname.rpt w]; puts $fh $res; close $fh
+    } else {
+      puts "=== VARIANT $vname FAILED: $res"
+      lappend msx_variant_failed "$vname: $res"
+    }
+  }
+  # the table of all of them, from the lines above
+  set tab "=== VARIANT TABLE (msx_top out of context, Slice LUTs* = Vivado's combined count)\n"
+  foreach line [split "$msx_ooc_text\n$msx_variant_text" "\n"] {
+    if {[string match "=== VARIANT *: LUT *" $line]} { append tab "$line\n" }
+  }
+  puts $tab
+  append msx_variant_text "\n\n$tab"
+}
+
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
 
@@ -106,7 +163,9 @@ if {$msx_ooc_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
   set fh [open $msx_bdir/utilization.rpt a]
   puts $fh "\n\n########## msx_top out of context (cores/msx/build.tcl) ##########\n"
   puts $fh $msx_ooc_text
+  puts $fh $msx_variant_text
   close $fh
 }
 if {$msx_flat_rc != 0} { return -options $msx_flat_opts $msx_flat_msg }
+if {[llength $msx_variant_failed]} { error "cores/msx/build.tcl: variants did not synthesize: [join $msx_variant_failed { | }]" }
 if {$msx_ooc_failed} { error "cores/msx/build.tcl: msx_top did not synthesize out of context: [join $msx_ooc_errors { | }]" }

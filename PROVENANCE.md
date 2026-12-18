@@ -14,6 +14,10 @@ Everything below is vendored byte for byte from [MiSTer-devel/MSX_MiSTer](https:
 `python3 cores/msx/app/tools/vendor_msx_mister.py verify --clone DIR` proves the tree equals the commit; the app's host test
 `cores/msx/app/tests/test_vendor.cc` chains every file to the commit id through `app/data/upstream-0aac8a5.objects` (git blob ids, offline) on every `ci/lint.sh core:msx`. What was selected and left out: `cores/msx/app/data/NOTICE`.
 
+The vendored tree is never edited. 14 files of it are built from changed copies of ours in `cores/msx/rtl/` (`msx_package.sv` and `rtl/patched/*.sv`), each with its `.diff` against the vendored original
+(`app/tests/test_vendor.cc` applies every diff on every `ci/lint.sh core:msx` and compares the result with the copy). Each copy keeps the licence of its original and starts with a dated modification notice
+(GPL-3.0 section 5(a)); `cores/msx/app/data/NOTICE`, section "Changed copies", lists them.
+
 | Path (under `cores/msx/`) | Files | Author, source | Licence |
 |---|---|---|---|
 | `vendor/msx_mister/rtl/` machine, slots, mappers, devices, nvram, memory_upload, FDD, WD279x, keyboard, flash, uart_rx | 85 with SPDX | Molekula, MSX_MiSTer | GPL-3.0-or-later |

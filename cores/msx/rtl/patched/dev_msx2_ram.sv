@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block); see dev_msx2_ram.sv.diff
 // MSX2 RAM device
 //
 // Copyright (c) 2024-2025 Molekula

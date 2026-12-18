@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Stub of dev_ocm for the MSX core (docs/specs/msx-architecture.md 1.3, 2.2): same module name and ports as the instance at devices.sv:248
-// (the original is not vendored: Q2: no 1chipMSX / OCM boot device), outputs at the value a device that is not enabled leaves on its bus.
-// Not 0 when the OCM is absent, by the consumers' logic: Slot0Mode 1 (msx_slots.sv:63 `slot_expander[i].en && (i != 0 || ocm_slot0_mode)`: 0 would switch the expander of slot 0 off),
-// jis2_en 1 (kanji.sv:116 `ram_en <= in_font && (!level || jis2_en)`: 0 would shut the level 2 kanji of every machine), volume psg/scc/opll 7 and master 0
-// (sound_mix.sv:61-109: gain 128 = unity; any other value scales the sound). Everything else 0: mapper_limit (msx2_ram.sv:92,96 only masks bit 7), megaSD_enable,
-// Slot1Mode, Slot2Mode, xmr_ena (megaram.sv:60,178: mapsel 0 = MAPPER_MEGARAM off), ipl_en, the reset lines, cpu_speed (en 0 = no override, devices.sv:`cpu_speed`).
+// (the original is not vendored: Q2: no 1chipMSX / OCM boot device). Slot0Mode 1, jis2_en 1, volume psg/scc/opll 7 and master 0 are what upstream's ocm.sv gives
+// without the OCM and what the consumers need (msx_slots.sv:63 `slot_expander[i].en && (i != 0 || ocm_slot0_mode)`: 0 would switch the expander of slot 0 off;
+// kanji.sv:116 `ram_en <= in_font && (!level || jis2_en)`: 0 would shut the level 2 kanji of every machine; sound_mix.sv:61-109: gain 128 = unity).
+// The other outputs are 0, which is NOT what upstream's ocm.sv gives (megaSD_enable 1, mapper_limit ~status[11], Slot1Mode status[22], Slot2Mode status[24:23]),
+// and is the same for every machine in scope: megaSD_enable reaches only mapper_eseRam (a stub); Slot1Mode, Slot2Mode, xmr_ena reach only MAPPER_MEGARAM
+// (megaram.sv:60,178), which only the 1chipMSX machine block uses (MegaSCC and MegaRAM carts have a fixed mapsel); mapper_limit acts only at 256 segments
+// (msx2_ram.sv:92,96), the largest in-scope mapper is 1 MB. ipl_en, the reset lines and cpu_speed (en 0 = no override, devices.sv `cpu_speed`) are 0.
 module dev_ocm (
     cpu_bus_if.device_mp     cpu_bus,
     clock_bus_if.base_mp     clock_bus,

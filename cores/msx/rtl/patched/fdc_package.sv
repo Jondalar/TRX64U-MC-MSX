@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): package FDC renamed FDC_PKG (Xilinx primitive FDC; Vivado Synth 8-11475); see fdc_package.sv.diff
 // FDC_PKG package (upstream: FDC)
 //
 // Copyright (c) 2026 Molekula

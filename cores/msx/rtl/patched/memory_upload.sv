@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): output ddr3_request declared logic; mem_limit counts no byte of block RAM when BRAM_WIDTH is 0; see memory_upload.sv.diff
 // memory_upload
 //
 // Copyright (c) 2023-2026 Molekula
@@ -162,7 +163,7 @@ module memory_upload
     // Memory present: BRAM + the SDRAM module reported by the Menu core. Unknown size or
     // 128 MB (covers every address): no check.
     wire        mem_check = sdram_sz[15] && !sdram_sz[14] && sdram_sz[1:0] != 2'd3;
-    wire [27:0] mem_limit = (28'd1 << MSX::BRAM_WIDTH) +
+    wire [27:0] mem_limit = (MSX::BRAM_WIDTH != 0 ? 28'd1 << MSX::BRAM_WIDTH : 28'd0) +
                             (sdram_sz[1:0] == 2'd0 ? 28'd0 : 28'h1000000 << sdram_sz[1:0]);
     wire        no_room   = mem_check && {1'b0, ram_addr} >= mem_limit;
     logic  [7:0] conf[8];

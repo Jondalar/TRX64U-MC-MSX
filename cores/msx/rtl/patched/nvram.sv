@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): nv_dirty output added; see nvram.sv.diff
 // nvram
 //
 // Copyright (c) 2026 Molekula

@@ -8,8 +8,12 @@
 //         (SHA-1 of "blob <n>\0" + bytes) equals the entry of its upstream path in its tree. A changed byte stays red whatever the manifest says
 //   S1.4  no ROM-like file (.rom .bin .dsk .cas .mx1 .mx2 .rbf) anywhere in cores/msx/ except app/data/msx_mister/tools/CreateMSXpack/ROM/cbios/*.rom
 //   S1.5  make_notice.py --check: NOTICE and ESE-NOTICE are what the vendored files give and every vendored file is in a licence group
+//   S1.7  the patched copies (design 1.5): every rtl/**/*.diff applied (unified, fuzz 0, offset 0, done here, no `patch`) to the vendored file named on
+//         its `--- a/` line gives our copy byte for byte; msx_package.sv and every rtl/patched/*.sv has its .diff, every .diff its copy
 //   S1.6  control, each must turn the check red: a changed byte (manifest left alone); a changed byte with its manifest row rewritten; an added
 //         file (with and without a row); a removed file with its row; a ROM named in the list; a ROM added anywhere in cores/msx/; a bad commit line
+//   S1.7 control: a copy with one byte changed (diff alone), a diff with one line changed (copy alone), a copy without its diff, a diff without its copy,
+//         a diff that names no vendored file
 // What the chain does not prove: that the objects file itself is upstream's. A forger would need a SHA-1 second preimage of COMMIT or must change
 // COMMIT in this file, which is visible. app/tools/vendor_msx_mister.py verify --clone DIR compares with a real clone.
 #include <stdint.h>
@@ -258,6 +262,87 @@ static int verify(const std::string &manifest_text, const std::string &objtext, 
     return bad;
 }
 
+// ---- S1.7 the patched copies. `files` holds the bytes of every rtl/**/*.diff, its copy, and the vendored original it names (path relative to CORE)
+typedef std::map<std::string, std::string> Files;
+
+static std::vector<std::string> keep_lines(const std::string &s) {
+    std::vector<std::string> v; size_t i = 0;
+    while (i < s.size()) { size_t e = s.find('\n', i); e = e == std::string::npos ? s.size() : e + 1; v.push_back(s.substr(i, e - i)); i = e; }
+    return v;
+}
+
+// unified diff, strict: the hunk's old start must be the line it stands at, every context and removed line must equal the original's, the counts must be right
+static bool apply_diff(const std::string &orig, const std::string &diff, std::string &out, std::string &why) {
+    std::vector<std::string> o = keep_lines(orig), d = keep_lines(diff);
+    out.clear(); size_t pos = 0, i = 0;
+    if (d.size() < 3 || d[0].compare(0, 6, "--- a/") != 0 || d[1].compare(0, 6, "+++ b/") != 0) { why = "no ---/+++ header"; return false; }
+    i = 2;
+    while (i < d.size()) {
+        int a, b, c, e;
+        if (sscanf(d[i].c_str(), "@@ -%d,%d +%d,%d @@", &a, &b, &c, &e) != 4) { why = "not a hunk header: " + d[i]; return false; }
+        i++;
+        size_t start = b == 0 ? (size_t)a : (size_t)a - 1;
+        if (start < pos || start > o.size()) { why = "hunk out of order or out of the file"; return false; }
+        while (pos < start) out += o[pos++];
+        int nold = 0, nnew = 0;
+        while (i < d.size() && (nold < b || nnew < e)) {
+            const std::string &l = d[i]; char k = l[0]; std::string body = l.substr(1);
+            if (k == ' ' || k == '-') {
+                if (pos >= o.size() || o[pos] != body) { why = "line does not match the original at " + std::to_string(pos + 1); return false; }
+                if (k == ' ') out += body;
+                pos++; nold++; if (k == ' ') nnew++;
+            } else if (k == '+') { out += body; nnew++; }
+            else { why = "unsupported diff line: " + l; return false; }
+            i++;
+        }
+        if (nold != b || nnew != e) { why = "hunk counts are wrong"; return false; }
+    }
+    while (pos < o.size()) out += o[pos++];
+    return true;
+}
+
+// the number of defects: a diff that does not give its copy, a copy without a diff, a diff without a copy
+static int check_patched(const Files &f, bool quiet) {
+    int bad = 0;
+    auto isdiff = [](const std::string &p) { return p.size() > 5 && p.compare(p.size() - 5, 5, ".diff") == 0; };
+    int n = 0;
+    for (auto &kv : f) {
+        if (!isdiff(kv.first)) continue;
+        const std::string copy = kv.first.substr(0, kv.first.size() - 5);
+        std::string orig = kv.second.substr(0, kv.second.find('\n'));
+        if (orig.compare(0, 6, "--- a/") != 0) { if (!quiet) printf("  %s: no '--- a/<path>' line\n", kv.first.c_str()); bad++; continue; }
+        auto vo = f.find(std::string("vendor/msx_mister/rtl/") + orig.substr(6)), cp = f.find(copy);
+        if (vo == f.end()) { if (!quiet) printf("  %s: names no vendored file (%s)\n", kv.first.c_str(), orig.c_str()); bad++; continue; }
+        if (cp == f.end()) { if (!quiet) printf("  %s: no copy beside the diff\n", kv.first.c_str()); bad++; continue; }
+        std::string got, why;
+        if (!apply_diff(vo->second, kv.second, got, why)) { if (!quiet) printf("  %s: %s\n", kv.first.c_str(), why.c_str()); bad++; }
+        else if (got != cp->second) { if (!quiet) printf("  %s: the diff applied to %s is not %s\n", kv.first.c_str(), orig.c_str() + 6, copy.c_str()); bad++; }
+        else n++;
+    }
+    for (auto &kv : f) {
+        const std::string &p = kv.first;
+        bool copy = p == "rtl/msx_package.sv" || (p.compare(0, 12, "rtl/patched/") == 0 && p.size() > 3 && p.compare(p.size() - 3, 3, ".sv") == 0);
+        if (copy && !f.count(p + ".diff")) { if (!quiet) printf("  %s has no .diff\n", p.c_str()); bad++; }
+    }
+    if (!quiet) printf("  %d diffs reproduce their copies\n", n);
+    return bad;
+}
+
+static void load_patched(Files &f) {
+    for (auto &e : fs::recursive_directory_iterator(fs::path(CORE) / "rtl")) {
+        if (!e.is_regular_file()) continue;
+        std::string rel = fs::relative(e.path(), CORE).generic_string(), body;
+        bool diff = rel.size() > 5 && rel.compare(rel.size() - 5, 5, ".diff") == 0;
+        bool copy = rel == "rtl/msx_package.sv" || (rel.compare(0, 12, "rtl/patched/") == 0 && rel.size() > 3 && rel.compare(rel.size() - 3, 3, ".sv") == 0);
+        if (!diff && !copy) continue;
+        read_disk(rel, body); f[rel] = body;
+        if (diff) {
+            std::string first = body.substr(0, body.find('\n')), v;
+            if (first.compare(0, 6, "--- a/") == 0 && read_disk("vendor/msx_mister/rtl/" + first.substr(6), v)) f["vendor/msx_mister/rtl/" + first.substr(6)] = v;
+        }
+    }
+}
+
 int main() {
     // the hash itself, against the FIPS 180-4 vectors
     CHECK(sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -321,6 +406,29 @@ int main() {
         CHECK(verify(m2, objects, t, true) >= 1);
         std::string o2 = objects; o2[o2.find("tree ") + 7] ^= 1;          // a byte of the commit object
         CHECK(verify(manifest, o2, t, true) >= 1);
+    }
+
+    // S1.7 the patched copies, and its controls
+    Files pf; load_patched(pf);
+    CHECK(pf.size() >= 28);
+    CHECK(check_patched(pf, false) == 0);
+    {
+        std::string a, b;
+        for (auto &kv : pf) if (kv.first.compare(0, 12, "rtl/patched/") == 0 && kv.first.size() > 3 && kv.first.compare(kv.first.size() - 3, 3, ".sv") == 0) { a = kv.first; break; }
+        for (auto &kv : pf) if (kv.first.size() > 5 && kv.first.compare(kv.first.size() - 5, 5, ".diff") == 0 && kv.first != a + ".diff" && kv.first.compare(0, 12, "rtl/patched/") == 0) { b = kv.first; break; }
+        CHECK(!a.empty() && !b.empty());
+        Files c1 = pf; c1[a][c1[a].size() / 2] ^= 0x01;                        // a copy changed, its diff left alone
+        CHECK(check_patched(c1, true) == 1);
+        Files c2 = pf; { std::string &d = c2[b]; size_t at = d.find("\n+"); c2[b][at + 2] ^= 0x01; }   // a diff changed (a '+' line), its copy left alone
+        CHECK(check_patched(c2, true) == 1);
+        Files c3 = pf; c3.erase(a + ".diff");                                   // a copy without its diff
+        CHECK(check_patched(c3, true) == 1);
+        Files c4 = pf; c4.erase(b.substr(0, b.size() - 5));                     // a diff without its copy
+        CHECK(check_patched(c4, true) == 1);
+        Files c5 = pf; c5["rtl/patched/evil.sv.diff"] = "--- a/evil.sv\n+++ b/evil.sv\n@@ -1,1 +1,1 @@\n-x\n+y\n";   // a diff that names no vendored file
+        CHECK(check_patched(c5, true) >= 1);
+        Files c6 = pf; { std::string &d = c6[b]; size_t at = d.find("@@ -"); d.insert(at + 4, "1"); }   // a hunk that stands at another line: offset 0, so red
+        CHECK(check_patched(c6, true) == 1);
     }
     printf("%s\n", fails ? "test_vendor: RED" : "test_vendor: green");
     return fails ? 1 : 0;

@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC:: renamed FDC_PKG::; see transmit.sv.diff
 // transmit
 //
 // Copyright (c) 2025-2026 Molekula

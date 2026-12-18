@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
 // package
 //
 // Copyright (c) 2023-2026 Molekula
@@ -628,7 +629,11 @@ package MSX;
     // per type). Values = what the machine XMLs and the OSD cartridges need, see
     // doc/pocty-zarizeni.md. memory_upload stops a configuration needing more copies with
     // ERR_DEVICE_MISSING, one needing a device type with no copy with ERR_MISSING_SOURCE.
+`ifdef MSX_V_OPLL1
+    localparam int N_OPLL         = 1;      // measurement variants (cores/msx/measure/variants.tcl): one OPLL
+`else
     localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
+`endif
     localparam int N_OPM          = 0;      // 0..3  none: dev_opm is a stub (cores/msx/rtl/stub)
     localparam int N_SCC          = 2;      // 0..2
     localparam int N_PSG          = 1;      // 0..3  system (the second copy is for the Yamanooto, a stub)
@@ -642,7 +647,11 @@ package MSX;
     // takes position 0 and only when the machine has no FDC (ERR_FDC_PRESENT). FDC
     // cartridges go to slot A only. N_FDC = 2 also needs the S3/S4 drive items in CONF_STR.
     localparam int N_FDC          = 1;      // 1..2
+`ifdef MSX_V_NO_TC
+    localparam int N_TC8566AF     = 0;      // measurement variants: no TC8566AF
+`else
     localparam int N_TC8566AF     = 1;      // 0..1, position 0 only
+`endif
     // Every other device type is a single copy.
 
     // Sound of one device type: sum of up to 3 instances x 16 bit signed, no overflow.

@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula

@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC:: renamed FDC_PKG::; see tc8566af.sv.diff
 // TC8566AF floppy controller core
 //
 // SystemVerilog port of rtl/FDC/FDCs.vhd of PC88_MiSTer revision 1d4de0f (2025-02-25)

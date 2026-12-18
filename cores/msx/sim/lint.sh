@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # WP2 of the MSX core (docs/specs/msx-architecture.md 9): the RTL of cores/msx/ as `rtl` in core.toml lists it, elaborated by Verilator with msx_top as top.
-#   1  every rtl/**/*.diff applied to the vendored file it names (the `--- a/<path under vendor/msx_mister/rtl>` line) gives exactly our copy
+#   1  every rtl/**/*.diff applied to the vendored file it names (the `--- a/<path under vendor/msx_mister/rtl>` line, patch -F0) gives exactly our copy
+#      (app/tests/test_vendor.cc S1.7 is the same check in CI, without `patch`)
 #   2  every rtl/gen/*.mem is what app/tools/mif2mem.py makes of its vendored .mif
 #   3  `verilator --lint-only -sv --top-module msx_top` over the list (the example's own layer2 files, the .v files straight under rtl/, are the layer2's:
 #      not in it): no error and no warning. Four classes are off because the vendored code has them (PINMISSING: unconnected outputs; WIDTHEXPAND,
@@ -9,8 +10,9 @@
 #      and a count printed, none of those four classes may be in a file of ours
 #   4  every file of the list defines a module, package or interface that is elaborated under msx_top (Verilator --json-only), none is defined twice
 #   5  every stub is needed: the list without it does not elaborate and Verilator names the module it misses (so no vendored file defines it)
-#   6  msx_ram.sv's dpram_dif elaborates (it is instantiated by nothing in the vendored tree), the 1:1 and a 2:1 geometry, and a geometry it does not
-#      build is refused
+#   6  the OOC measurement variants of measure/variants.tcl (build.tcl runs them in Vivado): each one, with its defines, entries left out and stubs added,
+#      elaborates under Verilator as msx_top; every entry it leaves out is in the list, every stub of measure/stub/ is used by a variant; controls: the same
+#      without its stubs does not elaborate, the NO_TC define reaches the package
 #   7  controls: a copy with one byte changed, a .mem with one byte changed, a diff that no longer applies, a list without msx_package.sv, a duplicate
 #      definition: each must turn its check red
 # Needs verilator (5.x), python3, patch. Run from anywhere:  cores/msx/sim/lint.sh
@@ -47,7 +49,7 @@ while IFS= read -r d; do
   copy="${d%.diff}"
   orig="$(sed -n '1s|^--- a/||p' "$d")"
   [ -n "$orig" ] && [ -f "$V/$orig" ] || { bad "$d: no '--- a/<path>' line naming a vendored file"; continue; }
-  if patch -s -o "$W/applied" "$V/$orig" < "$d" > "$W/patch.log" 2>&1 && cmp -s "$W/applied" "$copy"; then
+  if patch -s -F0 -o "$W/applied" "$V/$orig" < "$d" > "$W/patch.log" 2>&1 && cmp -s "$W/applied" "$copy"; then
     n=$((n + 1))
   else bad "${d#"$CORE"/}: the diff applied to vendor/msx_mister/rtl/$orig is not ${copy#"$CORE"/}"; fi
 done < <(find "$CORE/rtl" -name '*.diff' | sort)
@@ -130,21 +132,51 @@ for s in "$CORE"/rtl/stub/*.sv; do
 done
 ok "each of $(ls "$CORE"/rtl/stub/*.sv | wc -l | tr -d ' ') stubs is the module Verilator misses without it"
 
-# ---- 6: dpram_dif
-if verilator --lint-only -sv --top-module dpram_dif "$CORE/rtl/msx_ram.sv" > "$W/d1.log" 2>&1 \
-   && verilator --lint-only -sv --top-module dpram_dif -Gaddr_width_a=8 -Gdata_width_a=16 -Gaddr_width_b=9 -Gdata_width_b=8 "$CORE/rtl/msx_ram.sv" > "$W/d2.log" 2>&1; then
-  ok "dpram_dif elaborates (8 x 8 / 8 x 8 and 256 x 16 / 512 x 8)"
-else cat "$W/d1.log" "$W/d2.log" | head -20; bad "dpram_dif"; fi
-if verilator --lint-only -sv --top-module dpram_dif -Gaddr_width_b=7 "$CORE/rtl/msx_ram.sv" > "$W/d3.log" 2>&1; then bad "dpram_dif accepts two sizes that are not the same memory"
-else grep -q msx_ram_dpram_dif_geometry "$W/d3.log" && expect_fail "dpram_dif refuses a geometry it does not build" || bad "dpram_dif geometry control fails for another reason"; fi
+# ---- 6: the measurement variants
+python3 -I - "$CORE" "$W/files" > "$W/variants" <<'PY' || bad "measure/variants.tcl cannot be read"
+import re, sys
+core, files = sys.argv[1], sys.argv[2]
+txt = open(core + "/measure/variants.tcl").read()
+txt = "\n".join(l for l in txt.split("\n") if not l.lstrip().startswith("#"))
+for m in re.finditer(r"^variant\s+(\S+)\s+\{([^}]*)\}\s+\{([^}]*)\}\s+\{([^}]*)\}", txt, re.M):
+    name, defs, drop, add = m.group(1), m.group(2).split(), m.group(3).split(), m.group(4).split()
+    print("%s|%s|%s|%s" % (name, " ".join(defs), " ".join(drop), " ".join(add)))
+PY
+[ -s "$W/variants" ] || bad "measure/variants.tcl has no variant"
+used=""
+while IFS='|' read -r vn vdefs vdrop vadd; do
+  [ -n "$vn" ] || continue
+  : > "$W/vfiles"
+  for f in $vdrop; do grep -q -x -F "$CORE/$f" "$W/files" || bad "variant $vn leaves out $f, which is not in the rtl list"; done
+  while IFS= read -r f; do
+    skip=0; for d in $vdrop; do [ "$f" = "$CORE/$d" ] && skip=1; done
+    [ "$skip" = 1 ] || echo "$f" >> "$W/vfiles"
+  done < "$W/files"
+  for f in $vadd; do [ -f "$CORE/$f" ] && echo "$CORE/$f" >> "$W/vfiles" || bad "variant $vn adds $f, which is not there"; used="$used $f"; done
+  dflags=(); for d in $vdefs; do dflags+=("-D$d"); done
+  # shellcheck disable=SC2046
+  if verilator "${VOPT[@]}" "${dflags[@]}" $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
+  else head -20 "$W/var-$vn.log"; bad "variant $vn does not elaborate"; fi
+  if [ -n "$vadd" ]; then
+    grep -v -F -x -f <(for f in $vadd; do echo "$CORE/$f"; done) "$W/vfiles" > "$W/vfiles_nostub"
+    # shellcheck disable=SC2046
+    if verilator "${VOPT[@]}" "${dflags[@]}" $(tr '\n' ' ' < "$W/vfiles_nostub") > "$W/varns-$vn.log" 2>&1; then bad "control: variant $vn without its stubs elaborates"
+    else expect_fail "variant $vn without its stubs does not elaborate"; fi
+  fi
+done < "$W/variants"
+for s in "$CORE"/measure/stub/*.sv; do case " $used " in *" measure/stub/$(basename "$s") "*) ;; *) bad "measure/stub/$(basename "$s") is used by no variant";; esac; done
+# the defines reach the package: preprocessed with them N_OPLL is 1 and N_TC8566AF 0, without them 2 and 1
+pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int N_(OPLL|TC8566AF) ' | sed -E 's/.*N_([A-Z0-9]+) *= *([0-9]+).*/\1=\2/' | tr '\n' ' '; }
+if [ "$(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC)" = "OPLL=1 TC8566AF=0 " ] && [ "$(pk)" = "OPLL=2 TC8566AF=1 " ]; then ok "MSX_V_OPLL1 sets N_OPLL 1, MSX_V_NO_TC sets N_TC8566AF 0 (without them 2 and 1)"
+else bad "the variant defines do not set N_OPLL / N_TC8566AF in rtl/msx_package.sv ($(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC) / $(pk))"; fi
 
 # ---- 7: controls
 cp "$CORE/rtl/msx_package.sv" "$W/pkg_changed.sv"; printf ' ' >> "$W/pkg_changed.sv"
-patch -s -o "$W/applied" "$V/package.sv" < "$CORE/rtl/msx_package.sv.diff" && ! cmp -s "$W/applied" "$W/pkg_changed.sv" \
+patch -s -F0 -o "$W/applied" "$V/package.sv" < "$CORE/rtl/msx_package.sv.diff" && ! cmp -s "$W/applied" "$W/pkg_changed.sv" \
   && expect_fail "a copy with one byte added no longer equals the diff applied" || bad "control: a changed copy is not noticed"
 sed 's/^+    localparam int BRAM_WIDTH = 0;/+    localparam int BRAM_WIDTH = 1;/' "$CORE/rtl/msx_package.sv.diff" > "$W/diff_bad"
 cmp -s "$W/diff_bad" "$CORE/rtl/msx_package.sv.diff" && bad "control: the changed diff is the diff (the control is vacuous)"
-if patch -s -o "$W/applied2" "$V/package.sv" < "$W/diff_bad" > /dev/null 2>&1 && cmp -s "$W/applied2" "$CORE/rtl/msx_package.sv"; then bad "control: a diff with one changed line still reproduces the copy"
+if patch -s -F0 -o "$W/applied2" "$V/package.sv" < "$W/diff_bad" > /dev/null 2>&1 && cmp -s "$W/applied2" "$CORE/rtl/msx_package.sv"; then bad "control: a diff with one changed line still reproduces the copy"
 else expect_fail "a diff with one changed line does not reproduce the copy"; fi
 cp "$CORE/rtl/gen/kbd.mem" "$W/kbd_changed.mem"; printf '00\n' >> "$W/kbd_changed.mem"
 python3 -I "$CORE/app/tools/mif2mem.py" --check "$V/peripheral/kbd.mif" "$W/kbd_changed.mem" 2> /dev/null \
@@ -157,6 +189,12 @@ else expect_fail "the list without msx_package.sv does not elaborate"; fi
 # shellcheck disable=SC2046
 if verilator "${VOPT[@]}" $(tr '\n' ' ' < "$W/files_dup") > "$W/dup.log" 2>&1; then bad "control: a stub listed twice elaborates"
 else expect_fail "a module defined twice does not elaborate"; fi
+
+# ---- 8: ddram gets the registered core reset of msx_system, as upstream's MSX.sv gives it (not the async input)
+ddram_reset() { awk '/^ *ddram +ddram *\(/{on=1} on && /\.reset\(/{print; exit}' "$1" | sed -E 's/.*\.reset\(([^)]*)\).*/\1/'; }
+[ "$(ddram_reset "$CORE/rtl/msx_top.sv")" = "reset" ] && ok "ddram.reset is the core reset (msx_system's), as in upstream" || bad "ddram.reset in rtl/msx_top.sv is not 'reset'"
+sed 's/^\( *\)\.reset(reset),\( *\)$/\1.reset(rst_core_async),\2/' "$CORE/rtl/msx_top.sv" > "$W/top_mut.sv"
+[ "$(ddram_reset "$W/top_mut.sv")" = "reset" ] && bad "control: ddram.reset check is vacuous" || expect_fail "ddram.reset on rst_core_async is noticed"
 
 [ "$fails" = 0 ] || { echo "lint.sh: $fails check(s) FAILED"; exit 1; }
 echo "lint.sh: green"

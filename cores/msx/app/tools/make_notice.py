@@ -197,10 +197,10 @@ eseRam mappers (out of scope, decision Q2; they are replaced by stubs of ours); 
 
 Changed copies
 --------------
-None yet. Each patched copy (WP2 on) is a file of ours in cores/msx/rtl/ with its .diff against the vendored original, which stays unchanged;
-this list gets one line per copy.
+@@CHANGED@@
 
 """ % COMMIT
+    o = o.replace("@@CHANGED@@", changed_copies())
     o = o.rstrip("\n").split("\n")
     o += block("Daniel Wallner's T80 licence (peripheral/CPU/tv80.sv, tv80a.sv, tv80_alu.sv, tv80_mcode.sv, tv80_reg.sv)",
                ["Copyright (c) 2001-2002 Daniel Wallner (jesus@opencores.org)", ""] + t80)
@@ -224,6 +224,33 @@ this list gets one line per copy.
     o += ["", "The ESE terms are in ESE-NOTICE."]
     return "\n".join(o) + "\n"
 
+
+
+def changed_copies():
+    """one entry per modified copy (cores/msx/rtl/msx_package.sv and rtl/patched/*.sv): read from the copy and its .diff, never typed here. The text
+    is the copy's own first line, the GPL-3.0 section 5(a) notice: `// Modified <date> for TRX64U-MC-MSX (GPL-3.0 section 5(a)): <what>; see <x>.diff`"""
+    import glob
+    rtl = os.path.join(CORE, "rtl")
+    copies = sorted([os.path.join(rtl, "msx_package.sv")] + glob.glob(os.path.join(rtl, "patched", "*.sv")), key=lambda p: os.path.basename(p))
+    out = ["%d copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays" % len(copies),
+           "unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is the notice of GPL-3.0 section 5(a),",
+           "with the date; the diff carries it. Each copy keeps the licence of its original.", ""]
+    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \(GPL-3\.0 section 5\(a\)\): (.+); see (\S+)\.diff$")
+    for c in copies:
+        txt = open(c, encoding="utf-8").read()
+        m = pat.match(txt.split("\n", 1)[0])
+        if not m:
+            raise SystemExit("make_notice: %s has no modification notice as its first line" % c)
+        if m.group(3) != os.path.basename(c):
+            raise SystemExit("make_notice: the notice of %s names %s.diff" % (c, m.group(3)))
+        with open(c + ".diff", encoding="utf-8") as f:
+            orig = f.readline().rstrip("\n")
+        if not orig.startswith("--- a/"):
+            raise SystemExit("make_notice: %s.diff has no '--- a/<path>' line" % c)
+        lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Daniel Wallner" in txt else "GPL-3.0-or-later"
+        out.append("%s  <-  vendor rtl/%s" % (os.path.relpath(c, CORE), orig[len("--- a/"):]))
+        out.append("    %s, %s, %s; diff: %s.diff" % (m.group(2), m.group(1), lic, os.path.relpath(c, CORE)))
+    return "\n".join(out) + "\n"
 
 def main():
     coverage()

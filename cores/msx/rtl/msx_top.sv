@@ -265,7 +265,7 @@ module msx_top #(
 
     // ---- DDR2 staging: ddram.sv unchanged, on the machine clock ----
     ddram ddram (
-        .reset(rst_core_async),
+        .reset(reset),
         .DDRAM_CLK(clk),
         .DDRAM_BUSY(DDRAM_BUSY),
         .DDRAM_BURSTCNT(DDRAM_BURSTCNT),

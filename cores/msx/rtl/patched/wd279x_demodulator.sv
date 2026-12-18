@@ -1,3 +1,4 @@
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC:: renamed FDC_PKG::; see wd279x_demodulator.sv.diff
 // WD279x FDC
 //
 // Copyright (c) 2024-2025 Molekula

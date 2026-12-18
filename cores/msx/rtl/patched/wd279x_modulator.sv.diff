@@ -1,6 +1,11 @@
 --- a/peripheral/FDC/WD279x/wd279x_modulator.sv
 +++ b/wd279x_modulator.sv
-@@ -64,13 +64,13 @@
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC:: renamed FDC_PKG::; see wd279x_modulator.sv.diff
+ // WD279x FDC
+ //
+ // Copyright (c) 2026 Molekula
+@@ -64,13 +65,13 @@
      always_ff @(posedge clk) begin
          crc_lo_wr <= 1'b0;
          if (!MRn || !wg) begin
