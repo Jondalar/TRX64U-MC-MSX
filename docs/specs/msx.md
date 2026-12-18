@@ -257,7 +257,9 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 ### Decisions open for Alex
 
 In the order the work needs them. None is decided; one question at a time.
-1. Before WP3a, how published bitstreams carry the licence notices.
+1. Before WP3a, how published bitstreams carry the licence notices. Alex, 2026-12-18: every GitHub release carries GitHub's automatic source archive of its tag, with `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, `PROVENANCE.md` and `LICENSING.md`. Checked: pre-release `msx-<sha8>` tags point at the built commit, so that requirement is met there. Still open:
+   - `bit-msx-<key>` releases are tagged at "main at upload time" (`target_commitish` "main", `ci/bits.py`), not at the built commit (e.g. `bit-msx-a52f6a4a052852f6` was built from `6c9b889`); their source archive may show a later tree. Possibly report to MultiCore.
+   - Optional: a credits page inside the core, for `.cor` files passed on without their release.
 2. N6: JTAG debug master off in release builds.
 3. The lossy levers B needs at the high end of the range: L3 (NO_NET) and L1 (N_SCC=1).
 4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
