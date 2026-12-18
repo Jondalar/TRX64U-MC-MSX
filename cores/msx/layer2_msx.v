@@ -426,10 +426,8 @@ module layer2_msx (
     );
 
     // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
-    // What is connected here is WP3a's bundle: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs, and the RTC.
-    // The ports of the other blocks are tied idle until the block is merged (docs/handover/integrator-plan.md: its instance point, clock and crossings):
-    // block 5 the memory channels and the DDR2 staging (ch1..3, DDRAM_*), block 6 video, audio, joysticks, mouse, block 7 the NV port, block 8/9 the sector
-    // side. A bitstream is pushed only when none of these ties is left.
+    // Every block is merged: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs and the RTC (WP3a's bundle), the memory channels and the DDR2 staging (block 5),
+    // video, audio, joysticks and mouse (block 6), the NV port (block 7), the sector side (blocks 8/9) and the state bus (block 11). No port of msx_top is tied idle here.
     msx_top machine (
         .clk(msx_clk), .rst_core_async(rst_core), .reset(),
         .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
