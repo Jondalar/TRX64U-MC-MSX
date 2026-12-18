@@ -37,6 +37,15 @@ const char *error_text(int err);
 // BS_MSX1: MSX_V_OPLL1 MSX_V_NO_TC (one OPLL, no TC8566AF); BS_MSX2: MSX_V_OPLL1 (one OPLL, the TC8566AF at position 0).
 enum Bitstream { BS_MSX1 = 1, BS_MSX2 = 2 };
 
+// the numbers memory_upload's record kinds, blocks, devices and mappers have in rtl/msx_package.sv (app/tests/test_msxload.cc compares them with it)
+namespace id {
+enum { CONF_BLOCK = 0, CONF_DEVICE = 1, CONF_LAYOUT = 2, CONF_ID = 5, CONF_END = 7 };
+enum { BLOCK_RAM = 0, BLOCK_ROM, BLOCK_SRAM, BLOCK_DEVICE, BLOCK_MAPPER, BLOCK_CART, BLOCK_REF_MEM, BLOCK_REF_DEV, BLOCK_IO_DEVICE, BLOCK_EXPANDER, BLOCK_REF_SHARED_MEM, BLOCK_FLASH };
+enum { DEV_NONE = 0, DEV_OPLL = 1, DEV_SCC = 2, DEV_WD2793 = 3, DEV_MSX2_RAM = 4, DEV_LATCH_PORT = 5, DEV_PSG = 11, DEV_RESET_STATUS = 13, DEV_TC8566AF = 14, DEV_OPM = 15, DEV_DAC = 17,
+       DEV_OPL4 = 22 };
+enum { MAPPER_NONE = 0, MAPPER_OFFSET = 1, MAPPER_ASCII16X = 39, MAPPER_KUC = 44, MAPPER_YAMANOOTO = 45, MAPPER_MFRSD3 = 20, MAPPER_MFRSD1 = 22, MAPPER_FSA1FM1 = 52, MAPPER_PANASONIC_RAM = 37 };
+}
+
 enum { CART_TYP_ROM = 11, CART_TYP_EMPTY = 12 };      // cart_typ_t: the others name a firmware cartridge
 
 // A byte stream read from its start: a pack. size 0 = there is none. rewind() starts again at byte 0.
