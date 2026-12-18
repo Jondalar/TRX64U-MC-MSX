@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Replaces vendor rtl/blockDevMux.sv (stays vendored unchanged, not compiled: its disk side; with fdd.sv and the sector side of the FDD images)
 // The sector buffer of the disk faces (WP-R4a, docs/specs/msx-architecture.md 3.2, 9.2, 9.5) and the link of both to the app. Written for this core from the
 // interfaces of the vendored `fdd` / `track_buffer` / `blockDevMux` (MSX_MiSTer, GPL-3.0-or-later, Copyright (c) 2025-2026 Molekula) which it replaces on the
 // sector side; the sector service follows the shape of MultiCore's cores/cpc/trx/cpc_fdc.v (a block of 512 bytes at a time, the lines of 16 bytes through the

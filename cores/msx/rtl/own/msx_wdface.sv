@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Replaces vendor rtl/msx/devices/wd2793.sv (stays vendored unchanged, not compiled: with wd279x*, the modulators, fdd.sv and its parts)
 // The WD279x face of the MSX core (WP-R4a, docs/specs/msx-architecture.md 6.5.3 R4, 9.2). Replaces MSX_MiSTer's dev_WD2793 (msx/devices/wd2793.sv), the
 // controller wd279x*.sv with its modulator and demodulator, and the drive `fdd` (track buffer, transmit, receive, motor, track) for the WD279x machines.
 // Derived from those files (GPL-3.0-or-later, Copyright (c) 2025-2026 Molekula): the register styles, the command state machines and every status bit are

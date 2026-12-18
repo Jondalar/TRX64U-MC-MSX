@@ -127,7 +127,29 @@ module msx_top #(
 
     output                         nv_busy,
     output                         upload_busy,
-    output                         nv_dirty
+    output                         nv_dirty,
+
+    // the sector side (msx_secbuf in layer2_msx; docs/handover/m1-r4a.md): the drives the machine has, the timebase of a spinning disk, the drives' state, the sector port of the floppy face
+    output                   [1:0] fdd_en,
+    input                          fdd_t_ms,
+    input                          fdd_t_byte,
+    input                          fdd_t_rot0,
+    input                          fdd_t_idxw,
+    input                    [1:0] fdd_d_present,
+    input                    [1:0] fdd_d_ds,
+    input                    [1:0] fdd_d_spt8,
+    input                    [1:0] fdd_d_ro,
+    input                    [1:0] fdd_d_gen,
+    output                         fdd_sp_req,
+    output                   [1:0] fdd_sp_op,
+    output                         fdd_sp_drv,
+    output                  [11:0] fdd_sp_lba,
+    input                          fdd_sp_ack,
+    output                   [8:0] fdd_sp_ra,
+    input                    [7:0] fdd_sp_rq,
+    output                         fdd_sp_we,
+    output                   [8:0] fdd_sp_wa,
+    output                   [7:0] fdd_sp_wd
 );
 
     // blockDevMux numbers 1 SD card, then the FDD drives (2 per FDC position: msx_system's block_device_FDD[2*N_FDC]), then NVNUM = 3 SRAM images
@@ -159,6 +181,18 @@ module msx_top #(
     assign ext_SD_card_bus.busy         = 1'b0;
     assign wave_bus_ch4.ack             = 1'b0;
     assign wave_bus_ch4.rdata           = 16'h0000;
+
+    // no machine drives block_device_FDD any more (the floppy is msx_secbuf's); blockDevMux keeps its slots until WP-R2 takes the NV side out and with it the mux
+    genvar gd;
+    generate
+        for (gd = 0; gd < FDNUM; gd++) begin : g_fdd_idle
+            assign block_device_FDD[gd].rd       = 1'b0;
+            assign block_device_FDD[gd].wr       = 1'b0;
+            assign block_device_FDD[gd].lba      = 32'd0;
+            assign block_device_FDD[gd].blk_cnt  = 6'd0;
+            assign block_device_FDD[gd].buff_din = 8'd0;
+        end
+    endgenerate
 
     assign block_device_SD.rd       = 1'b0;
     assign block_device_SD.wr       = 1'b0;
@@ -218,7 +252,10 @@ module msx_top #(
         .img_size(64'd0),
         .sd_img_mounted(1'b0),
         .osd_status(osd_status),
-        .block_device_FDD(block_device_FDD),
+        .fdd_t_ms(fdd_t_ms), .fdd_t_byte(fdd_t_byte), .fdd_t_rot0(fdd_t_rot0), .fdd_t_idxw(fdd_t_idxw),
+        .fdd_d_present(fdd_d_present), .fdd_d_ds(fdd_d_ds), .fdd_d_spt8(fdd_d_spt8), .fdd_d_ro(fdd_d_ro), .fdd_d_gen(fdd_d_gen),
+        .fdd_sp_req(fdd_sp_req), .fdd_sp_op(fdd_sp_op), .fdd_sp_drv(fdd_sp_drv), .fdd_sp_lba(fdd_sp_lba), .fdd_sp_ack(fdd_sp_ack),
+        .fdd_sp_ra(fdd_sp_ra), .fdd_sp_rq(fdd_sp_rq), .fdd_sp_we(fdd_sp_we), .fdd_sp_wa(fdd_sp_wa), .fdd_sp_wd(fdd_sp_wd),
         .block_device_NV(block_device_NV),
         .hps_ext_din(hps_ext_din),
         .hps_ext_strobe(hps_ext_strobe),
@@ -273,6 +310,7 @@ module msx_top #(
     assign video_interlace = video_bus.interlace;
     assign video_f1        = video_bus.f1;
     assign led_fdd         = leds.fdd;
+    assign fdd_en          = msx_config.fdd[1:0];
     assign led_caps        = leds.caps;
     assign led_kana        = leds.kana;
     assign led_r800        = leds.r800;

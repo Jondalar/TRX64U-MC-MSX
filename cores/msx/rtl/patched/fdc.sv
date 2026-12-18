@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): N4, the WD2793's density tied to MFM (no in-scope definition sets param[5]); the FM demodulator and modulator are dead logic; see fdc.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf); see fdc.sv.diff
 // virtual FDC device
 //
 // Copyright (c) 2025-2026 Molekula
@@ -20,6 +20,8 @@
 // One floppy controller per FDC position (MSX::N_FDC; 0 internal, 1 cartridge in slot A),
 // position i drives FDD unit i. The TC8566AF (MSX::N_TC8566AF) sits at position 0 and takes
 // the unit over when enabled.
+// The WD279x face (msx_wdface) is the controller and the drive: it reads the sector side of FDD_bus[i] (timebase t_*, drives d_*, sector port sp_*, msx_secbuf's), and reports MOTORn and BUSY
+// on it. The TC8566AF chain (MSX::N_TC8566AF > 0, the msx2 build) has no drive behind it until its face replaces it: its drive inputs are tied idle.
 module dev_FDC #(parameter sysCLK)
 (
    cpu_bus_if.device_mp    cpu_bus,
@@ -41,24 +43,52 @@ module dev_FDC #(parameter sysCLK)
    genvar i;
    generate
       for (i = 0; i < MSX::N_FDC; i++) begin : FDC_INSTANCES
-         FDD_if wd_bus();
          FDD_if tc_bus();
          wire [7:0] wd_data, tc_data;
          wire       wd_oe_rq, tc_oe_rq, tc_enable;
+         wire       wd_busy, wd_motor;
 
          begin : wd
-            wire cs_dev                = (io_device[DEV_WD2793][i].device_ref == device_bus.device_ref && io_device[DEV_WD2793][i].enable);
-            wire [2:0] model           = {io_device[DEV_WD2793][i].param[6], io_device[DEV_WD2793][i].param[1:0]};
-            wire [1:0] floppy_drive_en = io_device[DEV_WD2793][i].param[3:2];
-            dev_WD2793 #(.sysCLK(sysCLK)) WD2793 (
-               .cpu_bus(cpu_bus),
-               .model(model),
-               .floppy_drive_en(floppy_drive_en),
-               .density(1'b0),
-               .FDD_bus(wd_bus),
+            wire cs_dev = (io_device[DEV_WD2793][i].device_ref == device_bus.device_ref && io_device[DEV_WD2793][i].enable);
+            msx_wdface wdface (
+               .clk(cpu_bus.clk),
+               .reset(cpu_bus.reset),
+               .mreq(cpu_bus.mreq),
+               .req(cpu_bus.req),
+               .rd(cpu_bus.rd),
+               .wr(cpu_bus.wr),
+               .addr(cpu_bus.addr),
+               .din(cpu_bus.data),
                .cs(cs_dev),
+               .param(io_device[DEV_WD2793][i].param),
                .data(wd_data),
-               .data_oe_rq(wd_oe_rq)
+               .data_oe_rq(wd_oe_rq),
+               .busy(wd_busy),
+               .motor_on(wd_motor),
+               .t_ms(FDD_bus[i].t_ms),
+               .t_byte(FDD_bus[i].t_byte),
+               .t_rot0(FDD_bus[i].t_rot0),
+               .t_idxw(FDD_bus[i].t_idxw),
+               .d_present(FDD_bus[i].d_present),
+               .d_ds(FDD_bus[i].d_ds),
+               .d_spt8(FDD_bus[i].d_spt8),
+               .d_ro(FDD_bus[i].d_ro),
+               .d_gen(FDD_bus[i].d_gen),
+               .sp_req(FDD_bus[i].sp_req),
+               .sp_op(FDD_bus[i].sp_op),
+               .sp_drv(FDD_bus[i].sp_drv),
+               .sp_lba(FDD_bus[i].sp_lba),
+               .sp_ack(FDD_bus[i].sp_ack),
+               .sp_ra(FDD_bus[i].sp_ra),
+               .sp_rq(FDD_bus[i].sp_rq),
+               .sp_we(FDD_bus[i].sp_we),
+               .sp_wa(FDD_bus[i].sp_wa),
+               .sp_wd(FDD_bus[i].sp_wd),
+               .SaveStateBus_Din(64'd0),
+               .SaveStateBus_Adr(10'd0),
+               .SaveStateBus_wren(1'b0),
+               .SaveStateBus_act(1'b0),
+               .SaveStateBus_Dout()
             );
          end
 
@@ -75,6 +105,13 @@ module dev_FDC #(parameter sysCLK)
                .data_oe_rq(tc_oe_rq)
             );
             assign tc_enable = io_device[DEV_TC8566AF][i].enable;
+            // no drive behind the TC8566AF until its face is in: not ready, no index, no track 0, write protected, no data, no disk change
+            assign tc_bus.READYn     = 1'b1;
+            assign tc_bus.INDEXn     = 1'b1;
+            assign tc_bus.TRACK0n    = 1'b1;
+            assign tc_bus.WPROTn     = 1'b0;
+            assign tc_bus.READ_DATAn = 1'b1;
+            assign tc_bus.DSKCHGn    = 2'b11;
          end else begin : no_tc
             assign tc_data   = 8'hFF;
             assign tc_oe_rq  = 1'b0;
@@ -82,7 +119,17 @@ module dev_FDC #(parameter sysCLK)
             fdc_if_idle idle (.FDC_bus(tc_bus));
          end
 
-         fdd_if_mux mux (.sel(tc_enable), .fdc0(wd_bus), .fdc1(tc_bus), .fdd(FDD_bus[i]));
+         // the drive's report to msx_system (fdd_motor, fdc_busy): the controller in use
+         assign FDD_bus[i].USEL        = 1'b0;
+         assign FDD_bus[i].MOTORn      = ~(tc_enable ? ~tc_bus.MOTORn : wd_motor);
+         assign FDD_bus[i].STEPn       = 1'b1;
+         assign FDD_bus[i].SDIRn       = 1'b1;
+         assign FDD_bus[i].SIDEn       = 1'b1;
+         assign FDD_bus[i].WRITE_GATEn = 1'b1;
+         assign FDD_bus[i].WRITE_DATAn = 1'b1;
+         assign FDD_bus[i].MFM         = 1'b1;
+         assign FDD_bus[i].DSKCHG_ACK  = 2'b00;
+         assign FDD_bus[i].BUSY        = tc_enable ? tc_bus.BUSY : wd_busy;
          assign fdc_data[i]  = wd_data & tc_data;
          assign fdc_oe_rq[i] = wd_oe_rq | tc_oe_rq;
       end
@@ -102,36 +149,4 @@ module fdc_if_idle (FDD_if.FDC_mp FDC_bus);
    assign FDC_bus.MFM        = 1'b1;
    assign FDC_bus.DSKCHG_ACK = 2'b00;
    assign FDC_bus.BUSY       = 1'b0;
-endmodule
-
-// Two controllers on one FDD unit: sel picks the one driving it, both see the drive signals
-module fdd_if_mux (
-   input          sel,
-   FDD_if.FDD_mp  fdc0,
-   FDD_if.FDD_mp  fdc1,
-   FDD_if.FDC_mp  fdd
-);
-   assign fdd.USEL       = sel ? fdc1.USEL       : fdc0.USEL;
-   assign fdd.MOTORn     = sel ? fdc1.MOTORn     : fdc0.MOTORn;
-   assign fdd.STEPn      = sel ? fdc1.STEPn      : fdc0.STEPn;
-   assign fdd.SDIRn      = sel ? fdc1.SDIRn      : fdc0.SDIRn;
-   assign fdd.SIDEn      = sel ? fdc1.SIDEn      : fdc0.SIDEn;
-   assign fdd.WRITE_GATEn = sel ? fdc1.WRITE_GATEn : fdc0.WRITE_GATEn;
-   assign fdd.WRITE_DATAn = sel ? fdc1.WRITE_DATAn : fdc0.WRITE_DATAn;
-   assign fdd.MFM        = sel ? fdc1.MFM        : fdc0.MFM;
-   assign fdd.DSKCHG_ACK = sel ? fdc1.DSKCHG_ACK : fdc0.DSKCHG_ACK;
-   assign fdd.BUSY       = sel ? fdc1.BUSY       : fdc0.BUSY;
-
-   assign fdc0.READYn     = fdd.READYn;
-   assign fdc0.INDEXn     = fdd.INDEXn;
-   assign fdc0.TRACK0n    = fdd.TRACK0n;
-   assign fdc0.WPROTn     = fdd.WPROTn;
-   assign fdc0.READ_DATAn = fdd.READ_DATAn;
-   assign fdc0.DSKCHGn    = fdd.DSKCHGn;
-   assign fdc1.READYn     = fdd.READYn;
-   assign fdc1.INDEXn     = fdd.INDEXn;
-   assign fdc1.TRACK0n    = fdd.TRACK0n;
-   assign fdc1.WPROTn     = fdd.WPROTn;
-   assign fdc1.READ_DATAn = fdd.READ_DATAn;
-   assign fdc1.DSKCHGn    = fdd.DSKCHGn;
 endmodule

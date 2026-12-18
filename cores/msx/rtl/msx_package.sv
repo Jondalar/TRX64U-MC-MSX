@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, VRAM_AW, sdram_sz; N_OPLL, N_SCC, N_TC8566AF and VRAM_AW follow the MSX_V_* defines of core.toml and of the measurement variants); see msx_package.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; FDD_if carries the timebase, the drives and the sector port of msx_secbuf; the package values of this core (N_*, BRAM_WIDTH, VRAM_AW, sdram_sz; N_OPLL, N_SCC, N_TC8566AF and VRAM_AW follow the MSX_V_* defines of core.toml and of the measurement variants); see msx_package.sv.diff
 // package
 //
 // Copyright (c) 2023-2026 Molekula
@@ -165,6 +165,27 @@ interface FDD_if();
     wire [1:0] DSKCHGn;     // per drive: 0 = disk changed since DSKCHG_ACK (turbo R FDCHG1/2)
     wire [1:0] DSKCHG_ACK;  // per drive: the controller has read the change (openMSX: read clears)
     wire       BUSY;         // the controller runs a command (the SRAM save waits for its end)
+    // the sector side of this core (msx_secbuf, rtl/own/msx_secbuf.sv, in layer2_msx): the timebase of a spinning disk, the drives' state and the sector port (levels, 4-phase) that the faces
+    // (msx_wdface, WD279x; R4b: TC8566AF) use instead of the drive's wires above
+    wire       t_ms;         // 1 kHz enable
+    wire       t_byte;       // 31.25 kHz enable: one MFM byte time (32 us)
+    wire       t_rot0;       // first clock of a rotation (every 200 ms)
+    wire       t_idxw;       // the index window: the first 4 ms of a rotation
+    wire [1:0] d_present;    // per drive: an image is mounted, a size of the four, the machine has the drive
+    wire [1:0] d_ds;         // double sided image
+    wire [1:0] d_spt8;       // 8 sectors a track (640 / 320 KB), else 9
+    wire [1:0] d_ro;         // read only
+    wire [1:0] d_gen;        // toggles at every mount event of the unit
+    wire       sp_req;       // hold with sp_op, sp_drv, sp_lba until sp_ack; drop; the next only after sp_ack has fallen
+    wire [1:0] sp_op;        // 0 read, 1 write, 2 commit
+    wire       sp_drv;
+    wire [11:0] sp_lba;
+    wire       sp_ack;
+    wire [8:0] sp_ra;
+    wire [7:0] sp_rq;
+    wire       sp_we;
+    wire [8:0] sp_wa;
+    wire [7:0] sp_wd;
 
     modport FDD_mp (
         input   USEL,
@@ -182,7 +203,11 @@ interface FDD_if();
         input   MFM,
         output  DSKCHGn,
         input   DSKCHG_ACK,
-        input   BUSY
+        input   BUSY,
+        output  t_ms, output t_byte, output t_rot0, output t_idxw,
+        output  d_present, output d_ds, output d_spt8, output d_ro, output d_gen,
+        input   sp_req, input sp_op, input sp_drv, input sp_lba, output sp_ack,
+        input   sp_ra, output sp_rq, input sp_we, input sp_wa, input sp_wd
     );
 
     modport FDC_mp (
@@ -201,7 +226,11 @@ interface FDD_if();
         output  MFM,
         input   DSKCHGn,
         output  DSKCHG_ACK,
-        output  BUSY
+        output  BUSY,
+        input   t_ms, input t_byte, input t_rot0, input t_idxw,
+        input   d_present, input d_ds, input d_spt8, input d_ro, input d_gen,
+        output  sp_req, output sp_op, output sp_drv, output sp_lba, input sp_ack,
+        output  sp_ra, input sp_rq, output sp_we, output sp_wa, output sp_wd
     );
 
 endinterface

@@ -55,6 +55,10 @@ variant msx2 {MSX_V_OPLL1} {
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftdiv.sv
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftfrac.sv
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/signext.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/fmdem.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/fmmod.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/mfmdem.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/mfmmod.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv
@@ -110,6 +114,10 @@ variant msx2_nl {MSX_V_OPLL1} {
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftdiv.sv
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftfrac.sv
   vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/signext.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/fmdem.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/fmmod.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/mfmdem.sv
+  vendor/msx_mister/rtl/peripheral/FDC/modem/mfmmod.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv

@@ -43,6 +43,8 @@ Own RTL of this core that follows a MultiCore core in structure (no line copied;
 | Path (under `cores/msx/`) | Follows |
 |---|---|
 | `rtl/msx_mem.v`, `rtl/msx_ddr.v`, `rtl/msx_avl.sv` | MultiCore `cores/snes/trx/snes_mem.v`, `snes_cch.v` (cache, fill, queue and hub issue/gap/wait structure; this cache is 2-way with 256-bit sets, byte enables, a combining queue and the `msx_free` gate: none of it is in the SNES one). `msx_avl.sv` answers `ddram.sv` (vendored, Sorgelig) |
+| `rtl/own/msx_wdface.sv` | derived from MSX_MiSTer's `wd2793.sv`, `wd279x*.sv`, `fdd.sv`, `transmit.sv`, `receive.sv` (Molekula, GPL-3.0-or-later): register styles and the four command machines as the vendored ones, the drive and the virtual track after `fdd` and `transmit` |
+| `rtl/own/msx_secbuf.sv` | written for this core; the shape of MultiCore `cpc_fdc.v` (not its code); the link is the base's `[sector_media]` |
 
 The ROM files: the 19 C-BIOS ROMs above and nothing else (decision Q3: no other ROM ever enters the tree; `vendor_msx_mister.py` and the host test refuse any other `.rom .bin .dsk .cas .mx1 .mx2 .rbf`).
 

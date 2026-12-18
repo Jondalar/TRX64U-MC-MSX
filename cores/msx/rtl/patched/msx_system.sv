@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -42,7 +42,26 @@ module msx_system (
     input              [63:0]   img_size,
     input                       sd_img_mounted,         // virtual SD card image (block_device_SD)
     input                       osd_status,             // OSD open (emu OSD_STATUS)
-    block_device_if.device_mp   block_device_FDD[2*MSX::N_FDC],
+    // the sector side (msx_secbuf, in layer2_msx): the timebase of a spinning disk, the drives, the sector port of the floppy face of position 0 (N_FDC = 1)
+    input                       fdd_t_ms,
+    input                       fdd_t_byte,
+    input                       fdd_t_rot0,
+    input                       fdd_t_idxw,
+    input               [1:0]   fdd_d_present,
+    input               [1:0]   fdd_d_ds,
+    input               [1:0]   fdd_d_spt8,
+    input               [1:0]   fdd_d_ro,
+    input               [1:0]   fdd_d_gen,
+    output                      fdd_sp_req,
+    output              [1:0]   fdd_sp_op,
+    output                      fdd_sp_drv,
+    output             [11:0]   fdd_sp_lba,
+    input                       fdd_sp_ack,
+    output              [8:0]   fdd_sp_ra,
+    input               [7:0]   fdd_sp_rq,
+    output                      fdd_sp_we,
+    output              [8:0]   fdd_sp_wa,
+    output              [7:0]   fdd_sp_wd,
     block_device_if.device_mp   block_device_NV[3],     // SRAM save images: machine, slot A, slot B
     input              [15:0]   hps_ext_din,            // EXT_BUS of hps_io: SRAM save commands
     input                       hps_ext_strobe,
@@ -609,15 +628,9 @@ assign leds.turbo = led_turbo;
 wire [MSX::N_FDC-1:0] fdd_motor;
 assign leds.fdd = |fdd_motor;
 
-// One FDD unit (2 drives) per FDC position (MSX::N_FDC), fed by the WD2793 of that position
-// or, at position 0, by the TC8566AF.
-// Drive properties from its XML parameters: bit 4 single_sided, WD2793 bits 6, 1:0 style 0 Philips,
-// 1 National, 2 Sony, 3 Canon, 4 Sanyo, 5 Toshiba, 6 Victor (openMSX MSXFDC: TRACK0 / WPROT need
-// the motor only for Philips or without a style; Sony motor keeps running 4 s, motor_off_timeout_ms
-// of all Sony machines).
-// block_device_FDD is passed whole (no slice of an interface array: the one construct Vivado is most likely to refuse). That is the slice
-// [2*fi:2*fi+1] only for fi = 0, so only N_FDC = 1 is built; another N_FDC instantiates a module that does not exist, and both tools
-// (Verilator, Vivado) refuse a missing module.
+// One floppy face per FDC position (MSX::N_FDC): msx_wdface (WD279x) or, at position 0, the TC8566AF's, which report their motor and command on FDD_bus (dev_FDC).
+// The drive and the medium are msx_secbuf's (layer2_msx): the timebase, the drives' state and the sector port come in through the ports above, one FDD unit (2 drives) per position.
+// Only N_FDC = 1 is built (the ports are those of position 0); another N_FDC instantiates a module that does not exist, and both tools (Verilator, Vivado) refuse a missing module.
 genvar fi;
 generate
    if (MSX::N_FDC != 1) begin : g_need_one_fdc
@@ -625,22 +638,28 @@ generate
    end
    for (fi = 0; fi < MSX::N_FDC; fi++) begin : g_fdd
       assign fdd_motor[fi] = ~FDD_bus[fi].MOTORn;
-      // TC8566AF (no connection style: signals need the motor, motor stops at once)
       wire       tc_enable  = fi == 0 && MSX::N_TC8566AF > 0 && io_device[DEV_TC8566AF][fi].enable;
-      wire [7:0] fdc_param  = tc_enable ? {io_device[DEV_TC8566AF][fi].param[7:2], 2'd0}
-                                        : io_device[DEV_WD2793][fi].param;
-      wire [2:0] fdc_style  = tc_enable ? 3'd0 : {fdc_param[6], fdc_param[1:0]};
       wire       fdc_enable = tc_enable || io_device[DEV_WD2793][fi].enable;
       assign fdc_busy[fi] = fdc_enable && FDD_bus[fi].BUSY;
-      fdd #(.sysCLK(sysCLK), .ID(fi == 0 ? "FDD0" : "FDD1")) fdd_i (
-         .clk(clock_bus.clk),
-         .reset(reset),
-         .FDD_bus(FDD_bus[fi]),
-         .block_device(block_device_FDD),
-         .drive_ds(fdc_param[4] ? 2'b00 : 2'b11),
-         .need_motor(!fdc_enable || fdc_style == 3'd0),
-         .motor_off_ms(fdc_enable && fdc_style == 3'd2 ? 16'd4000 : 16'd0)
-      );
+      assign FDD_bus[fi].t_ms      = fdd_t_ms;
+      assign FDD_bus[fi].t_byte    = fdd_t_byte;
+      assign FDD_bus[fi].t_rot0    = fdd_t_rot0;
+      assign FDD_bus[fi].t_idxw    = fdd_t_idxw;
+      assign FDD_bus[fi].d_present = fdd_d_present;
+      assign FDD_bus[fi].d_ds      = fdd_d_ds;
+      assign FDD_bus[fi].d_spt8    = fdd_d_spt8;
+      assign FDD_bus[fi].d_ro      = fdd_d_ro;
+      assign FDD_bus[fi].d_gen     = fdd_d_gen;
+      assign fdd_sp_req = FDD_bus[fi].sp_req;
+      assign fdd_sp_op  = FDD_bus[fi].sp_op;
+      assign fdd_sp_drv = FDD_bus[fi].sp_drv;
+      assign fdd_sp_lba = FDD_bus[fi].sp_lba;
+      assign FDD_bus[fi].sp_ack = fdd_sp_ack;
+      assign fdd_sp_ra  = FDD_bus[fi].sp_ra;
+      assign FDD_bus[fi].sp_rq = fdd_sp_rq;
+      assign fdd_sp_we  = FDD_bus[fi].sp_we;
+      assign fdd_sp_wa  = FDD_bus[fi].sp_wa;
+      assign fdd_sp_wd  = FDD_bus[fi].sp_wd;
    end
 endgenerate
 

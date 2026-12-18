@@ -11,7 +11,7 @@ One command at a time, fixed priority: the cache's write queue / fills, then the
 |---|---|---|
 | `sb_req` | in | A command is asked. Raise it with the other `sb_*` stable; hold both until `sb_done`; drop `sb_req` in the clock after `sb_done` (the hub sees it low after `sb_done`; it waits two clocks before it arbitrates again) |
 | `sb_we` | in | 1 write, 0 read |
-| `sb_line[22:0]` | in | the 16-byte line: **DDR2 byte address >> 4**. The sector buffer is `0x01B10000-0x01B1FFFF`, so lines `0x01B100 .. 0x01B1FF` (64 KiB = 4,096 lines). The hub forms `c_addr = {1'b0, sb_line, 3'b000}` |
+| `sb_line[22:0]` | in | the 16-byte line: **DDR2 byte address >> 4**. The sector buffer is `0x01B10000-0x01B1FFFF`, so lines `0x1B1000 .. 0x1B1FFF` (64 KiB = 4,096 lines; integrator 2026-12-18: the first draft said 0x01B100..0x01B1FF, msx_secbuf's REGION 0x1B1000 is right). The hub forms `c_addr = {1'b0, sb_line, 3'b000}` |
 | `sb_wdata[127:0]` | in | write data; byte `i` of the line = `sb_wdata[8*i +: 8]` (little endian, the DDR2 word as the host's other clients use it) |
 | `sb_mask[15:0]` | in | `c_wdf_mask` polarity: **bit i = 1: byte i is NOT written**. A whole-line write is `16'h0000` |
 | `sb_done` | out | one `ui_clk` pulse: a write was taken by the port (`c_rdy`), or a read's data is in `sb_rdata` |

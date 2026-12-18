@@ -426,7 +426,9 @@ size = 0x8
     shift = 1
     bits = 1
 
-# 100-13F DISK: the sector service's commands and status (WP-R4a): forwarded to msx_secbuf
+# 100-13F DISK (WP-R4a; msx_secbuf.sv, the dk bus): the base's [sector_media] link. Per unit (0 at 100, 1 at 108): present b0 (the base writes it last; each write is a mount event), ro b0 (msxdisk),
+# size in SECTORS (+4). features 110 = 01 (sectors); mbox 114 (b0 pending, b1 write, b2 unit, b7:4 tag), lba 118, done 11C (W; tag compared); status 120 (b0 dirty / write-back running: wait for 0 before
+# ejecting; b1 hub error sticky, write 1 clears; b2 busy); fetches 124, flushes 128 (statistics, read from msx_free: a torn value is possible); stage_off 130 = 0x00B10000 (staging sector in DDR2, window offset)
 [[block]]
 name = "disk"
 module = "msx_regs"
@@ -434,10 +436,119 @@ owner = "core"
 address = 0x101A0100
 size = 0x40
   [[block.property]]
-  name = "data"
+  name = "unit0_present"
   offset = 0x0
   width = 8
   dir = "rw"
+    [[block.property.field]]
+    name = "present"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "unit0_ro"
+  offset = 0x1
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "ro"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "unit0_size"
+  offset = 0x4
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "unit1_present"
+  offset = 0x8
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "present"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "unit1_ro"
+  offset = 0x9
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "ro"
+    shift = 0
+    bits = 1
+  [[block.property]]
+  name = "unit1_size"
+  offset = 0xC
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "features"
+  offset = 0x10
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "mbox"
+  offset = 0x14
+  width = 8
+  dir = "r"
+    [[block.property.field]]
+    name = "pending"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "write"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "unit"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "tag"
+    shift = 4
+    bits = 4
+  [[block.property]]
+  name = "lba"
+  offset = 0x18
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "done"
+  offset = 0x1C
+  width = 8
+  dir = "w"
+  [[block.property]]
+  name = "status"
+  offset = 0x20
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "dirty"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "herr"
+    shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "busy"
+    shift = 2
+    bits = 1
+  [[block.property]]
+  name = "fetches"
+  offset = 0x24
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "flushes"
+  offset = 0x28
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "stage_off"
+  offset = 0x30
+  width = 32
+  dir = "r"
 
 # 140-17F NV: the device-RAM path of 4.5 (WP-R2): forwarded to msx_devram
 [[block]]

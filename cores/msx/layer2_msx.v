@@ -330,7 +330,8 @@ module layer2_msx (
     wire [12:0] fw_addr;
     wire [7:0]  fw_wdata;
     wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
-    wire [7:0]  ms_rdata = 8'd0, dk_rdata = 8'd0, nv_rdata = 8'd0;
+    wire [7:0]  ms_rdata = 8'd0, nv_rdata = 8'd0;
+    wire [7:0]  dk_rdata;
     wire [7:0]  mm_rdata;
     wire        ld_we, inval;
     wire [11:0] ld_addr;
@@ -364,8 +365,8 @@ module layer2_msx (
     wire [26:0] c1_addr, c2_addr;  wire [7:0] c1_data, c2_data, c1_q, c2_q, c3_q;  wire c1_rnw, c2_rnw, c1_ram_cs, c2_ram_cs, c1_ready, c2_ready, c3_ready, c1_done, c2_done, c3_done;
     wire        ddram_busy, ddram_dout_ready, ddram_rd, ddram_we, io_dl;  wire [7:0] ddram_burst, ddram_be;  wire [28:0] ddram_addr;  wire [63:0] ddram_dout, ddram_din;
     wire [15:0] io_idx;  wire [26:0] io_addr;
-    // the sector buffer's hub client (block 8, R4a): tied idle until it is merged
-    wire        sb_req = 1'b0, sb_we = 1'b0, sb_done;  wire [22:0] sb_line = 23'd0;  wire [127:0] sb_wdata = 128'd0;  wire [15:0] sb_mask = 16'hFFFF;
+    // the sector buffer's hub client (block 8, R4a): msx_secbuf's sb_* below
+    wire        sb_req, sb_we, sb_done;  wire [22:0] sb_line;  wire [127:0] sb_wdata;  wire [15:0] sb_mask;
     msx_mem mem (.fclk(msx_free), .cpu_clk(cpu_clk),
         .ch1_addr(c1_addr), .ch1_data(c1_data), .ch1_rnw(c1_rnw), .ch1_ram_cs(c1_ram_cs), .ch1_q(c1_q), .ch1_ready(c1_ready), .ch1_done(c1_done),
         .ch2_addr(c2_addr), .ch2_data(c2_data), .ch2_rnw(c2_rnw), .ch2_ram_cs(c2_ram_cs), .ch2_q(c2_q), .ch2_ready(c2_ready), .ch2_done(c2_done),
@@ -387,6 +388,23 @@ module layer2_msx (
         .ioctl_download(io_dl), .ioctl_index(io_idx), .ioctl_addr(io_addr),
         .tape_size(t_size), .tape_go_tgl(t_go), .tape_clr_tgl(t_clr), .tape_stat(t_stat),
         .tp_req(tp_req), .tp_we(tp_we), .tp_line(tp_line), .tp_wdata(tp_wdata), .tp_mask(tp_mask), .tp_done(tp_done), .rd_line(rd_line));
+
+    // ---------------------------------------------------------------- block 8: the sector buffer (rtl/own/msx_secbuf.sv) and, in dev_FDC, the WD279x face (rtl/own/msx_wdface.sv)
+    // msx_secbuf: the engine on msx_free, the page RAM and the faces' port on msx_clk, the DISK registers (100-13F, the dk bus) on cpu_clk, the hub client on ui_clk
+    wire        fd_t_ms, fd_t_byte, fd_t_rot0, fd_t_idxw, fd_sp_req, fd_sp_drv, fd_sp_ack, fd_sp_we;
+    wire [1:0]  fd_en, fd_d_present, fd_d_ds, fd_d_spt8, fd_d_ro, fd_d_gen, fd_sp_op;
+    wire [11:0] fd_sp_lba;  wire [8:0] fd_sp_ra, fd_sp_wa;  wire [7:0] fd_sp_rq, fd_sp_wd;
+    wire [127:0] sb_rdata = rd_line;
+    msx_secbuf sb (
+        .clk(msx_clk), .clk_free(msx_free), .rst_free(rst_core),
+        .t_ms(fd_t_ms), .t_byte(fd_t_byte), .t_rot0(fd_t_rot0), .t_idxw(fd_t_idxw),
+        .fdd_en(fd_en), .d_present(fd_d_present), .d_ds(fd_d_ds), .d_spt8(fd_d_spt8), .d_ro(fd_d_ro), .d_gen(fd_d_gen),
+        .f_req(fd_sp_req), .f_op(fd_sp_op), .f_drv(fd_sp_drv), .f_lba(fd_sp_lba), .f_ack(fd_sp_ack),
+        .f_ra(fd_sp_ra), .f_rq(fd_sp_rq), .f_we(fd_sp_we), .f_wa(fd_sp_wa), .f_wd(fd_sp_wd),
+        .cpu_clk(cpu_clk), .dk_we(dk_we), .dk_re(dk_re), .fw_addr(fw_addr[5:0]), .fw_wdata(fw_wdata), .dk_rdata(dk_rdata),
+        .ui_clk(ui_clk), .ui_rst(ui_rst),
+        .sb_req(sb_req), .sb_we(sb_we), .sb_line(sb_line), .sb_wdata(sb_wdata), .sb_mask(sb_mask), .sb_done(sb_done), .sb_rdata(sb_rdata)
+    );
 
     // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
     // What is connected here is WP3a's bundle: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs, and the RTC.
@@ -411,7 +429,12 @@ module layer2_msx (
         .cpu_phase(), .cpu_phase_next(), .cpu_acc_start(cpu_acc_start), .cpu_mem_free(),
         .DDRAM_BUSY(ddram_busy), .DDRAM_BURSTCNT(ddram_burst), .DDRAM_ADDR(ddram_addr), .DDRAM_DOUT(ddram_dout), .DDRAM_DOUT_READY(ddram_dout_ready),
         .DDRAM_RD(ddram_rd), .DDRAM_DIN(ddram_din), .DDRAM_BE(ddram_be), .DDRAM_WE(ddram_we),
-        .nv_busy(), .upload_busy(), .nv_dirty()
+        .nv_busy(), .upload_busy(), .nv_dirty(),
+        .fdd_en(fd_en),
+        .fdd_t_ms(fd_t_ms), .fdd_t_byte(fd_t_byte), .fdd_t_rot0(fd_t_rot0), .fdd_t_idxw(fd_t_idxw),
+        .fdd_d_present(fd_d_present), .fdd_d_ds(fd_d_ds), .fdd_d_spt8(fd_d_spt8), .fdd_d_ro(fd_d_ro), .fdd_d_gen(fd_d_gen),
+        .fdd_sp_req(fd_sp_req), .fdd_sp_op(fd_sp_op), .fdd_sp_drv(fd_sp_drv), .fdd_sp_lba(fd_sp_lba), .fdd_sp_ack(fd_sp_ack),
+        .fdd_sp_ra(fd_sp_ra), .fdd_sp_rq(fd_sp_rq), .fdd_sp_we(fd_sp_we), .fdd_sp_wa(fd_sp_wa), .fdd_sp_wd(fd_sp_wd)
     );
 
     // the drive and GCR windows: nothing behind them, they answer at once with 0 (a stray access is no bus timeout)
