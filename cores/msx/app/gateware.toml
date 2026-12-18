@@ -118,8 +118,7 @@ size = 0x4
 # its own bit only); vmode b0 the 60 Hz raster (the operation msx.set_system writes it); picture b1:0 the test picture (the setting "Test picture", a
 # reg_bind: the base writes the whole register, so it holds nothing else); status b0 in reset (ctrl b0 or b2, or no lock), b1 held (the gate has seen the
 # freeze: the base's freeze waits for it), b2 MMCM locked, b3 load done (4,096 advanced machine clocks with the load hold; falls two clocks after it),
-# b4 key busy (a key event not yet taken, or the rawkey queue not empty), b5 KANA LED, b6 CAPS LED, b7 no machine write in flight (reads 1 until the
-# DDR2 bridge exists); variant 1 = MSX1 (core msx), 2 = MSX2/2+ (core msx2); inval: any write drops the cache (WP7); frames is the core's own 32 bit
+# b4 key busy (a key event not yet taken, or the rawkey queue not empty), b5 KANA LED, b6 CAPS LED, b7 no machine write in flight and no invalidate under way (msx_mem); variant 1 = MSX1 (core msx), 2 = MSX2/2+ (core msx2); inval: any write drops the cache (WP7); frames is the core's own 32 bit
 # word (this core: the frame counter of the test picture)
 [[block]]
 name = "machine"
@@ -386,7 +385,9 @@ size = 0x9
   width = 8
   dir = "w"
 
-# 0F0-0F7 TAPE: SIZE and the index-5 strobe of the tape adapter (WP13; block 5, coder M): forwarded to msx_mem
+# 0F0-0F7 TAPE (WP13; block 5, coder M; msx_mem.v, msx_avl.sv): size = bytes of the .CAS in the cassette area (27 bit, 0F0-0F3), ctl b0 = start the index-5 event (toggle),
+# b1 = clear the sticky error (toggle; wait for stat b1 = 0 before the next strobe), stat b0 = sticky error (ddram access outside the cassette area), b1 = an event not through the machine yet.
+# The cassette is written to 0x01000000 (1 MiB limit) first.
 [[block]]
 name = "tape"
 module = "msx_regs"
@@ -394,10 +395,36 @@ owner = "core"
 address = 0x101A00F0
 size = 0x8
   [[block.property]]
-  name = "data"
+  name = "size"
   offset = 0x0
-  width = 8
+  width = 32
   dir = "rw"
+  [[block.property]]
+  name = "ctl"
+  offset = 0x4
+  width = 8
+  dir = "w"
+    [[block.property.field]]
+    name = "start"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "clear_err"
+    shift = 1
+    bits = 1
+  [[block.property]]
+  name = "stat"
+  offset = 0x5
+  width = 8
+  dir = "r"
+    [[block.property.field]]
+    name = "err"
+    shift = 0
+    bits = 1
+    [[block.property.field]]
+    name = "pending"
+    shift = 1
+    bits = 1
 
 # 100-13F DISK: the sector service's commands and status (WP-R4a): forwarded to msx_secbuf
 [[block]]
@@ -425,7 +452,8 @@ size = 0x40
   width = 8
   dir = "rw"
 
-# 188-1BF STATS, the rest: fills, writes, queue high water (WP3b, WP7; block 5, coder M): forwarded to msx_mem
+# 188-1BF STATS, the rest (WP3b, WP7; block 5, coder M; msx_mem.v): fills (line fills asked: cache misses and bypass reads), writes (machine writes committed), stall (msx_free clocks with the
+# cache's stall up), qhw (high water of the command FIFO, 0..16). A read of byte 0 of a 32 bit field copies the whole field; refresh about every 10 ms. 195-1BF read 0.
 [[block]]
 name = "stats_ext"
 module = "msx_regs"
@@ -433,8 +461,23 @@ owner = "core"
 address = 0x101A0188
 size = 0x38
   [[block.property]]
-  name = "data"
+  name = "fills"
   offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "writes"
+  offset = 0x4
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "stall"
+  offset = 0x8
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "qhw"
+  offset = 0xC
   width = 8
   dir = "r"
 
