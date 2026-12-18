@@ -30,6 +30,16 @@ build "$cache/main" "" "$CORE/rtl/own/keyboard.sv" || { tail -20 "$cache/main/bu
 if "$cache/main/obj/Vtb_kbd" > "$cache/main/run.log" 2>&1; then sed 's/^/  /' "$cache/main/run.log" | tail -12; echo "pass kbd: ours = MiSTer's keyboard.sv"
 else sed 's/^/  /' "$cache/main/run.log" | tail -30; echo "FAIL kbd"; fails=1; fi
 
+# the USB path with the base's rawkeys.cc in the loop (the SDK is the pinned one, tools/sdk_pin.py --fetch)
+SDK="$ROOT/.sdk/trx64-sdk-$(sed -n 's/^sdk_version=//p' "$ROOT/sdk.pin")"
+if [ -d "$SDK/base" ]; then
+  mkdir -p "$cache/rk"; python3 -I "$HERE/gen.py" "$cache/rk" > /dev/null
+  if c++ -std=gnu++17 -Wall -I"$cache/rk" -I"$SDK/include" -I"$SDK/base/inc/coreapp/src" -I"$SDK/base/src/coreapp/src" "$HERE/test_rawkeys.cc" -o "$cache/rk/test_rawkeys" > "$cache/rk/build.log" 2>&1; then
+    if "$cache/rk/test_rawkeys" > "$cache/rk/run.log" 2>&1; then tail -4 "$cache/rk/run.log" | sed 's/^/  /'; echo "pass kbd: the USB path through the base's rawkeys.cc"
+    else tail -20 "$cache/rk/run.log"; echo "FAIL kbd: the USB path"; fails=1; fi
+  else tail -20 "$cache/rk/build.log"; echo "FAIL kbd: test_rawkeys.cc does not build"; fails=1; fi
+else echo "(no SDK in .sdk/: the USB path test did not run)"; fi
+
 control() {   # control <name> <gen flag> <rtl sed or ''> <what>
   local d="$cache/mut_$1" rtl="$CORE/rtl/own/keyboard.sv"
   if [ -n "$3" ]; then
