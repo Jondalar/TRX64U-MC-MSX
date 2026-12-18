@@ -1,0 +1,11 @@
+--- a/memory_upload.sv
++++ b/memory_upload.sv
+@@ -28,7 +28,7 @@
+     output logic                ddr3_rd,
+     input                 [7:0] ddr3_dout,
+     input                       ddr3_ready,
+-    output                      ddr3_request,
++    output logic                      ddr3_request,
+     memory_bus_if.device_mp     memory_bus,
+     output MSX::kb_memory_t     kb_upload_memory,
+     output MSX::slot_expander_t slot_expander[4],

@@ -15,6 +15,10 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// The enum types and their constants, in a package of their own: a package must not name the compilation unit ($unit), and package MSX below uses
+// mapper_typ_t, cas_audio_src_t, cart_typ_t, cpu_t and (dev_slots) device_t and DEV_*; Vivado 2024.1 refuses that (Synth 8-10854, 8-36).
+// The wildcard import after endpackage gives every file the names unqualified, as when they were declared here.
+package MSX_TYPES;
 typedef enum logic [3:0] {DEVICE_NONE, DEVICE_ROM } device_typ_t;
 typedef enum logic {CAS_AUDIO_FILE,CAS_AUDIO_ADC} cas_audio_src_t;
 typedef enum logic [1:0] {Z80, R800, UNKN1, UNKN2} cpu_t;
@@ -47,6 +51,8 @@ typedef enum logic [5:0] {MAPPER_NONE, MAPPER_OFFSET, MAPPER_ASCII16, MAPPER_RTY
 typedef enum logic [3:0] {BLOCK_RAM, BLOCK_ROM, BLOCK_SRAM, BLOCK_DEVICE, BLOCK_MAPPER, BLOCK_CART, BLOCK_REF_MEM, BLOCK_REF_DEV, BLOCK_IO_DEVICE, BLOCK_EXPANDER, BLOCK_REF_SHARED_MEM, BLOCK_FLASH} block_t;
 typedef enum logic [2:0] {CONF_BLOCK, CONF_DEVICE, CONF_LAYOUT, CONF_CARTRIGE, CONF_BLOCK_FW, CONF_ID, CONF_UNUSED6, CONF_END} conf_t;
 typedef enum logic [3:0] {ERR_NONE, ERR_BAD_MSX_CONF, ERR_NOT_SUPPORTED_CONF, ERR_NOT_SUPPORTED_BLOCK, ERR_BAD_MSX_FW_CONF, ERR_NOT_FW_CONF, ERR_DEVICE_MISSING, ERR_MISSING_SOURCE, ERR_NO_CRC_DB, ERR_NO_CRC_FOUND, ERR_NO_MEMORY, ERR_FDC_PRESENT, ERR_ROM_TOO_BIG} error_t;
+endpackage
+import MSX_TYPES::*;
 
 interface clock_bus_if(
     input     clk,
@@ -377,6 +383,8 @@ interface wave_bus_if;
 endinterface
 
 package MSX;
+
+    import MSX_TYPES::*;
 
     // One-directional bundles (driver -> readers) between slots, mappers and devices.
     // Inactive values are neutral for the wired-AND / OR merge (*_merge below).

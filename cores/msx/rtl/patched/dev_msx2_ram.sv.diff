@@ -1,0 +1,11 @@
+--- a/msx/devices/msx2_ram.sv
++++ b/dev_msx2_ram.sv
+@@ -22,7 +22,7 @@
+     input  MSX::io_device_t io_device[3],
+     input                   limit_internal_mapper,
+     output            [7:0] data,
+-    output            [7:0] data_to_mapper
++    output logic            [7:0] data_to_mapper
+ );
+ 
+     logic [2:0] mapper_io;

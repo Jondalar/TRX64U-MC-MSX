@@ -1,6 +1,35 @@
 --- a/package.sv
 +++ b/msx_package.sv
-@@ -611,8 +611,9 @@
+@@ -15,6 +15,10 @@
+ //
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ 
++// The enum types and their constants, in a package of their own: a package must not name the compilation unit ($unit), and package MSX below uses
++// mapper_typ_t, cas_audio_src_t, cart_typ_t, cpu_t and (dev_slots) device_t and DEV_*; Vivado 2024.1 refuses that (Synth 8-10854, 8-36).
++// The wildcard import after endpackage gives every file the names unqualified, as when they were declared here.
++package MSX_TYPES;
+ typedef enum logic [3:0] {DEVICE_NONE, DEVICE_ROM } device_typ_t;
+ typedef enum logic {CAS_AUDIO_FILE,CAS_AUDIO_ADC} cas_audio_src_t;
+ typedef enum logic [1:0] {Z80, R800, UNKN1, UNKN2} cpu_t;
+@@ -47,6 +51,8 @@
+ typedef enum logic [3:0] {BLOCK_RAM, BLOCK_ROM, BLOCK_SRAM, BLOCK_DEVICE, BLOCK_MAPPER, BLOCK_CART, BLOCK_REF_MEM, BLOCK_REF_DEV, BLOCK_IO_DEVICE, BLOCK_EXPANDER, BLOCK_REF_SHARED_MEM, BLOCK_FLASH} block_t;
+ typedef enum logic [2:0] {CONF_BLOCK, CONF_DEVICE, CONF_LAYOUT, CONF_CARTRIGE, CONF_BLOCK_FW, CONF_ID, CONF_UNUSED6, CONF_END} conf_t;
+ typedef enum logic [3:0] {ERR_NONE, ERR_BAD_MSX_CONF, ERR_NOT_SUPPORTED_CONF, ERR_NOT_SUPPORTED_BLOCK, ERR_BAD_MSX_FW_CONF, ERR_NOT_FW_CONF, ERR_DEVICE_MISSING, ERR_MISSING_SOURCE, ERR_NO_CRC_DB, ERR_NO_CRC_FOUND, ERR_NO_MEMORY, ERR_FDC_PRESENT, ERR_ROM_TOO_BIG} error_t;
++endpackage
++import MSX_TYPES::*;
+ 
+ interface clock_bus_if(
+     input     clk,
+@@ -378,6 +384,8 @@
+ 
+ package MSX;
+ 
++    import MSX_TYPES::*;
++
+     // One-directional bundles (driver -> readers) between slots, mappers and devices.
+     // Inactive values are neutral for the wired-AND / OR merge (*_merge below).
+     typedef struct packed {
+@@ -611,8 +619,9 @@
      localparam logic [27:0] DDR3_INFO     = 28'h4000000;   //  4 kB  configuration report, read by the HPS
      localparam logic [26:0] ROM_MAX       = 27'h1000000;   // larger ROM: ERR_ROM_TOO_BIG
  
@@ -12,7 +41,7 @@
  
      // ---------------------------------------------------------------- synthesized copies
      // The one place to set how many copies of a device are built (io_device keeps 3 slots
-@@ -620,14 +621,14 @@
+@@ -620,14 +629,14 @@
      // doc/pocty-zarizeni.md. memory_upload stops a configuration needing more copies with
      // ERR_DEVICE_MISSING, one needing a device type with no copy with ERR_MISSING_SOURCE.
      localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
