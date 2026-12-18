@@ -7,6 +7,7 @@
 // block I/O repeats there were.
 //   +hex=<file>   memory image ($readmemh, 65536 bytes)    +seed=<n>   random WAIT / INT / NMI / port data
 //   +cycles=<n>   clocks to run (default 1000000)           +r800=<0|1> R800_mode (default 0)       +cmos=<0|1> CMOS input
+//   +bio=1        a BIO line per executed block I/O instruction (bio_check.py)
 //   +trace=<file> one line per clock, for the first difference when two runs disagree
 `timescale 1ns/1ps
 module tb #(parameter MULU = 1);
@@ -101,12 +102,24 @@ module tb #(parameter MULU = 1);
     integer st = 0;                     // 0 none, 1 CB, 2 ED, 3 DD, 4 FD, 5 DD CB d?, 6 FD CB d?, 7 DD CB, 8 FD CB (the displacement was read)
     logic m1_seen = 1'b0, rd_seen = 1'b0;
     integer n_blk = 0, n_blk_rep = 0, n_instr = 0;
+    // block I/O log (+bio=1): one line per executed INI/IND/OUTI/OUTD/INIR/INDR/OTIR/OTDR, for bio_check.py: the opcode, BC and HL before, the byte
+    // that went through the port, and F, BC, HL and MEMPTR at T3 of the next M1 (an interrupt acknowledge or NMI came in between: MEMPTR then holds its vector: flagged 1 in the last field, MEMPTR not compared)
+    integer bio_on = 0;
+    logic        bio_act = 1'b0, bio_pend = 1'b0, bio_ack = 1'b0;
+    logic  [7:0] bio_op, bio_val;
+    logic [15:0] bio_bc, bio_hl;
+    wire  [15:0] cur_bc = dut.u0_inst.Alternate ? {dut.u0_inst.Regs.RegsH[4], dut.u0_inst.Regs.RegsL[4]} : {dut.u0_inst.Regs.RegsH[0], dut.u0_inst.Regs.RegsL[0]};
+    wire  [15:0] cur_hl = dut.u0_inst.Alternate ? {dut.u0_inst.Regs.RegsH[6], dut.u0_inst.Regs.RegsL[6]} : {dut.u0_inst.Regs.RegsH[2], dut.u0_inst.Regs.RegsL[2]};
     wire m1_fetch = !m1_n && !mreq_n && !rd_n;
     wire d_read   = m1_n && !mreq_n && !rd_n && iorq_n;
     always @(posedge clk) if (resetn) begin
         if (m1_fetch && !m1_seen) begin
             automatic logic [7:0] b = mem[a];
             n_instr <= n_instr + 1;
+            if (bio_act) begin bio_act <= 1'b0; bio_pend <= 1'b1; end   // the next instruction has started: MEMPTR is set at T3 of its M1
+            if (st == 2 && (b == 8'hA2 || b == 8'hA3 || b == 8'hAA || b == 8'hAB || b == 8'hB2 || b == 8'hB3 || b == 8'hBA || b == 8'hBB)) begin
+                bio_act <= 1'b1; bio_op <= b; bio_bc <= cur_bc; bio_hl <= cur_hl;
+            end
             case (st)
                 0: if (b == 8'hCB) st <= 1; else if (b == 8'hED) st <= 2; else if (b == 8'hDD) st <= 3; else if (b == 8'hFD) st <= 4; else cov[0][b] <= 1'b1;
                 1: begin cov[1][b] <= 1'b1; st <= 0; end
@@ -118,6 +131,15 @@ module tb #(parameter MULU = 1);
             endcase
         end
         m1_seen <= m1_fetch;
+        if (bio_pend && mc == 3'd1 && ts == 3'd3) begin
+            if (bio_on != 0) $display("BIO %02h %04h %04h %02h %02h %04h %04h %04h %0d", bio_op, bio_bc, bio_hl, bio_val, reg_o[15:8], cur_bc, cur_hl, w4, bio_ack || dut.u0_inst.p_int);
+            bio_pend <= 1'b0; bio_ack <= 1'b0;
+        end
+        if ((bio_act || bio_pend) && !iorq_n && !m1_n) bio_ack <= 1'b1;   // an interrupt acknowledge (it has no MREQ, so it is no fetch above)
+        if (bio_act && !iorq_n && m1_n) begin
+            if (!rd_n) bio_val <= di;
+            if (!wr_n) bio_val <= dout;
+        end
         if (d_read && !rd_seen) begin
             case (st)
                 5: st <= 7;
@@ -160,6 +182,7 @@ module tb #(parameter MULU = 1);
         if ($value$plusargs("seed=%d", seed)) rng = rng ^ (64'(seed) * 64'h2545F4914F6CDD1D);
         if ($value$plusargs("r800=%d", ci)) r800 = ci[0];
         if ($value$plusargs("cmos=%d", ci)) cmos_i = ci[0];
+        if ($value$plusargs("bio=%d", bio_on)) ;
         if ($value$plusargs("trace=%s", tracefile)) tf = $fopen(tracefile, "w");
     end
 endmodule

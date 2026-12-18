@@ -87,6 +87,17 @@ for slice in 0 1 2 3 4; do
     run ctl "$img" "$seed" "$tag"
     if [ "$(grep -E '^(CK|END) ' "$W/ctl.$tag.out")" = "$refsum" ]; then bad "control: the M1 copy tied to 0 equals ref on slice $slice seed $seed"
     else ok "control: the M1 copy tied to 0 differs from ref on slice $slice seed $seed"; fi
+    # the flags, B, HL and MEMPTR of every block I/O instruction of the patched CPU (n1n2: the CPU of the build) against a model of openMSX's CPUCore; the control must fail it
+    run n1n2 "$img" "$seed" "${tag}_bio" +bio=1; run ctl "$img" "$seed" "${tag}_bio" +bio=1
+    anyop=""; [ "$slice" = 4 ] && anyop="--any"
+    if python3 -I "$HERE/bio_check.py" "$W/n1n2.${tag}_bio.out" $anyop > "$W/bio.txt" 2>&1; then ok "slice $slice seed $seed: $(cat "$W/bio.txt")"; else cat "$W/bio.txt"; bad "slice $slice seed $seed: block I/O against openMSX"; fi
+    if [ "$slice" = 4 ]; then :      # random bytes may hold no block I/O at all: no control there
+    elif python3 -I "$HERE/bio_check.py" "$W/ctl.${tag}_bio.out" $anyop > "$W/bio_ctl.txt" 2>&1; then bad "control: the M1 copy tied to 0 passes the block I/O check (slice $slice seed $seed)"
+    else ok "control: the M1 copy tied to 0 fails the block I/O check (slice $slice seed $seed): $(tail -1 "$W/bio_ctl.txt")"; fi
+    case "$slice" in 0|1|2)   # the OUTI / JR NZ loop of the directed part ends with the patched CPU and never with the control: the sweep behind it runs only with the first
+      rb="$(grep -E '^COV ' "$W/n1n2.$tag.out" | awk '{s = 0; for (i = 3; i <= NF; i += 2) s += $i; print s}')"; cb="$(grep -E '^COV ' "$W/ctl.$tag.out" | awk '{s = 0; for (i = 3; i <= NF; i += 2) s += $i; print s}')"
+      if [ "$rb" -gt 400 ] && [ "$cb" -lt 100 ]; then ok "an OUTI / JR NZ loop ends: the patched CPU reaches the sweep behind it ($rb opcodes run), the control stays in the loop ($cb)"
+      else bad "the OUTI / JR NZ loop: patched CPU $rb opcodes run, control $cb"; fi;; esac
     for f in COV EVT; do grep -E "^$f " "$W/ref.$tag.out" | sed "s/^/      slice $slice seed $seed  /"; done
   done
 done

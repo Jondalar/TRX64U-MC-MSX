@@ -15,8 +15,8 @@ Files copied from elsewhere keep their own notices:
 The MSX core's own files are under the GNU General Public License version 3. Its vendored parts keep their own terms
 (`cores/msx/app/data/NOTICE` has the full texts, `PROVENANCE.md` the table):
 
-The 14 changed copies of vendored files (`cores/msx/rtl/msx_package.sv`, `cores/msx/rtl/patched/*.sv`) keep the licence of the file they come from, and each has a first line stating that it was modified, by whom and when
-(GPL-3.0 section 5(a), 2026-12-18); the list and the diffs are in `cores/msx/app/data/NOTICE` ("Changed copies"). `tc8566af.sv` is among them (GPL-3.0-only), `tv80.sv` and `tv80_mcode.sv` carry Wallner's licence.
+The 19 changed copies of vendored files (`cores/msx/rtl/msx_package.sv`, `cores/msx/rtl/patched/*.sv`, `*.v`) keep the licence of the file they come from, and each has a first line stating that it was modified, by whom and when
+(GPL-3.0 section 5(a), 2026-12-18; for the three tv80 files and `IKAOPLL_op.v` the modification notice of their own licence); the list and the diffs are in `cores/msx/app/data/NOTICE` ("Changed copies"). `tc8566af.sv` is among them (GPL-3.0-only), `tv80.sv`, `tv80_mcode.sv` and `tv80_reg.sv` carry Wallner's licence, `IKAOPLL_op.v` the BSD-2-Clause licence of IKAOPLL.
 
 | Files | Terms |
 |---|---|
