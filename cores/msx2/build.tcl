@@ -23,6 +23,13 @@
 #     JTAG debug master; NO_NET; both; NO_C64VIDEO, option F: the host without the C64 video path) and the pass's defines appended to the core's own (core.toml `defs`):
 #     the host top with the machine in it, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
 #     The synthesis summaries and hierarchical reports of those and of the base are appended to utilization.rpt, a `=== HOSTSWITCH` line each.
+#  5. `msx_passes` (below, 1 for the turn that measures where the LUTs are): after the flat flow, whether it passed or failed (the first full builds fail at the placer),
+#     synthesis-only passes of the whole design with another TRX_BUILD, each written to $bdir/utilization_pass_<name>.rpt (a `=== PASS` line each in vivado.log):
+#       rebuilt         the core as built, as the flat flow synthesizes it, with every LUT cell under l2/clk_i and l2/regs listed by name (what the logic is called)
+#       none            the core as built, `-flatten_hierarchy none`: the LUT of each module is its own (the flat flow's `rebuilt` attributes logic across module boundaries)
+#       prestate_msx    the core before the state ports (commit 24ad2f8; measure/prestate/, made by make.py there), in `rebuilt` and in `none`
+#       prestate_msx2   the same for the MSX2/2+ list (cores/msx2 at that commit; only where measure/prestate exists, i.e. in the msx job)
+#     The published result is still the flat flow's: a failed pass is printed and ignored, a failed flat flow is returned at the end.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
 # ci/keys.py but it is part of cores/msx2/ outside app/, sim/, logo/, so a change here moves the key.
 set msx_part  xc7a50tfgg484-1
@@ -100,6 +107,16 @@ proc msx_probe {top files} {
   puts "=== PROBE $top (elaboration only): [expr {$rc ? {FAILED} : {ok}}]"
 }
 
+# the passes of item 5: 1 for the turn that measures, else 0
+set msx_passes 1
+
+# synth_design with extra arguments for a pass (the flat flow's own call stays as it is: msx_synth_extra is empty then)
+set msx_synth_extra {}
+set msx_wrap_ok [expr {![catch {
+  rename synth_design msx_synth_design_orig
+  proc synth_design {args} { global msx_synth_extra; return [uplevel 1 [list msx_synth_design_orig {*}$args {*}$msx_synth_extra]] }
+}]}]
+
 set msx_ooc_text ""
 set msx_ooc_failed 0
 set msx_ooc_errors {}
@@ -174,14 +191,81 @@ if {$msx_ooc_failed} {
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
 
-# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then four more synthesis-only passes of the same host top
-set msx_host_text ""
-set msx_host_failed {}
+# the passes (item 5 of the header): synthesis only, hierarchy of every module with its own LUT, into $msx_bdir/utilization_pass_<name>.rpt
+set msx_pass_text ""
+set msx_pass_failed {}
+proc msx_pass {name core rtl defs extra {dump {}}} {
+  global msx_bdir msx_synth_extra msx_pass_text msx_pass_failed
+  foreach k {STOP BUILD CORE RTL DEFS} { set sv($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
+  catch {close_design}; catch {close_project}
+  set ::env(TRX_STOP) synth
+  set ::env(TRX_BUILD) build_msx_pass_$name
+  set ::env(TRX_CORE) $core
+  set ::env(TRX_RTL) $rtl
+  set ::env(TRX_DEFS) $defs
+  set msx_synth_extra $extra
+  puts "=== PASS $name: core $core, [llength $rtl] files, defines {$defs}, synth_design extra {$extra}"
+  set rc [catch {source ../tools/build_core.tcl} msg]
+  set msx_synth_extra {}
+  if {$rc == 0 || $rc == 2} {
+    set txt "=== PASS $name (synthesis; core $core; defines {$defs}; synth_design extra {$extra}): [msx_synth_numbers build_msx_pass_$name/utilization_synth.rpt]\n"
+    catch { append txt [report_utilization -return_string] }
+    catch { append txt "\n=== PASS $name: hierarchical (depth 12)\n[report_utilization -hierarchical -hierarchical_depth 12 -return_string]\n" }
+    puts [lindex [split $txt "\n"] 0]
+    # the cells (LUT) under the named hierarchies, one line each: where a count that the code cannot explain comes from (the names are the nets the cells drive)
+    foreach pfx $dump {
+      catch {
+        append txt "\n=== PASS $name: LUT cells under $pfx (name ref)\n"
+        foreach c [lsort [get_cells -hier -quiet -filter "NAME =~ $pfx/* && PRIMITIVE_GROUP == LUT"]] { append txt "[get_property NAME $c] [get_property REF_NAME $c]\n" }
+      } dmsg
+      if {[info exists dmsg]} { append txt "=== dump of $pfx: $dmsg\n"; unset dmsg }
+    }
+    set fh [open $msx_bdir/utilization_pass_$name.rpt w]; puts $fh $txt; close $fh
+    append msx_pass_text "\n$txt"
+  } else {
+    puts "=== PASS $name FAILED: $msg"
+    lappend msx_pass_failed "$name: $msg"
+  }
+  catch {close_design}; catch {close_project}
+  foreach k {STOP BUILD CORE RTL DEFS} { set ::env(TRX_$k) $sv($k) }
+}
 proc msx_synth_numbers {rptfile} {
   if {![file exists $rptfile]} { return "no report" }
   set fh [open $rptfile r]; set t [read $fh]; close $fh
   return [msx_numbers $t]
 }
+proc msx_slurp {f} { set fh [open $f r]; set t [read $fh]; close $fh; return $t }
+if {$msx_passes && $msx_wrap_ok} {
+  set cur_defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]
+  set cur_rtl  [expr {[info exists ::env(TRX_RTL)] ? $::env(TRX_RTL) : {}}]
+  msx_pass none $::env(TRX_CORE) $cur_rtl $cur_defs {-flatten_hierarchy none}
+  # the flat flow's own synthesis once more (rebuilt), with the cells under clk_i and regs listed
+  msx_pass rebuilt $::env(TRX_CORE) $cur_rtl $cur_defs {} {l2/clk_i l2/regs}
+  # the pre-state design: a core folder of its own beside cores/msx, made from measure/prestate/ (layer2 and XDC of that commit; the files are the folder's old/ and cores/msx)
+  set pre $msx_cdir/measure/prestate
+  if {[file isdirectory $pre]} {
+    foreach {pid} {msx msx2} {
+      set dir ../cores/${pid}_pre
+      file mkdir $dir
+      file copy -force $pre/layer2_${pid}_pre.v $dir/layer2_${pid}_pre.v
+      file copy -force $pre/$pid.xdc $dir/$pid.xdc
+      set rtl {}
+      foreach l [split [msx_slurp $pre/$pid.rtl] "\n"] { if {$l ne ""} { lappend rtl $l } }
+      set pd [string trim [msx_slurp $pre/$pid.defs]]
+      msx_pass prestate_${pid}_rebuilt ${pid}_pre $rtl $pd {}
+      msx_pass prestate_${pid}_none    ${pid}_pre $rtl $pd {-flatten_hierarchy none}
+    }
+  }
+} elseif {$msx_passes} {
+  puts "=== PASS: synth_design could not be wrapped, no passes"
+}
+if {$msx_pass_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
+  set fh [open $msx_bdir/utilization.rpt a]; puts $fh "\n\n########## passes (cores/msx2/build.tcl, item 5) ##########$msx_pass_text"; close $fh
+}
+
+# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then four more synthesis-only passes of the same host top
+set msx_host_text ""
+set msx_host_failed {}
 if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
   catch {
     set h [report_utilization -hierarchical -hierarchical_depth 4 -return_string]
@@ -235,6 +319,7 @@ if {$msx_host_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
   close $fh
 }
 if {$msx_flat_rc != 0} { return -options $msx_flat_opts $msx_flat_msg }
+if {[llength $msx_pass_failed]} { puts "=== PASS: failed (measurement only, the run stays as the flat flow left it): [join $msx_pass_failed { | }]" }
 if {[llength $msx_host_failed]} { puts "=== HOSTSWITCH: passes failed (measurement only, the run stays green): [join $msx_host_failed { | }]" }
 if {[llength $msx_variant_failed]} { error "cores/msx2/build.tcl: variants did not synthesize: [join $msx_variant_failed { | }]" }
 if {$msx_ooc_failed} { error "cores/msx2/build.tcl: msx_top did not synthesize out of context: [join $msx_ooc_errors { | }]" }

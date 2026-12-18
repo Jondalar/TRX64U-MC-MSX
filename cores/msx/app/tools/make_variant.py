@@ -71,7 +71,7 @@ def toml_load(path):
         import tomllib
         return tomllib.loads(raw.decode("utf-8"))
     except ImportError:                     # Python < 3.11: the repository's own reader
-        sys.path.insert(0, os.path.join(os.path.dirname(path), "..", "..", "tools"))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools"))   # this repository's tools/, not the root --root names (a test's temporary root has none)
         import trx64cfg
         return trx64cfg.toml_load(path)
 

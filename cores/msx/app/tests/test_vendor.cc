@@ -374,7 +374,7 @@ int main() {
     CHECK(verify(manifest, objects, t, false) == 0);                   // S1.1 to S1.4
     CHECK(system("python3 -I cores/msx/app/tools/make_notice.py --check") == 0);   // S1.5
     CHECK(system("python3 -I cores/msx/app/tools/make_variant.py --check") == 0);  // S1.8 cores/msx2/ is what the generator makes of cores/msx/ (a changed master moves it)
-    CHECK(system("python3 -I cores/msx/app/tools/test_make_variant.py > /dev/null") == 0);   // S1.8 the generator's own checks
+    CHECK(system("python3 -I cores/msx/app/tools/test_make_variant.py") == 0);   // S1.8 the generator's own checks
 
     // S1.6 control: each change must turn the check red
     if (rows.size() == ROWS) {
