@@ -256,7 +256,7 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 
 ### Decisions open for Alex
 
-In the order the work needs them. None is decided; one question at a time.
+In the order the work needs them, one question at a time; decided ones say so in their line.
 1. Before WP3a, how published bitstreams carry the licence notices. Alex, 2026-12-18: every GitHub release carries GitHub's automatic source archive of its tag, with `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, `PROVENANCE.md` and `LICENSING.md`. Checked: pre-release `msx-<sha8>` tags point at the built commit, so that requirement is met there. Still open:
    - `bit-msx-<key>` releases are tagged at "main at upload time" (`target_commitish` "main", `ci/bits.py`), not at the built commit (e.g. `bit-msx-a52f6a4a052852f6` was built from `6c9b889`); their source archive may show a later tree. Possibly report to MultiCore.
    - Optional: a credits page inside the core, for `.cor` files passed on without their release.
@@ -265,6 +265,7 @@ In the order the work needs them. None is decided; one question at a time.
 4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
 5. Savestates (P14) in scope: decided 2026-12-18, yes (option 1); asked again only if MSX2/2+ does not fit with the state ports.
 6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
+7. Registry field `listed` (MultiCore T239.4.6: hidden / test / stable, read by F5 Download): decided 2026-12-18, Alex "test ja": `test` while the core is in work, `stable` at its first real release. Nothing changes yet: when core-example's template brings `[registry] listed` (MultiCore says when), merge upstream once, keep our `[registry]` lines, set `listed = "test"`.
 
 ### Progress
 
