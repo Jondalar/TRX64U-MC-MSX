@@ -1,0 +1,18 @@
+--- a/nvram.sv
++++ b/nvram.sv
+@@ -41,6 +41,7 @@
+     output                      hold,               // keep the machine in reset
+     output                      pause,              // hold the CPU while saving
+     output logic                saved = 1'b0,       // 1 clk: save_all wrote at least one image
++    output                      nv_dirty,           // an image that can be saved has writes since its load or last save (flush)
+ 
+     // requests
+     input                       save_all,           // OSD button
+@@ -219,6 +220,7 @@
+     wire         dev_byte = seg == 3'd2 ? i[8:6] == 3'd0 : seg == 3'd4 ? i[8:4] == 5'd0 : 1'b1;
+     wire   [2:0] can_save = present & img_ok & {3{valid}};
+     wire   [2:0] flush    = dirty & can_save;
++    assign       nv_dirty = |flush;
+     wire         load_rise = load_sram && !load_q;
+     wire         acked    = last_ack == gen;
+ 

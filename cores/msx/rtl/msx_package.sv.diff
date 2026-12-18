@@ -1,0 +1,33 @@
+--- a/package.sv
++++ b/msx_package.sv
+@@ -611,8 +611,9 @@
+     localparam logic [27:0] DDR3_INFO     = 28'h4000000;   //  4 kB  configuration report, read by the HPS
+     localparam logic [26:0] ROM_MAX       = 27'h1000000;   // larger ROM: ERR_ROM_TOO_BIG
+ 
+-    // System memory below 2^BRAM_WIDTH is BRAM in the FPGA, the rest SDRAM (system_memory).
+-    localparam int BRAM_WIDTH = 18;
++    // System memory below 2^BRAM_WIDTH is BRAM in the FPGA, the rest SDRAM (system_memory). 0: all of it behind the SDRAM channels
++    // (system_memory: in_bram is false, no system_ram is built); this core serves those channels from the DDR2.
++    localparam int BRAM_WIDTH = 0;
+ 
+     // ---------------------------------------------------------------- synthesized copies
+     // The one place to set how many copies of a device are built (io_device keeps 3 slots
+@@ -620,14 +621,14 @@
+     // doc/pocty-zarizeni.md. memory_upload stops a configuration needing more copies with
+     // ERR_DEVICE_MISSING, one needing a device type with no copy with ERR_MISSING_SOURCE.
+     localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
+-    localparam int N_OPM          = 1;      // 0..3
++    localparam int N_OPM          = 0;      // 0..3  none: dev_opm is a stub (cores/msx/rtl/stub)
+     localparam int N_SCC          = 2;      // 0..2
+-    localparam int N_PSG          = 2;      // 0..3  system + Yamanooto
++    localparam int N_PSG          = 1;      // 0..3  system (the second copy is for the Yamanooto, a stub)
+     localparam int N_DAC          = 2;      // 0..3  Synthesizer ROM in A and B
+     localparam int N_LATCH_PORT   = 3;      // 0..3  Zemina90 ROM in A and B, Frael Bruc 100 port 90h
+-    localparam int N_MEM_MAPPER   = 2;      // 0..3  machine + MFRSD in slot A
++    localparam int N_MEM_MAPPER   = 1;      // 0..3  machine (the second copy is for the MFRSD, a stub)
+     localparam int N_RESET_STATUS = 1;      // 0..3
+-    localparam int N_OPL4         = 1;      // 0..1  MoonSound cartridge
++    localparam int N_OPL4         = 0;      // 0..1  none: dev_opl4 is a stub (cores/msx/rtl/stub)
+     // Floppy controller positions, each with a WD2793 and an FDD unit (2 drives):
+     // 0 = internal (machine XML), 1 = cartridge in slot A. With N_FDC = 1 the cartridge
+     // takes position 0 and only when the machine has no FDC (ERR_FDC_PRESENT). FDC

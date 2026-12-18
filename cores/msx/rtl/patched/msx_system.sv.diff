@@ -1,0 +1,57 @@
+--- a/msx_system.sv
++++ b/msx_system.sv
+@@ -77,7 +77,10 @@
+     output                      ddr3_we,
+     output              [7:0]   ddr3_din,
+     input               [7:0]   ddr3_dout,
+-    input                       ddr3_ready
++    input                       ddr3_ready,
++    output                      nv_busy,                // nvram holds the machine in reset or the CPU: a load or a save runs
++    output                      upload_busy,            // memory_upload rebuilds the machine
++    output                      nv_dirty                // an SRAM / RTC / flash image has changes to save
+ );
+ 
+ localparam int sysCLK = MSX::CLK_CORE_HZ;
+@@ -143,8 +146,9 @@
+ wire [255:0] machine_id;
+ wire  [31:0] rom_crc[2];
+ MSX::flash_area_t flash_area[4];
+-wire         upload_pending, upload_busy;
++wire         upload_pending;
+ assign nvram_dev = {nv_dev_addr, nv_dev_sel, nv_dev_we, nv_dev_din};
++assign nv_busy   = nv_hold || nv_pause;
+ 
+ /////////////////   OSD   /////////////////
+ assign status_menumask[0]     = io_device[DEV_OCM_BOOT][0].enable || cart_conf[0].typ == CART_TYP_MFRSD;
+@@ -449,6 +453,7 @@
+    .hold(nv_hold),
+    .pause(nv_pause),
+    .saved(nv_saved),
++   .nv_dirty(nv_dirty),
+    .save_all(status[38]),
+    .save_dirty(!status[28] && osd_q[1]),          // autosave (status[28] 0 = on) when the OSD opens
+    .disk_busy(|fdc_busy),
+@@ -540,8 +545,14 @@
+ // 1 National, 2 Sony, 3 Canon, 4 Sanyo, 5 Toshiba, 6 Victor (openMSX MSXFDC: TRACK0 / WPROT need
+ // the motor only for Philips or without a style; Sony motor keeps running 4 s, motor_off_timeout_ms
+ // of all Sony machines).
++// block_device_FDD is passed whole (no slice of an interface array: the one construct Vivado is most likely to refuse). That is the slice
++// [2*fi:2*fi+1] only for fi = 0, so only N_FDC = 1 is built; another N_FDC instantiates a module that does not exist, and both tools
++// (Verilator, Vivado) refuse a missing module.
+ genvar fi;
+ generate
++   if (MSX::N_FDC != 1) begin : g_need_one_fdc
++      msx_requires_n_fdc_1 msx_system_is_patched_for_one_fdc ();
++   end
+    for (fi = 0; fi < MSX::N_FDC; fi++) begin : g_fdd
+       assign fdd_motor[fi] = ~FDD_bus[fi].MOTORn;
+       // TC8566AF (no connection style: signals need the motor, motor stops at once)
+@@ -555,7 +566,7 @@
+          .clk(clock_bus.clk),
+          .reset(reset),
+          .FDD_bus(FDD_bus[fi]),
+-         .block_device(block_device_FDD[2*fi:2*fi+1]),
++         .block_device(block_device_FDD),
+          .drive_ds(fdc_param[4] ? 2'b00 : 2'b11),
+          .need_motor(!fdc_enable || fdc_style == 3'd0),
+          .motor_off_ms(fdc_enable && fdc_style == 3'd2 ? 16'd4000 : 16'd0)
