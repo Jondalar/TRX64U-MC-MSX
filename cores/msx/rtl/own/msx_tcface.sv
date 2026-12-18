@@ -30,7 +30,6 @@
 // the next operation only after f_ack has fallen. RD: the sector is in the page, read through f_ra -> f_rq (one clock). WR: a page for a sector this face overwrites whole (f_we, f_wa, f_wd),
 // CM: it is that sector (dirty, queued). Time base and media come from the same block: t_ms (1 kHz), t_byte (32 us), t_rot0 (start of a rotation), t_idxw (index window, 4 ms); d_present,
 // d_ds, d_spt8, d_ro, d_gen (toggles at every mount event: the disk change latch).
-// State port (docs/specs/msx-savestate.md, words 0x340-0x37F): see the end of the module.
 module msx_tcface #(parameter int sysCLK = 21477270)
 (
    cpu_bus_if.device_mp    cpu_bus,
@@ -63,25 +62,11 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    output logic      [7:0] f_wd,
    // to the shell
    output logic            busy,              // a command or a seek runs (the SRAM save waits for its end)
-   output logic            motor_led,
-   // state port (docs/specs/msx-savestate.md, words 0x340-0x37F)
-   input  wire      [63:0] SaveStateBus_Din,
-   input  wire       [9:0] SaveStateBus_Adr,
-   input  wire             SaveStateBus_wren,
-   input  wire             SaveStateBus_act,
-   output logic     [63:0] SaveStateBus_Dout
+   output logic            motor_led
 );
 
    wire clk = cpu_bus.clk;
    wire rst = cpu_bus.reset;
-
-   // state port: the word hits (the registers of a covered block take their word on the edge of a write step; every covered register holds while act)
-   wire act = SaveStateBus_act;
-   wire wh  = SaveStateBus_wren;
-   wire [9:0] sa = SaveStateBus_Adr;
-   wire [63:0] sd = SaveStateBus_Din;
-   wire w0h = wh && sa == 10'h340, w1h = wh && sa == 10'h341, w2h = wh && sa == 10'h342, w3h = wh && sa == 10'h343, w4h = wh && sa == 10'h344;
-   wire w5h = wh && sa == 10'h345, w6h = wh && sa == 10'h346, w7h = wh && sa == 10'h347, w8h = wh && sa == 10'h348, w9h = wh && sa == 10'h349;
 
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
    // The device: registers in the 3FF0-3FFF window of every page of the block, as dev_TC8566AF
@@ -97,9 +82,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic       tc;
    wire  [7:0] bank_mask = 8'(block_info.rom_size[22:14] - 1'b1);
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w0h) begin ctl0 <= sd[7:0]; bank <= sd[15:8]; tc <= sd[16]; end
-      end else if (rst) begin
+      if (rst) begin
          ctl0 <= 8'h00;
          tc   <= 1'b0;
          bank <= 8'h00;
@@ -118,18 +101,13 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire  [1:0] m_changed = d_gen ^ gen_q;                    // a mount event of a drive (secbuf: d_gen toggles at each)
    always_ff @(posedge clk) begin
       gen_q <= d_gen;
-      if (act) begin
-         if (w8h) rd_7ff1_q <= sd[4];
-      end else rd_7ff1_q <= rd_7ff1;
+      rd_7ff1_q <= rd_7ff1;
    end
    wire        dskchg_ack = rd_7ff1_q && !rd_7ff1;
    always_ff @(posedge clk)
-      if (act) begin
-         if (w0h) dskchg <= sd[18:17];
-      end else
-         for (int d = 0; d < 2; d++)
-            if (m_changed[d])    dskchg[d] <= 1'b1;
-            else if (dskchg_ack) dskchg[d] <= 1'b0;
+      for (int d = 0; d < 2; d++)
+         if (m_changed[d])    dskchg[d] <= 1'b1;
+         else if (dskchg_ack) dskchg[d] <= 1'b0;
 
    logic [7:0] fdc_dout;
    always_comb begin
@@ -153,15 +131,11 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic [7:0] wrdat;
    logic       wr_ev, rd_ev;                       // 1 clock after the end of a write / read of the data register
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w8h) begin wr_ev <= sd[0]; rd_ev <= sd[1]; iowr_q <= sd[2]; iord_q <= sd[3]; wrdat <= sd[37:30]; end
-      end else begin
-         iowr_q <= iowr_dat;
-         iord_q <= iord_dat;
-         wr_ev  <= !iowr_dat && iowr_q;
-         rd_ev  <= !iord_dat && iord_q;
-         if (iowr_dat) wrdat <= cpu_bus.data;
-      end
+      iowr_q <= iowr_dat;
+      iord_q <= iord_dat;
+      wr_ev  <= !iowr_dat && iowr_q;
+      rd_ev  <= !iord_dat && iord_q;
+      if (iowr_dat) wrdat <= cpu_bus.data;
    end
 
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -182,9 +156,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire       mot_on   = !ctl0[1] && (sel ? ctl0[5] : ctl0[4]);    // MOTORn of dev_TC8566AF
    logic [1:0] spin [2];                                           // ms of spin-up, 3 = runs
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w4h) begin spin[0] <= sd[33:32]; spin[1] <= sd[35:34]; end
-      end else for (int d = 0; d < 2; d++) begin
+      for (int d = 0; d < 2; d++) begin
          if (rst)                                   spin[d] <= 2'd0;
          else if (sel == 1'(d) && mot_on) begin
             if (msclk && spin[d] != 2'd3)           spin[d] <= spin[d] + 2'd1;
@@ -216,21 +188,16 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic       sel_q;
    logic [4:0] settle;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w9h) begin trk_q <= sd[17:11]; sel_q <= sd[18]; end
-         if (w5h) settle <= sd[43:39];
-      end else begin
       trk_q <= trk_sel;
       sel_q <= sel;
       if (rst)                                      settle <= 5'd0;
       else if (trk_sel != trk_q && sel == sel_q)    settle <= 5'd15;
       else if (msclk && settle != 5'd0)             settle <= settle - 5'd1;
-      end
    end
    wire trk_rec = recorded && settle == 5'd0;
 
    // rotation: the sector block under the head (transmit.sv layout: 146 bytes of gap and IAM, then per sector 658 bytes), counted in byte times from the start of a rotation (t_rot0);
-   // the index is t_idxw (a disk that turns). Not covered by the state port: it is time and starts again at the next t_rot0.
+   // the index is t_idxw (a disk that turns).
    logic  [1:0] ph;                                // 0 head gap, 1 sectors, 2 tail gap
    logic  [7:0] hcnt;
    logic  [3:0] blk;
@@ -339,9 +306,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    // TC: a pulse of the CPU, the line itself as the chip's pin
    logic sTC, TCen, TCclr;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w0h) begin sTC <= sd[19]; TCen <= sd[20]; end
-      end else if (rst) begin sTC <= 1'b0; TCen <= 1'b0; end
+      if (rst) begin sTC <= 1'b0; TCen <= 1'b0; end
       else begin
          if (tc)         sTC <= 1'b1;
          else if (TCen)  sTC <= 1'b0;
@@ -354,9 +319,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic        hdld, hlrun;
    logic [10:0] hlcnt, hucnt;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w4h) begin hdld <= sd[36]; hlrun <= sd[37]; hucnt <= sd[48:38]; hlcnt <= sd[59:49]; end
-      end else if (rst) begin
+      if (rst) begin
          hdld <= 1'b0; hlrun <= 1'b0; hlcnt <= '0; hucnt <= '0;
       end else begin
          if (xs == X_WSEEK && !hdld) begin
@@ -385,10 +348,6 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic        nr_run, notrdy, nrdstart;
    logic [10:0] nr_cnt;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w8h) notrdy <= sd[28];
-         if (w5h) begin nr_run <= sd[44]; nr_cnt <= sd[55:45]; end
-      end else begin
       notrdy <= 1'b0;
       if (rst) begin nr_run <= 1'b0; nr_cnt <= '0; end
       else if (nrdstart) begin nr_run <= 1'b1; nr_cnt <= 11'd1599; end
@@ -398,7 +357,6 @@ module msx_tcface #(parameter int sysCLK = 21477270)
             if (nr_cnt != 11'd0) nr_cnt <= nr_cnt - 11'd1;
             else begin notrdy <= 1'b1; nr_run <= 1'b0; end
          end
-      end
       end
    end
 
@@ -411,16 +369,11 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire  end_execo = (end_exec && !resdrd) || end_execd;
    wire  resdhold  = resdstart || resdcnt != '0 || end_execd;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w8h) end_execd <= sd[27];
-         if (w9h) resdcnt <= sd[$clog2(RESDLY+1)-1:0];
-      end else begin
       end_execd <= 1'b0;
       if (rst)                       resdcnt <= '0;
       else if (resdstart)            resdcnt <= ($clog2(RESDLY+1))'(RESDLY);
       else if (resdcnt == ($clog2(RESDLY+1))'(1)) begin resdcnt <= '0; end_execd <= 1'b1; end
       else if (resdcnt != '0)        resdcnt <= resdcnt - 1'b1;
-      end
    end
 
    // the seek engine (headseek + seekcont): units 0 and 1 step the selected drive; units 2 and 3 end in a seek error (N5)
@@ -449,16 +402,11 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic [4:0] sfc;
    logic       sft;
    always_ff @(posedge clk) begin
-      if (act) begin
-         if (w8h) sft <= sd[29];
-         if (w5h) sfc <= sd[38:34];
-      end else begin
       sft <= 1'b0;
       if (rst) sfc <= '0;
       else if (hmssft) begin
          if (sfc == 5'd0) begin sft <= 1'b1; sfc <= {1'b0, ~SRT}; end
          else sfc <= sfc - 5'd1;
-      end
       end
    end
    wire intbusy = mv_go || mv != 3'd0;
@@ -629,37 +577,6 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    assign bt       = t_byte && !pos_hold;
 
    always_ff @(posedge clk) begin
-     if (act) begin
-      // state mode: every covered register holds; a write step takes its word (words 0x340-0x349)
-      if (w0h) begin
-         HD <= sd[21]; US <= sd[23:22]; SISUS <= sd[25:24]; MT <= sd[26]; MF <= sd[27]; SK <= sd[28]; ND <= sd[29]; RD_CMD <= sd[30]; sDIOc <= sd[31]; sDIOd <= sd[32]; sRQM <= sd[33];
-         datnum <= sd[38:34]; command <= sd[43:39]; ecommand <= sd[48:44]; sCBq <= sd[50:49]; sDxB <= sd[54:51]; DETSECT <= sd[55]; nturns <= sd[56]; SISclrd <= sd[57];
-      end
-      if (w1h) begin C <= sd[7:0]; H <= sd[15:8]; R <= sd[23:16]; N <= sd[31:24]; EOT <= sd[39:32]; GPL <= sd[47:40]; DTL <= sd[55:48]; SC <= sd[63:56]; end
-      if (w2h) begin
-         D <= sd[7:0]; SRT <= sd[11:8]; HUT <= sd[15:12]; HLT <= sd[22:16]; RDDAT_CMD <= sd[31:24]; RDDAT_DAT <= sd[39:32]; sisPCNl <= sd[47:40]; rxC <= sd[55:48]; rxR <= sd[63:56];
-      end
-      if (w3h) begin
-         sIC <= sd[1:0]; sUS <= sd[3:2]; sSE <= sd[4]; sEC <= sd[5]; sNR <= sd[6]; sHD <= sd[7]; sEN <= sd[8]; sDE <= sd[9]; sOR <= sd[10]; sND <= sd[11]; sNW <= sd[12]; sMA <= sd[13];
-         sCM <= sd[14]; sDD <= sd[15]; sWC <= sd[16]; sSH <= sd[17]; sMD <= sd[18];
-      end
-      if (w4h) begin trk[0] <= sd[6:0]; trk[1] <= sd[14:8]; pcn[0] <= sd[23:16]; pcn[1] <= sd[31:24]; end
-      if (w5h) begin
-         hs <= hs_t'(sd[2:0]); sk_inip <= sd[6:3]; sk_skp <= sd[10:7]; sk_run <= sd[11]; sk_unit <= sd[13:12]; sk_dest <= sd[21:14]; movedir <= sd[22]; curdir <= sd[23]; mv_go <= sd[24];
-         mv <= sd[27:25]; wset <= sd[32:28]; hs_busy <= sd[33];
-      end
-      if (w6h) begin
-         for (int i = 0; i < 4; i++) begin sk_destb[i] <= sd[8*i +: 8]; sqdrv[i] <= sd[32 + 2*i +: 2]; end
-         sqerr <= sd[43:40]; sqnr <= sd[47:44]; sqcnt <= sd[50:48]; sisvld <= sd[54:51];
-      end
-      if (w7h) for (int i = 0; i < 4; i++) begin sisst0[i] <= sd[8*i +: 8]; sispcn[i] <= sd[32 + 8*i +: 8]; end
-      if (w8h) begin
-         end_exec <= sd[5]; EXEC <= sd[6]; DxBclr <= sd[7]; SISclr <= sd[8]; TCclr <= sd[9]; nrdstart <= sd[10]; p_setC <= sd[11]; p_incC <= sd[12]; p_resH <= sd[13]; p_setH <= sd[14];
-         p_setR <= sd[15]; p_incR <= sd[16]; p_resR <= sd[17]; p_setN <= sd[18]; p_setHD <= sd[19]; p_resHD <= sd[20]; seek_req_ini <= sd[21]; seek_req_seek <= sd[22]; push <= sd[23];
-         push_err <= sd[24]; push_drv <= sd[26:25];
-      end
-      if (w9h) rxN <= sd[26:19];
-     end else begin
       // pulses
       end_exec <= 1'b0;
       EXEC     <= 1'b0;
@@ -1357,58 +1274,8 @@ module msx_tcface #(parameter int sysCLK = 21477270)
             end
          end
       end
-     end
    end
 `undef TCF_FIN
 `undef TCF_TK
-
-   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
-   // State port (docs/specs/msx-savestate.md, words 0x340-0x34F; 0x37F is the status). Covered: the controller's registers of the command, execution status and result phase, the data
-   // register strobes, the drive (head positions, spin-up, settle, head load / unload, not ready, the step clock), the seek engine and the Sense Interrupt queue, ctl0, bank, tc, dskchg.
-   // NOT covered: the execution state `xs` and what only it uses (bcnt, the page tracking, the sector port sequencer, the format's counters, the rotation counters): under act `xs` holds,
-   // so a state restored over the freshly loaded machine starts with the execution idle. A command in flight at the stop is therefore lost: word 0x37F b0 says whether one runs
-   // (the app asks before it saves, and a restore of such a state is not exact); a seek in flight is covered.
-   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
-   logic [63:0] w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, wst;
-   always_comb begin
-      w0 = '0; w1 = '0; w2 = '0; w3 = '0; w4 = '0; w5 = '0; w6 = '0; w7 = '0; w8 = '0; w9 = '0; wst = '0;
-      w0[7:0] = ctl0; w0[15:8] = bank; w0[16] = tc; w0[18:17] = dskchg; w0[19] = sTC; w0[20] = TCen; w0[21] = HD; w0[23:22] = US; w0[25:24] = SISUS; w0[26] = MT; w0[27] = MF;
-      w0[28] = SK; w0[29] = ND; w0[30] = RD_CMD; w0[31] = sDIOc; w0[32] = sDIOd; w0[33] = sRQM; w0[38:34] = datnum; w0[43:39] = command; w0[48:44] = ecommand; w0[50:49] = sCBq;
-      w0[54:51] = sDxB; w0[55] = DETSECT; w0[56] = nturns; w0[57] = SISclrd;
-      w1 = {SC, DTL, GPL, EOT, N, R, H, C};
-      w2[7:0] = D; w2[11:8] = SRT; w2[15:12] = HUT; w2[22:16] = HLT; w2[31:24] = RDDAT_CMD; w2[39:32] = RDDAT_DAT; w2[47:40] = sisPCNl; w2[55:48] = rxC; w2[63:56] = rxR;
-      w3[1:0] = sIC; w3[3:2] = sUS; w3[4] = sSE; w3[5] = sEC; w3[6] = sNR; w3[7] = sHD; w3[8] = sEN; w3[9] = sDE; w3[10] = sOR; w3[11] = sND; w3[12] = sNW; w3[13] = sMA; w3[14] = sCM;
-      w3[15] = sDD; w3[16] = sWC; w3[17] = sSH; w3[18] = sMD;
-      w4[6:0] = trk[0]; w4[14:8] = trk[1]; w4[23:16] = pcn[0]; w4[31:24] = pcn[1]; w4[33:32] = spin[0]; w4[35:34] = spin[1]; w4[36] = hdld; w4[37] = hlrun; w4[48:38] = hucnt; w4[59:49] = hlcnt;
-      w5[2:0] = hs; w5[6:3] = sk_inip; w5[10:7] = sk_skp; w5[11] = sk_run; w5[13:12] = sk_unit; w5[21:14] = sk_dest; w5[22] = movedir; w5[23] = curdir; w5[24] = mv_go; w5[27:25] = mv;
-      w5[32:28] = wset; w5[33] = hs_busy; w5[38:34] = sfc; w5[43:39] = settle; w5[44] = nr_run; w5[55:45] = nr_cnt;
-      for (int i = 0; i < 4; i++) begin
-         w6[8*i +: 8] = sk_destb[i]; w6[32 + 2*i +: 2] = sqdrv[i];
-         w7[8*i +: 8] = sisst0[i]; w7[32 + 8*i +: 8] = sispcn[i];
-      end
-      w6[43:40] = sqerr; w6[47:44] = sqnr; w6[50:48] = sqcnt; w6[54:51] = sisvld;
-      w8[0] = wr_ev; w8[1] = rd_ev; w8[2] = iowr_q; w8[3] = iord_q; w8[4] = rd_7ff1_q; w8[5] = end_exec; w8[6] = EXEC; w8[7] = DxBclr; w8[8] = SISclr; w8[9] = TCclr; w8[10] = nrdstart;
-      w8[11] = p_setC; w8[12] = p_incC; w8[13] = p_resH; w8[14] = p_setH; w8[15] = p_setR; w8[16] = p_incR; w8[17] = p_resR; w8[18] = p_setN; w8[19] = p_setHD; w8[20] = p_resHD;
-      w8[21] = seek_req_ini; w8[22] = seek_req_seek; w8[23] = push; w8[24] = push_err; w8[26:25] = push_drv; w8[27] = end_execd; w8[28] = notrdy; w8[29] = sft; w8[37:30] = wrdat;
-      w9[$clog2(RESDLY+1)-1:0] = resdcnt; w9[17:11] = trk_q; w9[18] = sel_q; w9[26:19] = rxN;
-      wst[0] = xs != X_IDLE || resdhold;            // a command runs (or its result is held back): a save of this state loses the execution
-      wst[1] = hs_busy || sk_run;                   // a seek runs (covered)
-      wst[2] = datnum != 5'd0;                      // a command or result phase is open (covered)
-      SaveStateBus_Dout = '0;
-      case (SaveStateBus_Adr)
-         10'h340: SaveStateBus_Dout = w0;
-         10'h341: SaveStateBus_Dout = w1;
-         10'h342: SaveStateBus_Dout = w2;
-         10'h343: SaveStateBus_Dout = w3;
-         10'h344: SaveStateBus_Dout = w4;
-         10'h345: SaveStateBus_Dout = w5;
-         10'h346: SaveStateBus_Dout = w6;
-         10'h347: SaveStateBus_Dout = w7;
-         10'h348: SaveStateBus_Dout = w8;
-         10'h349: SaveStateBus_Dout = w9;
-         10'h37F: SaveStateBus_Dout = wst;
-         default: ;
-      endcase
-   end
 
 endmodule

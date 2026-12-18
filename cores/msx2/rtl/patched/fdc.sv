@@ -89,12 +89,7 @@ module dev_FDC #(parameter sysCLK)
                .sp_rq(FDD_bus[i].sp_rq),
                .sp_we(wd_sp_we),
                .sp_wa(wd_sp_wa),
-               .sp_wd(wd_sp_wd),
-               .SaveStateBus_Din(64'd0),
-               .SaveStateBus_Adr(10'd0),
-               .SaveStateBus_wren(1'b0),
-               .SaveStateBus_act(1'b0),
-               .SaveStateBus_Dout()
+               .sp_wd(wd_sp_wd)
             );
          end
 
@@ -128,12 +123,7 @@ module dev_FDC #(parameter sysCLK)
                .f_wa(tc_sp_wa),
                .f_wd(tc_sp_wd),
                .busy(tc_busy),
-               .motor_led(tc_motor),
-               .SaveStateBus_Din(64'd0),
-               .SaveStateBus_Adr(10'd0),
-               .SaveStateBus_wren(1'b0),
-               .SaveStateBus_act(1'b0),
-               .SaveStateBus_Dout()
+               .motor_led(tc_motor)
             );
             assign tc_enable = io_device[DEV_TC8566AF][i].enable;
          end else begin : no_tc

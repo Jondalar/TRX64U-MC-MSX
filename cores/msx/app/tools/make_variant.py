@@ -70,10 +70,22 @@ def toml_load(path):
     try:
         import tomllib
         return tomllib.loads(raw.decode("utf-8"))
-    except ImportError:                     # Python < 3.11: the repository's own reader
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "tools"))   # this repository's tools/, not the root --root names (a test's temporary root has none)
-        import trx64cfg
-        return trx64cfg.toml_load(path)
+    except ImportError:                     # Python < 3.11 (the CI image has 3.10)
+        pass
+    # this repository's root, beside the script (not the root --root names: a test's temporary root has neither tools/ nor .sdk/)
+    repo = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..")
+    # the pinned SDK's TOML subset reader (descrec.py: [table], [[array.of.tables]], inline tables, multi-line arrays: what desc.toml, gateware.toml and sdk.toml use),
+    # where tools/sdk_pin.py --fetch unpacked it (.sdk/trx64-sdk-<sdk_version of sdk.pin>/); CI's lint lane fetches it before the host tests
+    m = re.search(r"^sdk_version=(\S+)$", read(os.path.join(repo, "sdk.pin")).decode("utf-8"), re.M) if os.path.exists(os.path.join(repo, "sdk.pin")) else None
+    sdk_tools = os.path.join(repo, ".sdk", "trx64-sdk-" + m.group(1), "tools") if m else ""
+    if sdk_tools and os.path.exists(os.path.join(sdk_tools, "descrec.py")):
+        sys.path.insert(0, sdk_tools)
+        import descrec
+        return descrec.toml_loads(raw.decode("utf-8"))
+    # else the repository's own reader: [table] and key = value only (enough for core.toml, not for the app's TOML files)
+    sys.path.insert(0, os.path.join(repo, "tools"))
+    import trx64cfg
+    return trx64cfg.toml_load(path)
 
 
 def read(path):

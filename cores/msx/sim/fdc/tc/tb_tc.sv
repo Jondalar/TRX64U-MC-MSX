@@ -183,8 +183,7 @@ module tb_tc #(parameter int SYSCLK = 21477270) (
       .t_ms(t_ms), .t_byte(t_byte), .t_rot0(t_rot0), .t_idxw(t_idxw),
       .d_present(d_present), .d_ds(d_ds), .d_spt8(d_spt8), .d_ro(ro), .d_gen(d_gen),
       .f_req(f_req), .f_op(f_op), .f_drv(f_drv), .f_lba(f_lba), .f_ack(f_ack), .f_ra(f_ra), .f_rq(f_rq), .f_we(f_we), .f_wa(f_wa), .f_wd(f_wd),
-      .busy(busy_b), .motor_led(motor_b),
-      .SaveStateBus_Din(64'd0), .SaveStateBus_Adr(10'd0), .SaveStateBus_wren(1'b0), .SaveStateBus_act(1'b0), .SaveStateBus_Dout());
+      .busy(busy_b), .motor_led(motor_b));
    always_ff @(posedge clk) begin
       f_rq <= win[f_ra];
       if (f_we) win[f_wa] <= f_wd;

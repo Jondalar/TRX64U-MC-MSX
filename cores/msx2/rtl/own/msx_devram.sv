@@ -11,7 +11,7 @@
 // menu's freeze (dev_win -> msx_clk.v's `run`), the CPU is held by `pause` (system_memory's cpu_held, which withdraws a pending SDRAM request after
 // HOLD_IN = 32 clocks and keeps /WAIT HOLD_TAIL = 16 clocks after the hold, system_memory.sv:75-91), so the RAM does not change while it is read: ~2.2k machine
 // clocks per save, VDP and sound running, as upstream's own saves. The same window loads the RAMs (under the reset hold, after STATUS b3 has fallen: sram_init
-// has to be low, else it wipes what is written: `lost` below says so) and gives S's restore (savestates) its path: nothing of the three RAMs is in S's ports.
+// has to be low, else it wipes what is written: `lost` below says so).
 //
 // THE REGISTERS (cpu_clk, offsets 140-17F of page 0; msx_regs.v forwards the range as bus `nv`: nv_we, nv_re, nv_addr, nv_wdata, nv_rdata):
 //   140 CTRL    RW  b0 OPEN: open the window. The app sets it, waits for STATUS b0, makes its accesses, clears it, waits for STATUS b7.

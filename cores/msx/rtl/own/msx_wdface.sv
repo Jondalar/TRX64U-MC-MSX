@@ -58,24 +58,9 @@ module msx_wdface (
     input  logic  [7:0] sp_rq,
     output logic        sp_we,
     output logic  [8:0] sp_wa,
-    output logic  [7:0] sp_wd,
-    // the state port (docs/specs/msx-savestate.md: words 0x300-0x302 of the WD face)
-    input  logic [63:0] SaveStateBus_Din,
-    input  logic  [9:0] SaveStateBus_Adr,
-    input  logic        SaveStateBus_wren,
-    input  logic        SaveStateBus_act,
-    output logic [63:0] SaveStateBus_Dout
+    output logic  [7:0] sp_wd
 );
     import FDC_PKG::*;
-    // ---- state port. Covered: the interface registers (0x300), the controller registers and the flags of the last command (0x301), the drive: head, spin-up,
-    // run-on (0x302). NOT covered (recorded, 9.1 "restore first-cut"): a command in flight (with `act` the four command machines are held in idle and a
-    // restore leaves the command ended; the app takes a state while the machine is held, a disk command that runs then is lost), the rotation phase (msx_secbuf
-    // `angle`), the sector port's operation in flight (cancelled with the machine's idle FSMs).
-    wire act = SaveStateBus_act;
-    wire ss_w0 = act && SaveStateBus_wren && SaveStateBus_Adr == 10'h300;
-    wire ss_w1 = act && SaveStateBus_wren && SaveStateBus_Adr == 10'h301;
-    wire ss_w2 = act && SaveStateBus_wren && SaveStateBus_Adr == 10'h302;
-    wire [63:0] ss_din = SaveStateBus_Din;
 
     // ================================================================ the registers of the interfaces (dev_WD2793, unchanged but for the drive wires)
     typedef enum logic [1:0] {DRIVE_NONE, DRIVE_A, DRIVE_B} drive_t;
@@ -121,7 +106,6 @@ module msx_wdface (
         for (int d = 0; d < 2; d++)
             if (gen_q[d] != d_gen[d])    dskchg[d] <= 1'b1;
             else if (dskchg_ack[d])      dskchg[d] <= 1'b0;
-        if (ss_w0) dskchg <= ss_din[32:31];
     end
 
     always_ff @(posedge clk) begin
@@ -181,10 +165,6 @@ module msx_wdface (
                 default: ;
             endcase
         end
-        if (ss_w0) begin
-            philips_sideReg <= ss_din[7:0]; philips_driveReg <= ss_din[15:8]; ctrl_reg <= ss_din[20:16]; victor_sysctl <= ss_din[26:21];
-            drive <= drive_t'(ss_din[28:27]); side <= ss_din[29]; motor <= ss_din[30];
-        end
     end
 
     wire [7:0] d_from_wd17;
@@ -242,7 +222,6 @@ module msx_wdface (
                 if (t_ms) hold[i] <= hold[i] - 16'd1;
             end else spin[i] <= 3'd0;
         end
-        if (ss_w2) begin spin[0] <= ss_din[16:14]; spin[1] <= ss_din[19:17]; hold[0] <= ss_din[35:20]; hold[1] <= ss_din[51:36]; end
     end
     always_comb for (int i = 0; i < 2; i++) motor_run[i] = spin[i] == 3'(SPINUP_MS);
 
@@ -254,7 +233,6 @@ module msx_wdface (
             if (sdir_in) begin if (head[sel] < 7'd85) head[sel] <= head[sel] + 7'd1; end
             else         begin if (head[sel] != 7'd0) head[sel] <= head[sel] - 7'd1; end
         end
-        if (ss_w2) begin head[0] <= ss_din[6:0]; head[1] <= ss_din[13:7]; end
     end
 
     wire        g_present = d_present[sel];
@@ -465,7 +443,6 @@ module msx_wdface (
             if (head_unload_I) HLD <= 1'b0;
             if (head_load_I || head_load_II || head_load_III) HLD <= 1'b1;
         end
-        if (ss_w1) begin HLD <= ss_din[33]; idle_index <= ss_din[45:42]; end
     end
 
     always_comb begin
@@ -498,7 +475,6 @@ module msx_wdface (
         end else if (write_rq && A == A_COMMAND) begin
             if (!busy || din[7:4] == 4'hD) begin reg_cmd <= din; command_start <= 1; end
         end
-        if (ss_w1) reg_cmd <= ss_din[7:0];
     end
     logic [7:0] reg_track_out; logic reg_track_write;
     logic [7:0] reg_sector_out; logic reg_sector_write;
@@ -509,7 +485,6 @@ module msx_wdface (
             if (write_rq && A == A_TRACK && !busy) reg_track <= din;
             if (reg_track_write) reg_track <= reg_track_out;
         end
-        if (ss_w1) reg_track <= ss_din[15:8];
     end
     always_ff @(posedge clk) begin
         if (~MRn) reg_sector <= 1;
@@ -518,7 +493,6 @@ module msx_wdface (
             if (reg_sector_write) reg_sector <= reg_sector_out;
             if (sector_write_III) reg_sector <= sector_out_III;
         end
-        if (ss_w1) reg_sector <= ss_din[23:16];
     end
     logic       reg_data_write_I, drq_set_II, drq_set_III, data_write_III, enable_write_reg_data_II;
     logic [7:0] reg_data_out_I, data_out_III;
@@ -529,7 +503,6 @@ module msx_wdface (
             if (read_rq && A == A_DATA) DRQ_r <= 0;
             if (command_start) DRQ_r <= 0;
             if (reg_data_write_I) reg_data <= reg_data_out_I;
-            if (ss_w1) begin reg_data <= ss_din[31:24]; DRQ_r <= ss_din[32]; end
             if (enable_write_reg_data_II && fdd_rx) begin reg_data <= b; DRQ_r <= 1; end
             if (data_write_III) begin reg_data <= data_out_III; DRQ_r <= 1; end
             if (drq_set_II || drq_set_III) DRQ_r <= 1;
@@ -564,14 +537,13 @@ module msx_wdface (
         {head_load_I, head_unload_I} <= '0;
         step_go <= 0;
         idx_clr_I <= 0;
-        if (~MRn || interrupt || act) begin
+        if (~MRn || interrupt) begin
             SDIRn <= 1;
             reg_CRC_ERROR_I <= 0;
             reg_SEEK_ERROR <= 0;
             INTRQ_I_r <= 0;
             t1 <= T1_IDLE;
             reg_data_write_I <= 0;
-            if (ss_w1) begin SDIRn <= ss_din[34]; reg_CRC_ERROR_I <= ss_din[35]; reg_SEEK_ERROR <= ss_din[36]; INTRQ_I_r <= ss_din[41]; end
         end else begin
             reg_data_write_I <= 0;
             if (INTRQ_ACK) INTRQ_I_r <= 0;
@@ -695,13 +667,12 @@ module msx_wdface (
         {drq_set_II, head_load_II} <= '0;
         op_go_II <= 0; wr_we_II <= 0;
         idx_clr_II <= 0;
-        if (~MRn || interrupt || act) begin
+        if (~MRn || interrupt) begin
             t2 <= T2_IDLE;
             reg_CRC_ERROR_II <= 0; reg_LOST_DATA_II <= 0; reg_RNF_II <= 0; reg_WPROT_II <= 0; reg_RECTYPE <= 0;
             INTRQ_II_r <= 0;
             gap_sent <= 0;
             op_cancel_II <= 1;
-            if (ss_w1) begin reg_CRC_ERROR_II <= ss_din[35]; reg_RNF_II <= ss_din[37]; reg_LOST_DATA_II <= ss_din[38]; reg_WPROT_II <= ss_din[39]; reg_RECTYPE <= ss_din[40]; end
         end else begin
             op_cancel_II <= 0;
             if (INTRQ_ACK) INTRQ_II_r <= 0;
@@ -839,13 +810,12 @@ module msx_wdface (
         head_load_III <= 0;
         op_go_III <= 0; wt_we <= 0; wt_tx <= 0;
         idx_clr_III <= 0;
-        if (~MRn || interrupt || act) begin
+        if (~MRn || interrupt) begin
             t3 <= T3_IDLE;
             reg_WPROT_III <= 0; reg_RNF_III <= 0; reg_CRC_ERROR_III <= 0; reg_LOST_DATA_III <= 0;
             INTRQ_III_r <= 0;
             wp <= W_IDLE; wt_after_a1 <= 0; wt_skip <= 0;
             op_cancel_III <= 1;
-            if (ss_w1) begin reg_CRC_ERROR_III <= ss_din[35]; reg_RNF_III <= ss_din[37]; reg_LOST_DATA_III <= ss_din[38]; reg_WPROT_III <= ss_din[39]; end
         end else begin
             op_cancel_III <= 0;
             if (INTRQ_ACK) INTRQ_III_r <= 0;
@@ -981,14 +951,6 @@ module msx_wdface (
             end
         end
     end
-
-    // the state words, combinational from the registers (the machine stands while they are read)
-    wire [63:0] ss_q0 = {31'd0, dskchg, motor, side, drive, victor_sysctl, ctrl_reg, philips_driveReg, philips_sideReg};
-    wire        intrq_any = INTRQ_I_r | INTRQ_II_r | INTRQ_III_r | INTRQ_IV_r;
-    wire [63:0] ss_q1 = {18'd0, idle_index, intrq_any, reg_RECTYPE, reg_WPROT_II | reg_WPROT_III, reg_LOST_DATA_II | reg_LOST_DATA_III, reg_RNF_II | reg_RNF_III,
-                         reg_SEEK_ERROR, reg_CRC_ERROR_I | reg_CRC_ERROR_II | reg_CRC_ERROR_III, SDIRn, HLD, DRQ_r, reg_data, reg_sector, reg_track, reg_cmd};
-    wire [63:0] ss_q2 = {12'd0, hold[1], hold[0], spin[1], spin[0], head[1], head[0]};
-    assign SaveStateBus_Dout = SaveStateBus_Adr == 10'h300 ? ss_q0 : SaveStateBus_Adr == 10'h301 ? ss_q1 : SaveStateBus_Adr == 10'h302 ? ss_q2 : 64'd0;
 
     // the machines share the port
     assign op_go     = op_go_II | op_go_III;

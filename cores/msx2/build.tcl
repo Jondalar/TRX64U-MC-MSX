@@ -27,11 +27,16 @@
 #     synthesis-only passes of the whole design with another TRX_BUILD, each written to $bdir/utilization_pass_<name>.rpt (a `=== PASS` line each in vivado.log):
 #       rebuilt         the core as built, as the flat flow synthesizes it, with every LUT cell under l2/clk_i and l2/regs listed by name (what the logic is called)
 #       none            the core as built, `-flatten_hierarchy none`: the LUT of each module is its own (the flat flow's `rebuilt` attributes logic across module boundaries)
-#       prestate_msx    the core before the state ports (commit 24ad2f8; measure/prestate/, made by make.py there), in `rebuilt` and in `none`
-#       prestate_msx2   the same for the MSX2/2+ list (cores/msx2 at that commit; only where measure/prestate exists, i.e. in the msx job)
 #     The published result is still the flat flow's: a failed pass is printed and ignored, a failed flat flow is returned at the end.
-# Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
-# ci/keys.py but it is part of cores/msx2/ outside app/, sim/, logo/, so a change here moves the key.
+#  6. `msx_levers` (below: the core ids that measure the levers; empty otherwise): after the flat flow and item 5, the flat flow's LUT after opt_design (its opt.dcp) as
+#     `lever_base`, then one pass per lever setting through the same msx_pass, synthesis plus the flat flow's two opt_design calls, LUT after opt_design on the `=== PASS` line:
+#       lever_n6        N6, no JTAG debug master: TRX_FEATURES `none` (build_core.tcl: every feature off; the core's own `jtag` is the only one it has, so only NO_JTAG_DBG changes)
+#       lever_l3        L3, the define NO_NET (blocks/host/top.v: no Ethernet in the host)
+#       lever_l1        L1, the define MSX_V_SCC1 (rtl/msx_package.sv: N_SCC = 1, one SCC instance in devices/scc.sv)
+#       lever_n6_l3_l1  the three together
+#     The levers are Alex's open decision (docs/specs/msx-architecture.md 6.5.2): core.toml, the flat flow and the bitstream stay without them.
+# Nothing here changes what the flat flow builds; this file is not a key field of ci/keys.py but it is part of cores/msx2/ outside app/, sim/, logo/,
+# so a change here moves the key.
 set msx_part  xc7a50tfgg484-1
 set msx_id    $::env(TRX_CORE)
 set msx_bdir  $::env(TRX_BUILD)
@@ -109,6 +114,8 @@ proc msx_probe {top files} {
 
 # the passes of item 5: 1 for the turn that measures, else 0
 set msx_passes 0
+# the lever passes of item 6: the core ids that run them (turn 3 of milestone 1: msx2, the bitstream the levers are asked for), else empty
+set msx_levers {msx2}
 
 # synth_design with extra arguments for a pass (the flat flow's own call stays as it is: msx_synth_extra is empty then)
 set msx_synth_extra {}
@@ -190,26 +197,47 @@ if {$msx_ooc_failed} {
 
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
+# its post-route hierarchy (item 4), taken now: the passes below close the flat flow's design
+set msx_host_text ""
+if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
+  catch {
+    set h [report_utilization -hierarchical -hierarchical_depth 4 -return_string]
+    append msx_host_text "\n\n=== FLAT post-route hierarchical (depth 4), features [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}] defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]\n$h"
+  }
+}
 
 # the passes (item 5 of the header): synthesis only, hierarchy of every module with its own LUT, into $msx_bdir/utilization_pass_<name>.rpt
 set msx_pass_text ""
 set msx_pass_failed {}
-proc msx_pass {name core rtl defs extra {dump {}}} {
+# feat: TRX_FEATURES of the pass (empty: the flat flow's); opt 1: the flat flow's two opt_design calls after the synthesis, the line's numbers are then those after opt_design
+proc msx_pass {name core rtl defs extra {dump {}} {feat {}} {opt 0}} {
   global msx_bdir msx_synth_extra msx_pass_text msx_pass_failed
-  foreach k {STOP BUILD CORE RTL DEFS} { set sv($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
+  foreach k {STOP BUILD CORE RTL DEFS FEATURES} { set sv($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
   catch {close_design}; catch {close_project}
   set ::env(TRX_STOP) synth
   set ::env(TRX_BUILD) build_msx_pass_$name
   set ::env(TRX_CORE) $core
   set ::env(TRX_RTL) $rtl
   set ::env(TRX_DEFS) $defs
+  if {$feat ne ""} { set ::env(TRX_FEATURES) $feat }
+  set feat [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}]
   set msx_synth_extra $extra
-  puts "=== PASS $name: core $core, [llength $rtl] files, defines {$defs}, synth_design extra {$extra}"
+  puts "=== PASS $name: core $core, [llength $rtl] files, defines {$defs}, features {$feat}, synth_design extra {$extra}, opt_design $opt"
   set rc [catch {source ../tools/build_core.tcl} msg]
   set msx_synth_extra {}
-  if {$rc == 0 || $rc == 2} {
+  if {($rc == 0 || $rc == 2) && $opt} {
+    set syn [msx_synth_numbers build_msx_pass_$name/utilization_synth.rpt]
+    set rc [catch { opt_design; opt_design -control_set_merge } msg]
+    if {$rc == 0} {
+      set txt "=== PASS $name (after opt_design; core $core; defines {$defs}; features {$feat}): [msx_numbers [report_utilization -return_string]] (synthesis: $syn)\n"
+      catch { append txt [report_utilization -return_string] }
+    }
+  } elseif {$rc == 0 || $rc == 2} {
+    set rc 0
     set txt "=== PASS $name (synthesis; core $core; defines {$defs}; synth_design extra {$extra}): [msx_synth_numbers build_msx_pass_$name/utilization_synth.rpt]\n"
     catch { append txt [report_utilization -return_string] }
+  }
+  if {$rc == 0} {
     catch { append txt "\n=== PASS $name: hierarchical (depth 12)\n[report_utilization -hierarchical -hierarchical_depth 12 -return_string]\n" }
     puts [lindex [split $txt "\n"] 0]
     # the cells (LUT) under the named hierarchies, one line each: where a count that the code cannot explain comes from (the names are the nets the cells drive)
@@ -227,50 +255,50 @@ proc msx_pass {name core rtl defs extra {dump {}}} {
     lappend msx_pass_failed "$name: $msg"
   }
   catch {close_design}; catch {close_project}
-  foreach k {STOP BUILD CORE RTL DEFS} { set ::env(TRX_$k) $sv($k) }
+  foreach k {STOP BUILD CORE RTL DEFS FEATURES} { set ::env(TRX_$k) $sv($k) }
 }
 proc msx_synth_numbers {rptfile} {
   if {![file exists $rptfile]} { return "no report" }
   set fh [open $rptfile r]; set t [read $fh]; close $fh
   return [msx_numbers $t]
 }
-proc msx_slurp {f} { set fh [open $f r]; set t [read $fh]; close $fh; return $t }
 if {$msx_passes && $msx_wrap_ok} {
   set cur_defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]
   set cur_rtl  [expr {[info exists ::env(TRX_RTL)] ? $::env(TRX_RTL) : {}}]
   msx_pass none $::env(TRX_CORE) $cur_rtl $cur_defs {-flatten_hierarchy none}
   # the flat flow's own synthesis once more (rebuilt), with the cells under clk_i and regs listed
   msx_pass rebuilt $::env(TRX_CORE) $cur_rtl $cur_defs {} {l2/clk_i l2/regs}
-  # the pre-state design: a core folder of its own beside cores/msx, made from measure/prestate/ (layer2 and XDC of that commit; the files are the folder's old/ and cores/msx)
-  set pre $msx_cdir/measure/prestate
-  if {[file isdirectory $pre]} {
-    foreach {pid} {msx msx2} {
-      set dir ../cores/${pid}_pre
-      file mkdir $dir
-      file copy -force $pre/layer2_${pid}_pre.v $dir/layer2_${pid}_pre.v
-      file copy -force $pre/$pid.xdc $dir/$pid.xdc
-      set rtl {}
-      foreach l [split [msx_slurp $pre/$pid.rtl] "\n"] { if {$l ne ""} { lappend rtl $l } }
-      set pd [string trim [msx_slurp $pre/$pid.defs]]
-      msx_pass prestate_${pid}_rebuilt ${pid}_pre $rtl $pd {}
-      msx_pass prestate_${pid}_none    ${pid}_pre $rtl $pd {-flatten_hierarchy none}
-    }
-  }
 } elseif {$msx_passes} {
   puts "=== PASS: synth_design could not be wrapped, no passes"
 }
+# the lever passes (item 6 of the header)
+if {[lsearch -exact $msx_levers $msx_id] >= 0} {
+  set cur_defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]
+  set cur_rtl  [expr {[info exists ::env(TRX_RTL)] ? $::env(TRX_RTL) : {}}]
+  set cur_feat [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}]
+  catch {close_design}; catch {close_project}
+  if {[file exists $msx_bdir/opt.dcp] && ![catch {open_checkpoint $msx_bdir/opt.dcp}]} {
+    set u [report_utilization -return_string]
+    set txt "=== PASS lever_base (the flat flow's opt.dcp, after opt_design; core $msx_id; defines {$cur_defs}; features {$cur_feat}): [msx_numbers $u] (synthesis: [msx_synth_numbers $msx_bdir/utilization_synth.rpt])\n$u"
+    puts [lindex [split $txt "\n"] 0]
+    set fh [open $msx_bdir/utilization_pass_lever_base.rpt w]; puts $fh $txt; close $fh
+    append msx_pass_text "\n$txt"
+  } else {
+    puts "=== PASS lever_base: no opt.dcp of the flat flow (it stopped before opt_design)"
+    lappend msx_pass_failed "lever_base: no opt.dcp"
+  }
+  catch {close_design}; catch {close_project}
+  foreach {lname lfeat ldefs} {n6 none {} l3 {} NO_NET l1 {} MSX_V_SCC1 n6_l3_l1 none {NO_NET MSX_V_SCC1}} {
+    msx_pass lever_$lname $msx_id $cur_rtl [concat $cur_defs $ldefs] {} {} $lfeat 1
+  }
+}
 if {$msx_pass_text ne "" && [file exists $msx_bdir/utilization.rpt]} {
-  set fh [open $msx_bdir/utilization.rpt a]; puts $fh "\n\n########## passes (cores/msx2/build.tcl, item 5) ##########$msx_pass_text"; close $fh
+  set fh [open $msx_bdir/utilization.rpt a]; puts $fh "\n\n########## passes (cores/msx2/build.tcl, items 5 and 6) ##########$msx_pass_text"; close $fh
 }
 
-# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then four more synthesis-only passes of the same host top
-set msx_host_text ""
+# the host switches (item 4 of the header): the flat flow's post-route hierarchy is taken above, right after the flat flow; then four more synthesis-only passes of the same host top
 set msx_host_failed {}
 if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
-  catch {
-    set h [report_utilization -hierarchical -hierarchical_depth 4 -return_string]
-    append msx_host_text "\n\n=== FLAT post-route hierarchical (depth 4), features [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}] defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]\n$h"
-  }
   if {$msx_measure} {
     set base_syn [msx_synth_numbers $msx_bdir/utilization_synth.rpt]
     puts "=== HOSTSWITCH base (as published, synthesis): $base_syn"

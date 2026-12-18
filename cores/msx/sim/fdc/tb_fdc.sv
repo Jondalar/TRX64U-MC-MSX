@@ -53,8 +53,7 @@ module tb_fdc;
         .ui_clk(ui_clk), .ui_rst(reset), .sb_req(h_req), .sb_we(h_we), .sb_line(h_line), .sb_wdata(h_wdata), .sb_mask(h_mask), .sb_done(h_done), .sb_rdata(h_rdata));
     msx_wdface face (.clk(clk), .reset(reset), .mreq(mreq), .req(req), .rd(rd), .wr(wr), .addr(addr), .din(wdata), .cs(1'b1), .param(param), .data(rdata_new), .data_oe_rq(oe_new),
         .busy(busy_new), .motor_on(), .t_ms(t_ms), .t_byte(t_byte), .t_rot0(t_rot0), .t_idxw(t_idxw), .d_present(d_present), .d_ds(d_ds), .d_spt8(d_spt8), .d_ro(d_ro), .d_gen(d_gen),
-        .sp_req(sp_req), .sp_op(sp_op), .sp_drv(sp_drv), .sp_lba(sp_lba), .sp_ack(sp_ack), .sp_ra(sp_ra), .sp_rq(sp_rq), .sp_we(sp_we), .sp_wa(sp_wa), .sp_wd(sp_wd),
-        .SaveStateBus_Din(64'd0), .SaveStateBus_Adr(10'd0), .SaveStateBus_wren(1'b0), .SaveStateBus_act(1'b0), .SaveStateBus_Dout());
+        .sp_req(sp_req), .sp_op(sp_op), .sp_drv(sp_drv), .sp_lba(sp_lba), .sp_ack(sp_ack), .sp_ra(sp_ra), .sp_rq(sp_rq), .sp_we(sp_we), .sp_wa(sp_wa), .sp_wd(sp_wd));
 
     // the hub model: 64 KiB region, a line a request, answered after a few ui clocks
     logic [127:0] region [0:4095];
