@@ -178,9 +178,8 @@ def build_groups():
     G.append(Group("inir_indr", [[0xED, 0xB2], [0xED, 0xBA]], 16, fill="L B AF M", fold="AF BC HL M", kind=4, base=inb, flags=1 | 4 | 8))
     G.append(Group("outi_outd", [[0xED, 0xA3], [0xED, 0xAB]], 24, fill="L B AF M", fold="AF BC HL M", kind=3, base=outb, flags=1 | 2 | 4))
     G.append(Group("otir_otdr", [[0xED, 0xB3], [0xED, 0xBB]], 16, fill="L B AF M", fold="AF BC HL M", kind=4, base=outb, flags=1 | 2 | 4))
-    # IN r,(C): F3 and F5 are masked. A real Z80 takes them from the data read; the vendored TV80 sets S, Z, P/V, H and N only (tv80.sv, `I_INRC`) and leaves F3/F5 as they
-    # were. Everything else of the instruction is compared. (Reported to the plan: msx.md section 5, WP6.)
-    G.append(Group("in_r_(c)", [[0xED, 0x40 | y << 3] for y in range(8)], 8, fill="AF B M", fold="AF BC DE HL M", base=dict(BC=0x00A2), flags=1, fmask=0xD7))
+    # IN r,(C): all flags compared, F3 and F5 from the data read as on a Z80 (rtl/patched/tv80.sv sets them; the vendored TV80 did not)
+    G.append(Group("in_r_(c)", [[0xED, 0x40 | y << 3] for y in range(8)], 8, fill="AF B M", fold="AF BC DE HL M", base=dict(BC=0x00A2), flags=1))
     G.append(Group("out_(c)_r", [[0xED, 0x41 | y << 3] for y in range(8) if y != 6], 6, fill="AF B DE HL M", fold="M", base=dict(BC=0x00A1), flags=1 | 2))
     G.append(Group("in_a_n", [[0xDB, 0xA2]], 12, fill="AF M", fold="AF M", flags=1))
     G.append(Group("out_n_a", [[0xD3, 0xA1]], 12, fill="AF M", fold="AF M", flags=1 | 2))
@@ -380,12 +379,11 @@ rr%d:           inc e
                 push af
                 pop hl
                 ld a,l
-                and 0xD7
                 call fold_a
                 ld a,h
                 call fold_a""" % (iv, "ei" if ei else "di"))
             a = iv
-            f = (a & S) | (Z if a == 0 else 0) | (PV if ei else 0)      # F3/F5 of LD A,I come from A on a real Z80; the vendored TV80 does not set them: masked (as IN r,(C))
+            f = (a & (S | 0x28)) | (Z if a == 0 else 0) | (PV if ei else 0)      # LD A,I: S, Z, F3, F5 of A, H = N = 0, P/V = IFF2, C kept (a CPU that does not set F3/F5 fails here)
             exp += [f, a]
     asm.append("""
                 im 0
@@ -401,8 +399,13 @@ rr%d:           inc e
                 ld a,%d
                 ld r,a
                 ld a,r
+                push af
+                pop hl
+                call fold_a
+                ld a,l
+                and 0xFE
                 call fold_a""" % rv)
-        exp += [want]
+        exp += [want, (want & (S | 0x28)) | (Z if want == 0 else 0)]      # LD A,R: S, Z, F3, F5 of A, H = N = 0, P/V = IFF2 (di here), C kept: masked
     S_.append(Script("ireg_iff_r", "\n".join(asm), exp))
     return S_
 
