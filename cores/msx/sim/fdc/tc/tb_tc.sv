@@ -139,45 +139,74 @@ module tb_tc #(parameter int SYSCLK = 21477270) (
       h_n2 <= h_n1;
    end
 
-   // ---- B: msx_tcface and the window of msx_secbuf
-   wire [1:0] m_present = {geo1 != 3'd0, geo0 != 3'd0};
-   wire [1:0] m_ds      = {geo1 == 3'd1 || geo1 == 3'd2, geo0 == 3'd1 || geo0 == 3'd2};
-   wire [9:0] m_spt     = {(geo1 == 3'd1 || geo1 == 3'd3) ? 5'd9 : 5'd8, (geo0 == 3'd1 || geo0 == 3'd3) ? 5'd9 : 5'd8};
+   // ---- B: msx_tcface and a model of msx_secbuf's sector port, time base and media (the page model: RD loads a sector into the page, WR gives a page that the face fills, CM stores it)
+   wire [1:0] d_present = {geo1 != 3'd0, geo0 != 3'd0};
+   wire [1:0] d_ds      = {geo1 == 3'd1 || geo1 == 3'd2, geo0 == 3'd1 || geo0 == 3'd2};
+   wire [1:0] d_spt8    = {geo1 == 3'd2 || geo1 == 3'd4, geo0 == 3'd2 || geo0 == 3'd4};
+   logic [1:0] d_gen = 2'b00;
+   logic       mount_q = 1'b0;
+   always_ff @(posedge clk) begin
+      mount_q <= mount;
+      if (mount && !mount_q) d_gen <= ~d_gen;                     // every mount event toggles it
+   end
+   // the time base of msx_secbuf (phase accumulators of clockEnabler; rotation 200 ms; index window 4 ms)
+   localparam int W = $clog2(SYSCLK + 1);
+   localparam int ROT = SYSCLK / 5;
+   localparam int INDEX_LEN = ROT / 50;
+   logic [W-1:0] acc_ms = '0, acc_b = '0;
+   logic [$clog2(ROT)-1:0] angle = '0;
+   wire  [W-1:0] wrap_ms = W'(SYSCLK - 1000), wrap_b = W'(SYSCLK - 31250);
+   wire t_ms = acc_ms >= wrap_ms, t_byte = acc_b >= wrap_b;
+   wire t_rot0 = angle == '0, t_idxw = angle < ($clog2(ROT))'(INDEX_LEN);
+   always_ff @(posedge clk) begin
+      acc_ms <= t_ms ? acc_ms - wrap_ms : acc_ms + W'(1000);
+      acc_b  <= t_byte ? acc_b - wrap_b : acc_b + W'(31250);
+      angle  <= angle == ($clog2(ROT))'(ROT - 1) ? '0 : angle + 1'b1;
+   end
+
    wire [7:0] db; wire ob;
-   wire sb_req, sb_wr, sb_drv, sb_we;
-   wire [19:0] sb_lba;
-   wire [8:0] sb_addr;
-   wire [7:0] sb_wdata;
+   wire        f_req, f_drv, f_we;
+   wire  [1:0] f_op;
+   wire [11:0] f_lba;
+   wire  [8:0] f_ra, f_wa;
+   wire  [7:0] f_wd;
    logic [7:0] win [512];
-   logic [7:0] sb_rdata;
-   logic       sb_done;
+   logic [7:0] f_rq;
+   logic       f_ack = 1'b0;
    logic [3:0] s_wait;
-   logic       s_pend, s_wr, s_drv;
-   logic [19:0] s_lba;
+   logic       s_pend;
+   logic       w_drv;
+   logic [11:0] w_lba;
    wire motor_b;
    msx_tcface #(.sysCLK(SYSCLK)) dut_b (
       .cpu_bus(bb), .block_info(bi), .model(2'd2), .twoside(1'b1), .cs(sel_b), .data(db), .data_oe_rq(ob),
-      .m_present(m_present), .m_ro(ro), .m_ds(m_ds), .m_spt(m_spt), .m_changed({2{mount}}),
-      .sb_req(sb_req), .sb_wr(sb_wr), .sb_drv(sb_drv), .sb_lba(sb_lba), .sb_done(sb_done), .sb_err(1'b0),
-      .sb_addr(sb_addr), .sb_wdata(sb_wdata), .sb_we(sb_we), .sb_rdata(sb_rdata), .busy(busy_b), .motor_led(motor_b));
+      .t_ms(t_ms), .t_byte(t_byte), .t_rot0(t_rot0), .t_idxw(t_idxw),
+      .d_present(d_present), .d_ds(d_ds), .d_spt8(d_spt8), .d_ro(ro), .d_gen(d_gen),
+      .f_req(f_req), .f_op(f_op), .f_drv(f_drv), .f_lba(f_lba), .f_ack(f_ack), .f_ra(f_ra), .f_rq(f_rq), .f_we(f_we), .f_wa(f_wa), .f_wd(f_wd),
+      .busy(busy_b), .motor_led(motor_b),
+      .SaveStateBus_Din(64'd0), .SaveStateBus_Adr(10'd0), .SaveStateBus_wren(1'b0), .SaveStateBus_act(1'b0), .SaveStateBus_Dout());
    always_ff @(posedge clk) begin
-      sb_done  <= 1'b0;
-      sb_rdata <= win[sb_addr];
-      if (sb_we) win[sb_addr] <= sb_wdata;
-      if (reset) begin s_pend <= 1'b0; b_loads <= '0; b_stores <= '0; end
-      else if (sb_req) begin s_pend <= 1'b1; s_wr <= sb_wr; s_drv <= sb_drv; s_lba <= sb_lba; s_wait <= 4'd9; end
+      f_rq <= win[f_ra];
+      if (f_we) win[f_wa] <= f_wd;
+      if (reset) begin f_ack <= 1'b0; s_pend <= 1'b0; b_loads <= '0; b_stores <= '0; end
+      else if (!f_req) begin f_ack <= 1'b0; s_pend <= 1'b0; end
+      else if (!f_ack && !s_pend) begin s_pend <= 1'b1; s_wait <= 4'd9; end            // a request is taken, answered after a few clocks
       else if (s_pend) begin
          if (s_wait != 0) s_wait <= s_wait - 4'd1;
          else begin
-            s_pend  <= 1'b0;
-            sb_done <= 1'b1;
-            if (s_wr) begin
-               b_stores <= b_stores + 32'd1;
-               if (!ctl[1]) for (int k = 0; k < 512; k++) imgB[s_drv][int'(s_lba) * 512 + k] <= win[k];
-            end else begin
-               b_loads <= b_loads + 32'd1;
-               for (int k = 0; k < 512; k++) win[k] <= imgB[s_drv][int'(s_lba) * 512 + k] ^ ((ctl[0] && k == 7) ? 8'h5A : 8'h00);
-            end
+            s_pend <= 1'b0;
+            f_ack  <= 1'b1;
+            case (f_op)
+               2'd0: begin
+                  b_loads <= b_loads + 32'd1;
+                  for (int k = 0; k < 512; k++) win[k] <= imgB[f_drv][int'(f_lba) * 512 + k] ^ ((ctl[0] && k == 7) ? 8'h5A : 8'h00);
+               end
+               2'd1: begin w_drv <= f_drv; w_lba <= f_lba; end
+               default: begin
+                  b_stores <= b_stores + 32'd1;
+                  if (!ctl[1]) for (int k = 0; k < 512; k++) imgB[w_drv][int'(w_lba) * 512 + k] <= win[k];
+               end
+            endcase
          end
       end
    end

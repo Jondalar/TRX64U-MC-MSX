@@ -140,7 +140,15 @@ static void scenario(Cpu &c, bool quick) {
   c.cmd_rw(0x4C, 0, 0, 5, 0, 4, 2, 4, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read deleted", 7, c.t_cmd0);
   c.cmd_rw(0x6C, 0, 0, 5, 0, 4, 2, 6, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read deleted SK", 7, c.t_cmd0);
   c.cmd_rw(0x42, 0, 0, 5, 0, 1, 2, 9, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track", 7, c.t_cmd0);
-  if (!quick) { c.cmd_rw(0x42, 0, 0, 5, 0, 1, 1, 3, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 1", 7, c.t_cmd0); }
+  // N other than 2: the controller counts 128 << N bytes of the track's stream (CRC, gaps, the next sector's marks and ID and data) and two after them; both chains must deliver the same
+  // bytes and the same DE DD. N 3 reads across the next sector (and, with EOT 7, over the index into the head gap), N 0 stops inside the data field, N 4 spans four sectors.
+  c.cmd_rw(0x42, 0, 0, 5, 0, 1, 3, 3, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 3", 7, c.t_cmd0);
+  if (!quick) {
+    c.cmd_rw(0x42, 0, 0, 5, 0, 1, 1, 3, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 1", 7, c.t_cmd0);
+    c.cmd_rw(0x42, 0, 0, 5, 0, 1, 0, 2, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 0", 7, c.t_cmd0);
+    c.cmd_rw(0x42, 0, 0, 5, 0, 1, 4, 2, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 4", 7, c.t_cmd0);
+    c.cmd_rw(0x42, 0, 0, 5, 0, 1, 3, 7, 0x1B, 0xFF); c.exec_read(0, 0); c.results("read a track N 3 over the index", 7, c.t_cmd0);
+  }
   // scan: the compare bytes are what the sector holds (equal) or FF
   c.cmd_rw(0x51, 0, 0, 5, 0, 2, 2, 2, 0x1B, 0xFF); c.exec_write(512, 0, 0, 0); c.results("scan eq", 7, c.t_cmd0);
   // write a sector, read it back, and the track of a write over the seek

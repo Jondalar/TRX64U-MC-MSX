@@ -16,17 +16,20 @@
 // Recorded differences to the vendored chain (the rule of 6.5.3, N4 / N5):
 //   - FM (MF = 0): an FM command finds no ID, it ends after two index holes with IC = 01 and MA (the vendored chain regenerates the track in FM when asked); FORMAT with MF = 0 likewise.
 //   - units 2 and 3: SEEK and RECALIBRATE end in a seek error (IC = 01, SE = 1, EC = 1, PCN 0); reads and writes use the drive control 0 selects, as upstream.
-//   - READ A TRACK with N other than 2 reads the first 512 bytes of the sector under the head and zeros beyond; the CRC flags DE and DD are set as the vendored chain sets them.
+//   - (READ A TRACK with N other than 2 is no longer a difference: the data phase reads the byte stream of the track by position, as the vendored chain's demodulator delivers it - marks,
+//     ID, CRC, gaps, the next sector's data - and the CRC check runs over those bytes; see the stream section.)
 //   - timing is first-cut where a poll loop cannot see it: the track of the drive is not loaded from the image as a whole (no load delay after a step or a side change beyond the 15 ms
-//     settle), a sector is fetched when its ID has passed (a late fetch stalls the byte stream instead of costing a turn), the gap after a write is GPL/4 bytes, a format's body is counted.
+//     settle), a sector is fetched when its ID has passed (a late fetch stops the rotation counters at the data field until the page is there, instead of costing a turn), the gap after
+//     a write is GPL/4 bytes, a format's body is counted.
 //   - INT, DRQ and DACK are not connected in the machine (dev_TC8566AF leaves them open); they are not modelled.
 // What a Z80 sees (MSR, data register, result bytes, ST0..ST3, byte pacing at 32 us with overrun / underrun, the 93 us before a read result, head load and unload times, step rate,
 // the 800 ms not ready time out, the seek queue and Sense Interrupt) is the vendored chain's; sim/fdc/tc/ holds the bench that holds it to that.
 //
-// Sector window (msx_secbuf's side, assumed by this face until its hand-over exists): one request at a time. A request is a pulse on sb_req with sb_wr (0: load the sector into the
-// window, 1: store the window as the sector), sb_drv and sb_lba (0-based logical sector of the image: (track * sides + side) * spt + sector); sb_done pulses when it is complete, with
-// sb_err when it failed. The window is 512 bytes: sb_addr / sb_wdata / sb_we write it, sb_rdata (one clock behind sb_addr) reads it. The geometry comes in per drive: m_present (a valid
-// geometry), m_ro, m_ds (double sided image), m_spt (5 bits per drive: 8 or 9), m_changed (level while the image is (re)mounted).
+// Sector port (msx_secbuf, WP-R4a: levels on msx_clk, four phases): f_req held with f_op (0 RD, 1 WR, 2 CM), f_drv and f_lba = (cyl * sides + side) * spt + sec - 1 until f_ack, dropped,
+// the next operation only after f_ack has fallen. RD: the sector is in the page, read through f_ra -> f_rq (one clock). WR: a page for a sector this face overwrites whole (f_we, f_wa, f_wd),
+// CM: it is that sector (dirty, queued). Time base and media come from the same block: t_ms (1 kHz), t_byte (32 us), t_rot0 (start of a rotation), t_idxw (index window, 4 ms); d_present,
+// d_ds, d_spt8, d_ro, d_gen (toggles at every mount event: the disk change latch).
+// State port (docs/specs/msx-savestate.md, words 0x340-0x37F): see the end of the module.
 module msx_tcface #(parameter int sysCLK = 21477270)
 (
    cpu_bus_if.device_mp    cpu_bus,
@@ -36,30 +39,48 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    input                   cs,
    output logic      [7:0] data,
    output logic            data_oe_rq,
-   // media of the two drives (from msx_secbuf)
-   input             [1:0] m_present,
-   input             [1:0] m_ro,
-   input             [1:0] m_ds,
-   input             [9:0] m_spt,
-   input             [1:0] m_changed,
-   // sector window (msx_secbuf)
-   output logic            sb_req,
-   output logic            sb_wr,
-   output logic            sb_drv,
-   output logic     [19:0] sb_lba,
-   input                   sb_done,
-   input                   sb_err,
-   output logic      [8:0] sb_addr,
-   output logic      [7:0] sb_wdata,
-   output logic            sb_we,
-   input             [7:0] sb_rdata,
+   // time base and media of the two drives (msx_secbuf)
+   input                   t_ms,
+   input                   t_byte,
+   input                   t_rot0,
+   input                   t_idxw,
+   input             [1:0] d_present,
+   input             [1:0] d_ds,
+   input             [1:0] d_spt8,
+   input             [1:0] d_ro,
+   input             [1:0] d_gen,
+   // sector port (msx_secbuf)
+   output logic            f_req,
+   output logic      [1:0] f_op,
+   output logic            f_drv,
+   output logic     [11:0] f_lba,
+   input                   f_ack,
+   output logic      [8:0] f_ra,
+   input             [7:0] f_rq,
+   output logic            f_we,
+   output logic      [8:0] f_wa,
+   output logic      [7:0] f_wd,
    // to the shell
    output logic            busy,              // a command or a seek runs (the SRAM save waits for its end)
-   output logic            motor_led
+   output logic            motor_led,
+   // state port (docs/specs/msx-savestate.md, words 0x340-0x37F)
+   input  wire      [63:0] SaveStateBus_Din,
+   input  wire       [9:0] SaveStateBus_Adr,
+   input  wire             SaveStateBus_wren,
+   input  wire             SaveStateBus_act,
+   output logic     [63:0] SaveStateBus_Dout
 );
 
    wire clk = cpu_bus.clk;
    wire rst = cpu_bus.reset;
+
+   // state port: the word hits (the registers of a covered block take their word on the edge of a write step; every covered register holds while act)
+   wire act = SaveStateBus_act;
+   wire wh  = SaveStateBus_wren;
+   wire [9:0] sa = SaveStateBus_Adr;
+   wire [63:0] sd = SaveStateBus_Din;
+   wire w0h = wh && sa == 10'h340, w1h = wh && sa == 10'h341, w2h = wh && sa == 10'h342, w3h = wh && sa == 10'h343, w4h = wh && sa == 10'h344;
+   wire w5h = wh && sa == 10'h345, w6h = wh && sa == 10'h346, w7h = wh && sa == 10'h347, w8h = wh && sa == 10'h348, w9h = wh && sa == 10'h349;
 
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
    // The device: registers in the 3FF0-3FFF window of every page of the block, as dev_TC8566AF
@@ -75,7 +96,9 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic       tc;
    wire  [7:0] bank_mask = 8'(block_info.rom_size[22:14] - 1'b1);
    always_ff @(posedge clk) begin
-      if (rst) begin
+      if (act) begin
+         if (w0h) begin ctl0 <= sd[7:0]; bank <= sd[15:8]; tc <= sd[16]; end
+      end else if (rst) begin
          ctl0 <= 8'h00;
          tc   <= 1'b0;
          bank <= 8'h00;
@@ -90,12 +113,22 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic [1:0] dskchg = 2'b11;
    wire        rd_7ff1   = dev_cs && cpu_bus.rd && r7ff2 && a == 4'h1;
    logic       rd_7ff1_q = 1'b0;
-   always_ff @(posedge clk) rd_7ff1_q <= rd_7ff1;
+   logic [1:0] gen_q = 2'b00;
+   wire  [1:0] m_changed = d_gen ^ gen_q;                    // a mount event of a drive (secbuf: d_gen toggles at each)
+   always_ff @(posedge clk) begin
+      gen_q <= d_gen;
+      if (act) begin
+         if (w8h) rd_7ff1_q <= sd[4];
+      end else rd_7ff1_q <= rd_7ff1;
+   end
    wire        dskchg_ack = rd_7ff1_q && !rd_7ff1;
    always_ff @(posedge clk)
-      for (int d = 0; d < 2; d++)
-         if (m_changed[d])    dskchg[d] <= 1'b1;
-         else if (dskchg_ack) dskchg[d] <= 1'b0;
+      if (act) begin
+         if (w0h) dskchg <= sd[18:17];
+      end else
+         for (int d = 0; d < 2; d++)
+            if (m_changed[d])    dskchg[d] <= 1'b1;
+            else if (dskchg_ack) dskchg[d] <= 1'b0;
 
    logic [7:0] fdc_dout;
    always_comb begin
@@ -119,36 +152,27 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic [7:0] wrdat;
    logic       wr_ev, rd_ev;                       // 1 clock after the end of a write / read of the data register
    always_ff @(posedge clk) begin
-      iowr_q <= iowr_dat;
-      iord_q <= iord_dat;
-      wr_ev  <= !iowr_dat && iowr_q;
-      rd_ev  <= !iord_dat && iord_q;
-      if (iowr_dat) wrdat <= cpu_bus.data;
+      if (act) begin
+         if (w8h) begin wr_ev <= sd[0]; rd_ev <= sd[1]; iowr_q <= sd[2]; iord_q <= sd[3]; wrdat <= sd[37:30]; end
+      end else begin
+         iowr_q <= iowr_dat;
+         iord_q <= iord_dat;
+         wr_ev  <= !iowr_dat && iowr_q;
+         rd_ev  <= !iord_dat && iord_q;
+         if (iowr_dat) wrdat <= cpu_bus.data;
+      end
    end
 
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
-   // Time bases: 0.5 ms (hmssft), 1 ms, the MFM byte of 32 us (bt)
+   // Time bases: 1 ms and the 32 us byte are msx_secbuf's (t_ms, t_byte, shared with the WD face); the 0.5 ms of the step rate and the head timers has none there and is counted here
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
    localparam int HMS = sysCLK / 2000;
    logic [$clog2(HMS)-1:0] hms_cnt = '0;
    always_ff @(posedge clk) hms_cnt <= (rst || hms_cnt == ($clog2(HMS))'(HMS - 1)) ? '0 : hms_cnt + 1'b1;
    wire hmssft = hms_cnt == '0;
-   logic ms_t = 1'b0;
-   always_ff @(posedge clk) if (hmssft) ms_t <= ~ms_t;
-   wire msclk = hmssft && ms_t;
-
-   localparam int BYTES_ROT = 6250;                // 200 ms of 32 us
-   logic [24:0] bacc = '0;
-   logic        bt;
-   always_ff @(posedge clk) begin
-      bt <= 1'b0;
-      if (bacc + 25'd31250 >= 25'(sysCLK)) begin
-         bacc <= bacc + 25'd31250 - 25'(sysCLK);
-         bt   <= 1'b1;
-      end else begin
-         bacc <= bacc + 25'd31250;
-      end
-   end
+   wire msclk  = t_ms;
+   logic bt;                                       // a byte time of the rotating disk (t_byte, held while the face waits for its page: see the stream section)
+   logic pos_hold;
 
    // ------------------------------------------------------------------------------------------------------------------------------------------------------------
    // The drive: selection, motor, rotation, head position
@@ -157,7 +181,9 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire       mot_on   = !ctl0[1] && (sel ? ctl0[5] : ctl0[4]);    // MOTORn of dev_TC8566AF
    logic [1:0] spin [2];                                           // ms of spin-up, 3 = runs
    always_ff @(posedge clk) begin
-      for (int d = 0; d < 2; d++) begin
+      if (act) begin
+         if (w4h) begin spin[0] <= sd[33:32]; spin[1] <= sd[35:34]; end
+      end else for (int d = 0; d < 2; d++) begin
          if (rst)                                   spin[d] <= 2'd0;
          else if (sel == 1'(d) && mot_on) begin
             if (msclk && spin[d] != 2'd3)           spin[d] <= spin[d] + 2'd1;
@@ -168,10 +194,10 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    assign motor_led = mot_on;
 
    // media of the selected drive
-   wire        pres_sel = m_present[sel];
-   wire        ro_sel   = m_ro[sel];
-   wire        ds_sel   = m_ds[sel];
-   wire  [4:0] spt_sel  = sel ? m_spt[9:5] : m_spt[4:0];
+   wire        pres_sel = d_present[sel];
+   wire        ro_sel   = d_ro[sel];
+   wire        ds_sel   = d_ds[sel];
+   wire  [4:0] spt_sel  = d_spt8[sel] ? 5'd8 : 5'd9;
 
    // head position of both drives (7 bits, stop at 85), side of the last command
    logic [6:0] trk [2];
@@ -189,40 +215,40 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic       sel_q;
    logic [4:0] settle;
    always_ff @(posedge clk) begin
+      if (act) begin
+         if (w9h) begin trk_q <= sd[17:11]; sel_q <= sd[18]; end
+         if (w5h) settle <= sd[43:39];
+      end else begin
       trk_q <= trk_sel;
       sel_q <= sel;
       if (rst)                                      settle <= 5'd0;
       else if (trk_sel != trk_q && sel == sel_q)    settle <= 5'd15;
       else if (msclk && settle != 5'd0)             settle <= settle - 5'd1;
+      end
    end
    wire trk_rec = recorded && settle == 5'd0;
 
-   // rotation: byte position 0..6249, index at 0 (4 ms), the sector block under the head (transmit.sv layout: 146 bytes of gap and IAM, then per sector 658 bytes)
-   logic [12:0] pos;
+   // rotation: the sector block under the head (transmit.sv layout: 146 bytes of gap and IAM, then per sector 658 bytes), counted in byte times from the start of a rotation (t_rot0);
+   // the index is t_idxw (a disk that turns). Not covered by the state port: it is time and starts again at the next t_rot0.
    logic  [1:0] ph;                                // 0 head gap, 1 sectors, 2 tail gap
    logic  [7:0] hcnt;
    logic  [3:0] blk;
    logic  [9:0] off;
    always_ff @(posedge clk) begin
-      if (rst) begin
-         pos <= '0; ph <= 2'd0; hcnt <= '0; blk <= '0; off <= '0;
+      if (t_rot0) begin
+         ph <= 2'd0; hcnt <= '0; blk <= '0; off <= '0;
       end else if (bt) begin
-         if (pos == 13'(BYTES_ROT - 1)) begin
-            pos <= '0; ph <= 2'd0; hcnt <= '0; blk <= '0; off <= '0;
-         end else begin
-            pos <= pos + 13'd1;
-            case (ph)
-               2'd0: if (hcnt == 8'd145) begin ph <= 2'd1; hcnt <= '0; off <= '0; blk <= '0; end else hcnt <= hcnt + 8'd1;
-               2'd1: if (off == 10'd657) begin
-                        off <= '0;
-                        if ({1'b0, blk} + 5'd1 >= spt_sel) ph <= 2'd2; else blk <= blk + 4'd1;
-                     end else off <= off + 10'd1;
-               default: ;
-            endcase
-         end
+         case (ph)
+            2'd0: if (hcnt == 8'd145) begin ph <= 2'd1; hcnt <= '0; off <= '0; blk <= '0; end else hcnt <= hcnt + 8'd1;
+            2'd1: if (off == 10'd657) begin
+                     off <= '0;
+                     if ({1'b0, blk} + 5'd1 >= spt_sel) ph <= 2'd2; else blk <= blk + 4'd1;
+                  end else off <= off + 10'd1;
+            default: ;
+         endcase
       end
    end
-   wire idx_lvl = rotate && pos < 13'd125;
+   wire idx_lvl = rotate && t_idxw;
    logic idx_q;
    always_ff @(posedge clk) idx_q <= idx_lvl;
    wire idx_ev = idx_lvl && !idx_q;
@@ -291,14 +317,16 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic       DETSECT;
    logic       nturns;                             // 0: first index not seen, 1: one turn done
    logic [14:0] bcnt;                              // bytes of the sector still to go (128 << N, at most 16384)
-   logic [8:0] sptr;                               // window pointer
-   logic       sovf;                               // past the 512 bytes of the window: zeros
-   logic       ld_done, ld_fail;                   // the window holds the sector / the load (or store) failed
+   logic [8:0] sptr;                               // window write pointer (write and format: the bytes go into the page by sptr; reads are addressed by the rotation)
+   logic       ld_done;                            // the page holds the sector wlba of drive wdrv (RD acknowledged)
+   logic       wdrv;
+   logic [11:0] wlba;
+   logic       wr_ok;                              // a WR was acknowledged: the page is ours to fill
+   logic [15:0] tcrc, ccrc;                        // tcrc: the CRC the track carries at the byte under the head; ccrc: the vendored controller's CRC over what it has read
    logic       skipsect, scancomp;
    logic [7:0] COMPDAT;
    logic       armed;                              // an ID search is running
    logic       seen_blk, blk_rec;                  // the block under the head is recorded / its ID mark has been seen from the start
-   logic       past60;
    logic [14:0] fcnt_l;
    logic [1:0] fq;
    logic [7:0] cntR, fR, fN;
@@ -310,7 +338,9 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    // TC: a pulse of the CPU, the line itself as the chip's pin
    logic sTC, TCen, TCclr;
    always_ff @(posedge clk) begin
-      if (rst) begin sTC <= 1'b0; TCen <= 1'b0; end
+      if (act) begin
+         if (w0h) begin sTC <= sd[19]; TCen <= sd[20]; end
+      end else if (rst) begin sTC <= 1'b0; TCen <= 1'b0; end
       else begin
          if (tc)         sTC <= 1'b1;
          else if (TCen)  sTC <= 1'b0;
@@ -323,7 +353,9 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic        hdld, hlrun;
    logic [10:0] hlcnt, hucnt;
    always_ff @(posedge clk) begin
-      if (rst) begin
+      if (act) begin
+         if (w4h) begin hdld <= sd[36]; hlrun <= sd[37]; hucnt <= sd[48:38]; hlcnt <= sd[59:49]; end
+      end else if (rst) begin
          hdld <= 1'b0; hlrun <= 1'b0; hlcnt <= '0; hucnt <= '0;
       end else begin
          if (xs == X_WSEEK && !hdld) begin
@@ -352,6 +384,10 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic        nr_run, notrdy, nrdstart;
    logic [10:0] nr_cnt;
    always_ff @(posedge clk) begin
+      if (act) begin
+         if (w8h) notrdy <= sd[28];
+         if (w5h) begin nr_run <= sd[44]; nr_cnt <= sd[55:45]; end
+      end else begin
       notrdy <= 1'b0;
       if (rst) begin nr_run <= 1'b0; nr_cnt <= '0; end
       else if (nrdstart) begin nr_run <= 1'b1; nr_cnt <= 11'd1599; end
@@ -361,6 +397,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
             if (nr_cnt != 11'd0) nr_cnt <= nr_cnt - 11'd1;
             else begin notrdy <= 1'b1; nr_run <= 1'b0; end
          end
+      end
       end
    end
 
@@ -373,11 +410,16 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire  end_execo = (end_exec && !resdrd) || end_execd;
    wire  resdhold  = resdstart || resdcnt != '0 || end_execd;
    always_ff @(posedge clk) begin
+      if (act) begin
+         if (w8h) end_execd <= sd[27];
+         if (w9h) resdcnt <= sd[$clog2(RESDLY+1)-1:0];
+      end else begin
       end_execd <= 1'b0;
       if (rst)                       resdcnt <= '0;
       else if (resdstart)            resdcnt <= ($clog2(RESDLY+1))'(RESDLY);
       else if (resdcnt == ($clog2(RESDLY+1))'(1)) begin resdcnt <= '0; end_execd <= 1'b1; end
       else if (resdcnt != '0)        resdcnt <= resdcnt - 1'b1;
+      end
    end
 
    // the seek engine (headseek + seekcont): units 0 and 1 step the selected drive; units 2 and 3 end in a seek error (N5)
@@ -406,11 +448,16 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    logic [4:0] sfc;
    logic       sft;
    always_ff @(posedge clk) begin
+      if (act) begin
+         if (w8h) sft <= sd[29];
+         if (w5h) sfc <= sd[38:34];
+      end else begin
       sft <= 1'b0;
       if (rst) sfc <= '0;
       else if (hmssft) begin
          if (sfc == 5'd0) begin sft <= 1'b1; sfc <= {1'b0, ~SRT}; end
          else sfc <= sfc - 5'd1;
+      end
       end
    end
    wire intbusy = mv_go || mv != 3'd0;
@@ -452,12 +499,12 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire  [7:0] MSR   = {sRQM && !resdhold, sDIO, sEXM, sCB, sDxB};
    assign fdc_dout   = !a[0] ? MSR : (RD_CMD ? RDDAT_CMD : RDDAT_DAT);
    assign busy       = hs_busy || datnum != 5'd0;
-   assign sb_addr    = sptr;
+   assign f_wa       = sptr;
 
    // the sector of the image under the head
    wire [7:0]  lba_x   = ds_sel ? {trk_sel, HD} : {1'b0, trk_sel};
-   wire [19:0] lba_trk = {9'd0, lba_x, 3'b000} + (spt_sel[0] ? {12'd0, lba_x} : 20'd0);   // spt is 8 or 9
-   wire [19:0] lba_cur = lba_trk + {16'd0, blk};
+   wire [11:0] lba_trk = {1'b0, lba_x, 3'b000} + (spt_sel[0] ? {4'd0, lba_x} : 12'd0);    // spt is 8 or 9
+   wire [11:0] lba_cur = lba_trk + {8'd0, blk};
    wire        lastsect = R == EOT && (!MT || HD);
 
    // the ID that passes under the head: C = track, H = side, R = slot + 1, N = 2
@@ -496,20 +543,122 @@ module msx_tcface #(parameter int sysCLK = 21477270)
    wire f_turn_hd   = turn_ev && nturns && ecommand == cmd_READID && MT && !HD;
    wire f_fmt_end   = is_fmt_cmd && busy_cmd && idx_ev && xs != X_WSEEK && (sOR || xs != X_WINDEX);
    wire f_nrdy      = busy_cmd && notrdy;
-   // the data CRC of a sector: good unless the load failed (READ A TRACK with N other than 2 reads past the data: bad, as the vendored chain)
-   wire crc_ok      = !ld_fail && !(ecommand == cmd_READATRACK && rat_len != 15'd512);
+   // the data CRC of a read: the controller's CRC over the A1 A1 A1 mark, the data mark, the bytes it has read and the two after them is zero (tc8566af.sv es_CRCdc: crczero)
+   wire crc_ok      = ccrc == 16'h0000;
 
    // finishing a command: ST0 fields, the pulse for the result phase
 `define TCF_FIN(IC) begin sHD <= HD; sUS <= US; sIC <= IC; sNR <= nrdy; sEC <= 1'b0; sSE <= 1'b0; end_exec <= 1'b1; xs <= X_IDLE; armed <= 1'b0; end
 
-   // sector window requests
-   logic        rq_pend, rq_wr, sbusy, in_wr;
-   logic [19:0] rq_lba;
-   logic        st_done;                           // the store of a write / format sector is complete
-   logic        fw_fill, fw_store, fw_do;          // format: image fill of the window, then the store
+   // sector port: one operation at a time, four phases (the sequencer sits at the end of the controller block)
+   typedef enum logic [1:0] {FS_IDLE, FS_REQ, FS_FALL} fs_t;
+   fs_t         fs;
+   logic        rq_pend;
+   logic  [1:0] rq_op;
+   logic [11:0] rq_lba;
+   logic        st_done;                           // the CM of a write / format sector is acknowledged
+   logic        fw_fill, fw_store, fw_do, fw_wait;  // format: WR of the sector, image fill of the page with D, then the CM
    logic  [7:0] fw_byte;
 
+   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
+   // The byte stream of the track under the head. A read of a sector does not end at its 512 bytes: the vendored controller counts 128 << N bytes of what the demodulator delivers and then
+   // two for the CRC, whatever they are. The bytes are those of transmit.sv, one per byte time, at the position of the rotation counters: the head gap (80 x 4E, 12 x 00, C2 C2 C2 FC, 50 x 4E),
+   // per sector 12 x 00, A1 A1 A1 FE, C H R N, CRC (2), 22 x 4E, 12 x 00, A1 A1 A1 FB, 512 data bytes, CRC (2), 84 x 4E, then 4E to the index. The demodulator hands over a mark (A1, C2) as a byte
+   // of its own, so every byte time is one byte. A byte of the data field comes from the page (f_ra by position), the CRC bytes from tcrc, which follows the bytes at their positions.
+   // The page holds one sector: while a read command streams and the next byte is a data byte of a sector the page does not hold, the rotation counters stand and the sector is fetched.
+   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
+   localparam logic [15:0] K_DAM = FDC_PKG::crc16(FDC_PKG::CRC_A1x3, 8'hFB);   // after A1 A1 A1 FB
+   wire        rec_cur  = trk_rec && rotate;                                    // the track under the head is recorded
+   wire        rec_blk  = off == 10'd0 ? rec_cur : blk_rec;
+   wire        in_data  = ph == 2'd1 && off >= 10'd60 && off <= 10'd571;
+   wire  [9:0] doff     = off - 10'd60;
+   assign f_ra = doff[8:0];
+   logic [7:0] sb_b;
+   always_comb begin
+      sb_b = 8'h4E;
+      case (ph)
+         2'd0: begin
+            if (hcnt >= 8'd80 && hcnt < 8'd92)       sb_b = 8'h00;
+            else if (rec_cur && hcnt >= 8'd92 && hcnt < 8'd95) sb_b = 8'hC2;
+            else if (rec_cur && hcnt == 8'd95)       sb_b = 8'hFC;
+         end
+         2'd1: if (rec_blk) begin
+            if (off < 10'd12)                        sb_b = 8'h00;
+            else if (off < 10'd15)                   sb_b = 8'hA1;
+            else if (off == 10'd15)                  sb_b = 8'hFE;
+            else if (off == 10'd16)                  sb_b = idC;
+            else if (off == 10'd17)                  sb_b = idH;
+            else if (off == 10'd18)                  sb_b = idR;
+            else if (off == 10'd19)                  sb_b = 8'd2;
+            else if (off == 10'd20)                  sb_b = tcrc[15:8];
+            else if (off == 10'd21)                  sb_b = tcrc[7:0];
+            else if (off >= 10'd44 && off < 10'd56)  sb_b = 8'h00;
+            else if (off >= 10'd56 && off < 10'd59)  sb_b = 8'hA1;
+            else if (off == 10'd59)                  sb_b = 8'hFB;
+            else if (off < 10'd572 && off >= 10'd60) sb_b = f_rq;
+            else if (off == 10'd572)                 sb_b = tcrc[15:8];
+            else if (off == 10'd573)                 sb_b = tcrc[7:0];
+         end
+         default: ;
+      endcase
+   end
+   // tcrc after the byte at the position: the ID field and the data field start their CRC at their first A1 (transmit.sv: b_crc_init at cnt 0 of IDAM_M / DAM_M)
+   logic [15:0] tcrc_n;
+   always_comb begin
+      tcrc_n = tcrc;
+      if (ph == 2'd1 && rec_blk) begin
+         if (off == 10'd12 || off == 10'd56)                                   tcrc_n = FDC_PKG::crc16(FDC_PKG::CRC_INIT, sb_b);
+         else if ((off >= 10'd13 && off <= 10'd19) || (off >= 10'd57 && off <= 10'd571)) tcrc_n = FDC_PKG::crc16(tcrc, sb_b);
+      end
+   end
+   // the byte time that delivers a byte of the stream: the controller's CRC and tcrc follow it
+`define TCF_TK begin ccrc <= FDC_PKG::crc16(ccrc, sb_b); tcrc <= tcrc_n; end
+
+   // the page is the sector under the head, the next one, or none of them
+   wire        rd_stream = xs == X_RWAIT || xs == X_RDATA || xs == X_RDATAW || xs == X_SDATAW || xs == X_RCRC0 || xs == X_RCRC1;
+   wire        win_ok    = ld_done && wdrv == sel && wlba == lba_cur;
+   wire  [3:0] ub        = (ph == 2'd1 && {1'b0, blk} + 5'd1 < spt_sel) ? blk + 4'd1 : 4'd0;           // the sector whose data comes next, once the data field of this one is past
+   wire [11:0] ulba      = lba_trk + {8'd0, ub};
+   wire        pf        = ((xs == X_RDATA) || (xs == X_RDATAW && bcnt > 15'd1)) && !(ph == 2'd1 && off <= 10'd571);
+   wire        dmd       = xs == X_RWAIT || (rd_stream && in_data);
+   wire        rd_need   = rec_cur && (dmd || pf);
+   wire [11:0] rd_tgt    = dmd ? lba_cur : ulba;
+   wire        rd_hold   = rd_stream && rec_cur && in_data && !win_ok;
+   wire        wr_hold   = xs == X_WWAIT && ph == 2'd1 && off == 10'd60 && !wr_ok;
+   assign pos_hold = rd_hold || wr_hold;
+   assign bt       = t_byte && !pos_hold;
+
    always_ff @(posedge clk) begin
+     if (act) begin
+      // state mode: every covered register holds; a write step takes its word (words 0x340-0x349)
+      if (w0h) begin
+         HD <= sd[21]; US <= sd[23:22]; SISUS <= sd[25:24]; MT <= sd[26]; MF <= sd[27]; SK <= sd[28]; ND <= sd[29]; RD_CMD <= sd[30]; sDIOc <= sd[31]; sDIOd <= sd[32]; sRQM <= sd[33];
+         datnum <= sd[38:34]; command <= sd[43:39]; ecommand <= sd[48:44]; sCBq <= sd[50:49]; sDxB <= sd[54:51]; DETSECT <= sd[55]; nturns <= sd[56]; SISclrd <= sd[57];
+      end
+      if (w1h) begin C <= sd[7:0]; H <= sd[15:8]; R <= sd[23:16]; N <= sd[31:24]; EOT <= sd[39:32]; GPL <= sd[47:40]; DTL <= sd[55:48]; SC <= sd[63:56]; end
+      if (w2h) begin
+         D <= sd[7:0]; SRT <= sd[11:8]; HUT <= sd[15:12]; HLT <= sd[22:16]; RDDAT_CMD <= sd[31:24]; RDDAT_DAT <= sd[39:32]; sisPCNl <= sd[47:40]; rxC <= sd[55:48]; rxR <= sd[63:56];
+      end
+      if (w3h) begin
+         sIC <= sd[1:0]; sUS <= sd[3:2]; sSE <= sd[4]; sEC <= sd[5]; sNR <= sd[6]; sHD <= sd[7]; sEN <= sd[8]; sDE <= sd[9]; sOR <= sd[10]; sND <= sd[11]; sNW <= sd[12]; sMA <= sd[13];
+         sCM <= sd[14]; sDD <= sd[15]; sWC <= sd[16]; sSH <= sd[17]; sMD <= sd[18];
+      end
+      if (w4h) begin trk[0] <= sd[6:0]; trk[1] <= sd[14:8]; pcn[0] <= sd[23:16]; pcn[1] <= sd[31:24]; end
+      if (w5h) begin
+         hs <= hs_t'(sd[2:0]); sk_inip <= sd[6:3]; sk_skp <= sd[10:7]; sk_run <= sd[11]; sk_unit <= sd[13:12]; sk_dest <= sd[21:14]; movedir <= sd[22]; curdir <= sd[23]; mv_go <= sd[24];
+         mv <= sd[27:25]; wset <= sd[32:28]; hs_busy <= sd[33];
+      end
+      if (w6h) begin
+         for (int i = 0; i < 4; i++) begin sk_destb[i] <= sd[8*i +: 8]; sqdrv[i] <= sd[32 + 2*i +: 2]; end
+         sqerr <= sd[43:40]; sqnr <= sd[47:44]; sqcnt <= sd[50:48]; sisvld <= sd[54:51];
+      end
+      if (w7h) for (int i = 0; i < 4; i++) begin sisst0[i] <= sd[8*i +: 8]; sispcn[i] <= sd[32 + 8*i +: 8]; end
+      if (w8h) begin
+         end_exec <= sd[5]; EXEC <= sd[6]; DxBclr <= sd[7]; SISclr <= sd[8]; TCclr <= sd[9]; nrdstart <= sd[10]; p_setC <= sd[11]; p_incC <= sd[12]; p_resH <= sd[13]; p_setH <= sd[14];
+         p_setR <= sd[15]; p_incR <= sd[16]; p_resR <= sd[17]; p_setN <= sd[18]; p_setHD <= sd[19]; p_resHD <= sd[20]; seek_req_ini <= sd[21]; seek_req_seek <= sd[22]; push <= sd[23];
+         push_err <= sd[24]; push_drv <= sd[26:25];
+      end
+      if (w9h) rxN <= sd[26:19];
+     end else begin
       // pulses
       end_exec <= 1'b0;
       EXEC     <= 1'b0;
@@ -520,7 +669,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
       p_setC <= 1'b0; p_incC <= 1'b0; p_resH <= 1'b0; p_setH <= 1'b0; p_setR <= 1'b0; p_incR <= 1'b0; p_resR <= 1'b0; p_setN <= 1'b0; p_setHD <= 1'b0; p_resHD <= 1'b0;
       seek_req_ini <= 1'b0; seek_req_seek <= 1'b0;
       push <= 1'b0; push_err <= 1'b0; push_drv <= 2'd0;
-      sb_req <= 1'b0; sb_we <= 1'b0;
+      f_we <= 1'b0;
 
       if (rst) begin
          command <= '0; ecommand <= '0; datnum <= '0;
@@ -534,8 +683,8 @@ module msx_tcface #(parameter int sysCLK = 21477270)
          sCM <= 1'b0; sDD <= 1'b0; sWC <= 1'b0; sSH <= 1'b0; sMD <= 1'b0;
          xs <= X_IDLE; armed <= 1'b0; nturns <= 1'b0; DETSECT <= 1'b0;
          rxC <= '0; rxH <= '0; rxR <= '0; rxN <= '0;
-         bcnt <= '0; sptr <= '0; sovf <= 1'b0; ld_done <= 1'b0; ld_fail <= 1'b0; skipsect <= 1'b0; scancomp <= 1'b0; COMPDAT <= '0;
-         seen_blk <= 1'b0; blk_rec <= 1'b0; past60 <= 1'b0;
+         bcnt <= '0; sptr <= '0; ld_done <= 1'b0; wdrv <= 1'b0; wlba <= '0; wr_ok <= 1'b0; tcrc <= '0; ccrc <= '0; skipsect <= 1'b0; scancomp <= 1'b0; COMPDAT <= '0;
+         seen_blk <= 1'b0; blk_rec <= 1'b0;
          fcnt_l <= '0; fq <= '0; cntR <= '0; fR <= '0; fN <= '0; gcnt <= '0;
          sDxB <= '0; SISclrd <= 1'b0; sCBq <= 2'b11;
          hs <= H_IDLE; sk_inip <= '0; sk_skp <= '0; sk_run <= 1'b0; sk_unit <= '0; sk_dest <= '0;
@@ -544,9 +693,9 @@ module msx_tcface #(parameter int sysCLK = 21477270)
          movedir <= 1'b1; curdir <= 1'b0; mv_go <= 1'b0; mv <= 3'd0; wset <= '0; hs_busy <= 1'b0;
          trk[0] <= '0; trk[1] <= '0;
          sqerr <= '0; sqnr <= '0; sqcnt <= '0; sisvld <= '0;
-         rq_pend <= 1'b0; rq_wr <= 1'b0; rq_lba <= '0; sbusy <= 1'b0; in_wr <= 1'b0; st_done <= 1'b0;
-         fw_fill <= 1'b0; fw_store <= 1'b0; fw_byte <= '0; fw_do <= 1'b0;
-         sb_wr <= 1'b0; sb_drv <= 1'b0; sb_lba <= '0; sb_wdata <= '0;
+         rq_pend <= 1'b0; rq_op <= '0; rq_lba <= '0; fs <= FS_IDLE; st_done <= 1'b0;
+         fw_fill <= 1'b0; fw_store <= 1'b0; fw_byte <= '0; fw_do <= 1'b0; fw_wait <= 1'b0;
+         f_req <= 1'b0; f_op <= '0; f_drv <= 1'b0; f_lba <= '0; f_wd <= '0;
       end else begin
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
          // registers set by the pulses of the execution
@@ -836,45 +985,64 @@ module msx_tcface #(parameter int sysCLK = 21477270)
          end
 
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
-         // sector window: requests, the end of a transfer
+         // the sector port: a read the stream needs, then the sequencer (RD / WR / CM, levels, four phases)
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
-         if (rq_pend && !sbusy) begin
-            sb_req  <= 1'b1;
-            sb_wr   <= rq_wr;
-            sb_drv  <= sel;
-            sb_lba  <= rq_lba;
-            sbusy   <= 1'b1;
-            in_wr   <= rq_wr;
-            rq_pend <= 1'b0;
-            if (!rq_wr) begin ld_done <= 1'b0; ld_fail <= 1'b0; end
+         if (rd_need && !(ld_done && wdrv == sel && wlba == rd_tgt) && !rq_pend && fs == FS_IDLE) begin
+            rq_pend <= 1'b1; rq_op <= 2'd0; rq_lba <= rd_tgt;
          end
-         if (sb_done && sbusy) begin
-            sbusy <= 1'b0;
-            if (in_wr) st_done <= 1'b1; else ld_done <= 1'b1;
-            if (sb_err) ld_fail <= 1'b1;
-         end
-         if (sb_we) sptr <= sptr + 9'd1;
+         if (m_changed != 2'b00) ld_done <= 1'b0;                  // a mount event: the page is not the image any more
+         case (fs)
+            FS_IDLE: if (rq_pend) begin
+               f_req <= 1'b1; f_op <= rq_op; f_drv <= sel; f_lba <= rq_lba;
+               rq_pend <= 1'b0;
+               fs <= FS_REQ;
+               if (rq_op != 2'd2) begin ld_done <= 1'b0; wdrv <= sel; wlba <= rq_lba; end
+               if (rq_op == 2'd1) wr_ok <= 1'b0;
+               if (rq_op == 2'd2) st_done <= 1'b0;
+            end
+            FS_REQ: begin
+               if (f_ack) begin
+                  f_req <= 1'b0; fs <= FS_FALL;
+                  case (f_op)
+                     2'd0: ld_done <= m_changed == 2'b00;
+                     2'd1: wr_ok <= 1'b1;
+                     default: st_done <= 1'b1;
+                  endcase
+               end else if (xs == X_IDLE && f_op == 2'd0) begin      // the command is over: a read nobody waits for is dropped (it cancels)
+                  f_req <= 1'b0; fs <= FS_FALL;
+               end
+            end
+            default: if (!f_ack) fs <= FS_IDLE;
+         endcase
+         if (f_we) sptr <= sptr + 9'd1;
 
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
-         // the format's image fill (after a sector's body): the window gets D, then it is stored
+         // the format's image fill (after a sector's body): WR of the sector, the page gets D, then CM
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
          if (fw_do) begin
             fw_do   <= 1'b0;
-            fw_fill <= 1'b1;
-            sptr    <= '0;
+            fw_wait <= 1'b1;
+            rq_pend <= 1'b1; rq_op <= 2'd1; rq_lba <= lba_trk + {4'd0, fR} - 12'd1;
+            wr_ok   <= 1'b0;
+         end else if (fw_wait) begin
+            if (wr_ok && fs == FS_IDLE && !rq_pend) begin
+               fw_wait <= 1'b0;
+               fw_fill <= 1'b1;
+               sptr    <= '0;
+            end
          end else if (fw_fill) begin
-            sb_we    <= 1'b1;
-            sb_wdata <= fw_byte;
-            if (sptr == 9'd511 && sb_we) begin
+            f_we    <= 1'b1;
+            f_wd    <= fw_byte;
+            if (sptr == 9'd511 && f_we) begin
                fw_fill  <= 1'b0;
-               sb_we    <= 1'b0;
+               f_we     <= 1'b0;
                fw_store <= 1'b1;
             end
-         end else if (fw_store && !rq_pend && !sbusy) begin
+         end else if (fw_store && !rq_pend && fs == FS_IDLE) begin
             fw_store <= 1'b0;
             rq_pend  <= 1'b1;
-            rq_wr    <= 1'b1;
-            rq_lba   <= lba_trk + {16'd0, fR[3:0]} - 20'd1;
+            rq_op    <= 2'd2;
+            rq_lba   <= lba_trk + {4'd0, fR} - 12'd1;
             st_done  <= 1'b0;
          end
 
@@ -885,10 +1053,8 @@ module msx_tcface #(parameter int sysCLK = 21477270)
             if (off == 10'd0)  begin blk_rec <= trk_rec && rotate; seen_blk <= 1'b0; end
             if (off == 10'd12) seen_blk <= armed && MF && blk_rec && rotate;
             if (off == 10'd22) seen_blk <= 1'b0;
-            if (off == 10'd60) past60 <= 1'b1;
          end
          if (bt && ph != 2'd1) seen_blk <= 1'b0;
-         if (idx_ev) past60 <= 1'b0;
 
          // ---------------------------------------------------------------------------------------------------------------------------------------------------
          // execution
@@ -906,7 +1072,6 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                ecommand <= command;
                nturns <= 1'b0;
                armed <= 1'b0;
-               past60 <= 1'b0;
                case (command)
                   cmd_READDATA, cmd_READDELETEDDATA, cmd_WRITEDATA, cmd_WRITEDELETEDDATA, cmd_READATRACK, cmd_READID,
                   cmd_SCANEQUAL, cmd_SCANLOWEQUAL, cmd_SCANHIGHEQUAL: xs <= X_WSEEK;
@@ -975,45 +1140,42 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                         nturns <= 1'b0;
                         armed <= 1'b0;
                         TCclr <= 1'b1;
-                        past60 <= 1'b0;
-                        sptr <= '0; sovf <= 1'b0;
+                        sptr <= '0;
+                        tcrc <= K_DAM; ccrc <= K_DAM;
                         bcnt <= (ecommand == cmd_READATRACK) ? rat_len : 15'd512;
                         if (is_wr_cmd) begin
+                           rq_pend <= 1'b1; rq_op <= 2'd1; rq_lba <= lba_cur; wr_ok <= 1'b0;   // WR: the page for the sector this command overwrites
                            xs <= X_WWAIT;
                         end else begin
                            if (ecommand == cmd_READDELETEDDATA) sCM <= 1'b1;   // the image holds normal data marks only
                            if (ecommand == cmd_READDELETEDDATA && SK) begin
                               skipsect <= 1'b1;                 // SK: the sector with the other mark is skipped
                               xs <= X_RPOST;
-                           end else begin
-                              rq_pend <= 1'b1; rq_wr <= 1'b0; rq_lba <= lba_cur; ld_done <= 1'b0; ld_fail <= 1'b0;
-                              xs <= X_RWAIT;
-                           end
+                           end else xs <= X_RWAIT;               // the page is fetched by the stream's rule (rd_need)
                         end
                      end else if (idC != C) sWC <= 1'b1;
                   end
                   // ---- read and scan stream
                   X_RWAIT: begin
-                     if (bt && ld_done && (past60 || (ph == 2'd1 && off == 10'd60))) begin
-                        sptr <= sptr + 9'd1;
+                     if (bt && ph == 2'd1 && off == 10'd60) begin
+                        `TCF_TK
                         if (is_scan_cmd) begin
-                           COMPDAT <= sb_rdata; sDIOd <= 1'b0; sRQM <= 1'b1; scancomp <= 1'b0; xs <= X_SDATAW;
+                           COMPDAT <= sb_b; sDIOd <= 1'b0; sRQM <= 1'b1; scancomp <= 1'b0; xs <= X_SDATAW;
                         end else begin
                            if (!sOR && !TCen) begin
-                              RDDAT_DAT <= sb_rdata; sDIOd <= 1'b1; sRQM <= 1'b1;
+                              RDDAT_DAT <= sb_b; sDIOd <= 1'b1; sRQM <= 1'b1;
                            end
                            xs <= X_RDATAW;
                         end
                      end
                   end
                   X_RDATA: if (bt) begin
-                     sptr <= sptr + 9'd1;
-                     if (sptr == 9'd511) sovf <= 1'b1;
+                     `TCF_TK
                      if (is_scan_cmd) begin
-                        COMPDAT <= sb_rdata; sDIOd <= 1'b0; sRQM <= 1'b1; xs <= X_SDATAW;
+                        COMPDAT <= sb_b; sDIOd <= 1'b0; sRQM <= 1'b1; xs <= X_SDATAW;
                      end else begin
                         if (!sOR && !TCen) begin
-                           RDDAT_DAT <= sovf ? 8'h00 : sb_rdata; sDIOd <= 1'b1; sRQM <= 1'b1;
+                           RDDAT_DAT <= sb_b; sDIOd <= 1'b1; sRQM <= 1'b1;
                         end
                         xs <= X_RDATAW;
                      end
@@ -1024,6 +1186,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                         if (bcnt > 15'd1) begin bcnt <= bcnt - 15'd1; xs <= X_RDATA; end
                         else xs <= X_RCRC0;
                      end else if (bt) begin                       // the next byte came while this one was not taken
+                        `TCF_TK
                         sOR <= 1'b1; sRQM <= 1'b0;
                         if (bcnt > 15'd2) begin bcnt <= bcnt - 15'd2; xs <= X_RDATA; end
                         else if (bcnt == 15'd2) xs <= X_RCRC0;
@@ -1050,14 +1213,16 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                      end
                   end
                   X_RCRC0: if (bt) begin
+                     `TCF_TK
                      if (is_scan_cmd) sSH <= !scancomp;
                      xs <= X_RCRC1;
                   end
-                  X_RCRC1: if (bt) xs <= X_RPOST;
+                  X_RCRC1: if (bt) begin `TCF_TK xs <= X_RPOST; end
                   X_RPOST: begin
                      // end of a sector of a read, read a track, scan
-                     if (crc_ok || skipsect) begin
+                     if (crc_ok || ecommand == cmd_READATRACK || skipsect) begin     // READ A TRACK goes on after a data CRC error, DE DD reported (es_CRCdc)
                         skipsect <= 1'b0;
+                        if (ecommand == cmd_READATRACK && !crc_ok) begin sDE <= 1'b1; sDD <= 1'b1; end
                         if (R != EOT) p_incR <= 1'b1;
                         else if (MT) begin
                            if (!HD) begin p_resR <= 1'b1; p_setH <= 1'b1; p_setHD <= 1'b1; end
@@ -1081,35 +1246,24 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                            xs <= X_SEARCH; armed <= 1'b1;
                         end
                      end else begin
-                        // READ A TRACK goes on after a data CRC error, DE DD reported; any other command ends
                         sDE <= 1'b1; sDD <= 1'b1;
-                        if (ecommand == cmd_READATRACK && !ld_fail) begin
-                           if (R != EOT) p_incR <= 1'b1;
-                           else begin p_resR <= 1'b1; p_incC <= 1'b1; end
-                           if (TCen) begin `TCF_FIN(2'b00) end
-                           else if (lastsect) begin
-                              p_resR <= 1'b0; p_resH <= 1'b0; p_incC <= 1'b0; sEN <= 1'b1;
-                              `TCF_FIN(2'b01)
-                           end else begin nturns <= 1'b0; xs <= X_SEARCH; armed <= 1'b1; end
-                        end else begin
-                           `TCF_FIN(2'b01)
-                        end
+                        `TCF_FIN(2'b01)
                      end
                   end
                   // ---- write stream
-                  X_WWAIT: if (bt && (past60 || (ph == 2'd1 && off == 10'd60))) begin
+                  X_WWAIT: if (bt && ph == 2'd1 && off == 10'd60) begin
                      sRQM <= 1'b1; sDIOd <= 1'b0; TCclr <= 1'b1;
                      xs <= X_WDATA;
                   end
                   X_WDATA: begin
                      if (wr_ev) begin
                         sRQM <= 1'b0;
-                        sb_we <= 1'b1; sb_wdata <= wrdat;
+                        f_we <= 1'b1; f_wd <= wrdat;
                         if (bcnt > 15'd1) begin bcnt <= bcnt - 15'd1; xs <= X_WDATAW; end
                         else xs <= X_WCRC0;
                      end else if (bt) begin                       // the CPU did not answer within a byte: underrun, zeros
                         sOR <= 1'b1; sRQM <= 1'b0;
-                        sb_we <= 1'b1; sb_wdata <= 8'h00;
+                        f_we <= 1'b1; f_wd <= 8'h00;
                         if (bcnt > 15'd1) begin bcnt <= bcnt - 15'd1; xs <= X_WDATAW; end
                         else xs <= X_WCRC0;
                      end
@@ -1120,13 +1274,13 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                         xs <= X_WDATA;
                      end else begin
                         sRQM <= 1'b0;
-                        sb_we <= 1'b1; sb_wdata <= 8'h00;
+                        f_we <= 1'b1; f_wd <= 8'h00;
                         if (bcnt > 15'd1) bcnt <= bcnt - 15'd1;
                         else xs <= X_WCRC0;
                      end
                   end
                   X_WCRC0: if (bt) begin
-                     rq_pend <= 1'b1; rq_wr <= 1'b1; rq_lba <= lba_cur; st_done <= 1'b0;   // the window is complete: store it
+                     rq_pend <= 1'b1; rq_op <= 2'd2; rq_lba <= lba_cur; st_done <= 1'b0;   // the page is complete: CM
                      xs <= X_WCRC1;
                   end
                   X_WCRC1: if (bt) xs <= X_WGAP;
@@ -1143,8 +1297,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                            if (!HD) begin p_resR <= 1'b1; p_setH <= 1'b1; p_setHD <= 1'b1; end
                            else     begin p_resR <= 1'b1; p_resH <= 1'b1; p_resHD <= 1'b1; p_incC <= 1'b1; end
                         end else begin p_resR <= 1'b1; p_incC <= 1'b1; end
-                        if (ld_fail) begin sNW <= 1'b1; `TCF_FIN(2'b01) end
-                        else if (sOR) begin
+                        if (sOR) begin
                            `TCF_FIN(2'b01)
                         end else if (TCen) begin
                            `TCF_FIN(2'b00)
@@ -1186,7 +1339,7 @@ module msx_tcface #(parameter int sysCLK = 21477270)
                   end
                   X_FBODY: if (bt) begin
                      if (fcnt_l > 15'd1) fcnt_l <= fcnt_l - 15'd1;
-                     else if (!fw_do && !fw_fill && !fw_store && !rq_pend && !sbusy) begin
+                     else if (!fw_do && !fw_wait && !fw_fill && !fw_store && !rq_pend && fs == FS_IDLE) begin
                         if (fN == 8'd2 && fR != 8'd0 && fR <= {3'd0, spt_sel} && recorded && rotate) begin
                            fw_do <= 1'b1; fw_byte <= D;
                         end
@@ -1203,7 +1356,58 @@ module msx_tcface #(parameter int sysCLK = 21477270)
             end
          end
       end
+     end
    end
 `undef TCF_FIN
+`undef TCF_TK
+
+   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
+   // State port (docs/specs/msx-savestate.md, words 0x340-0x34F; 0x37F is the status). Covered: the controller's registers of the command, execution status and result phase, the data
+   // register strobes, the drive (head positions, spin-up, settle, head load / unload, not ready, the step clock), the seek engine and the Sense Interrupt queue, ctl0, bank, tc, dskchg.
+   // NOT covered: the execution state `xs` and what only it uses (bcnt, the page tracking, the sector port sequencer, the format's counters, the rotation counters): under act `xs` holds,
+   // so a state restored over the freshly loaded machine starts with the execution idle. A command in flight at the stop is therefore lost: word 0x37F b0 says whether one runs
+   // (the app asks before it saves, and a restore of such a state is not exact); a seek in flight is covered.
+   // ------------------------------------------------------------------------------------------------------------------------------------------------------------
+   logic [63:0] w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, wst;
+   always_comb begin
+      w0 = '0; w1 = '0; w2 = '0; w3 = '0; w4 = '0; w5 = '0; w6 = '0; w7 = '0; w8 = '0; w9 = '0; wst = '0;
+      w0[7:0] = ctl0; w0[15:8] = bank; w0[16] = tc; w0[18:17] = dskchg; w0[19] = sTC; w0[20] = TCen; w0[21] = HD; w0[23:22] = US; w0[25:24] = SISUS; w0[26] = MT; w0[27] = MF;
+      w0[28] = SK; w0[29] = ND; w0[30] = RD_CMD; w0[31] = sDIOc; w0[32] = sDIOd; w0[33] = sRQM; w0[38:34] = datnum; w0[43:39] = command; w0[48:44] = ecommand; w0[50:49] = sCBq;
+      w0[54:51] = sDxB; w0[55] = DETSECT; w0[56] = nturns; w0[57] = SISclrd;
+      w1 = {SC, DTL, GPL, EOT, N, R, H, C};
+      w2[7:0] = D; w2[11:8] = SRT; w2[15:12] = HUT; w2[22:16] = HLT; w2[31:24] = RDDAT_CMD; w2[39:32] = RDDAT_DAT; w2[47:40] = sisPCNl; w2[55:48] = rxC; w2[63:56] = rxR;
+      w3[1:0] = sIC; w3[3:2] = sUS; w3[4] = sSE; w3[5] = sEC; w3[6] = sNR; w3[7] = sHD; w3[8] = sEN; w3[9] = sDE; w3[10] = sOR; w3[11] = sND; w3[12] = sNW; w3[13] = sMA; w3[14] = sCM;
+      w3[15] = sDD; w3[16] = sWC; w3[17] = sSH; w3[18] = sMD;
+      w4[6:0] = trk[0]; w4[14:8] = trk[1]; w4[23:16] = pcn[0]; w4[31:24] = pcn[1]; w4[33:32] = spin[0]; w4[35:34] = spin[1]; w4[36] = hdld; w4[37] = hlrun; w4[48:38] = hucnt; w4[59:49] = hlcnt;
+      w5[2:0] = hs; w5[6:3] = sk_inip; w5[10:7] = sk_skp; w5[11] = sk_run; w5[13:12] = sk_unit; w5[21:14] = sk_dest; w5[22] = movedir; w5[23] = curdir; w5[24] = mv_go; w5[27:25] = mv;
+      w5[32:28] = wset; w5[33] = hs_busy; w5[38:34] = sfc; w5[43:39] = settle; w5[44] = nr_run; w5[55:45] = nr_cnt;
+      for (int i = 0; i < 4; i++) begin
+         w6[8*i +: 8] = sk_destb[i]; w6[32 + 2*i +: 2] = sqdrv[i];
+         w7[8*i +: 8] = sisst0[i]; w7[32 + 8*i +: 8] = sispcn[i];
+      end
+      w6[43:40] = sqerr; w6[47:44] = sqnr; w6[50:48] = sqcnt; w6[54:51] = sisvld;
+      w8[0] = wr_ev; w8[1] = rd_ev; w8[2] = iowr_q; w8[3] = iord_q; w8[4] = rd_7ff1_q; w8[5] = end_exec; w8[6] = EXEC; w8[7] = DxBclr; w8[8] = SISclr; w8[9] = TCclr; w8[10] = nrdstart;
+      w8[11] = p_setC; w8[12] = p_incC; w8[13] = p_resH; w8[14] = p_setH; w8[15] = p_setR; w8[16] = p_incR; w8[17] = p_resR; w8[18] = p_setN; w8[19] = p_setHD; w8[20] = p_resHD;
+      w8[21] = seek_req_ini; w8[22] = seek_req_seek; w8[23] = push; w8[24] = push_err; w8[26:25] = push_drv; w8[27] = end_execd; w8[28] = notrdy; w8[29] = sft; w8[37:30] = wrdat;
+      w9[$clog2(RESDLY+1)-1:0] = resdcnt; w9[17:11] = trk_q; w9[18] = sel_q; w9[26:19] = rxN;
+      wst[0] = xs != X_IDLE || resdhold;            // a command runs (or its result is held back): a save of this state loses the execution
+      wst[1] = hs_busy || sk_run;                   // a seek runs (covered)
+      wst[2] = datnum != 5'd0;                      // a command or result phase is open (covered)
+      SaveStateBus_Dout = '0;
+      case (SaveStateBus_Adr)
+         10'h340: SaveStateBus_Dout = w0;
+         10'h341: SaveStateBus_Dout = w1;
+         10'h342: SaveStateBus_Dout = w2;
+         10'h343: SaveStateBus_Dout = w3;
+         10'h344: SaveStateBus_Dout = w4;
+         10'h345: SaveStateBus_Dout = w5;
+         10'h346: SaveStateBus_Dout = w6;
+         10'h347: SaveStateBus_Dout = w7;
+         10'h348: SaveStateBus_Dout = w8;
+         10'h349: SaveStateBus_Dout = w9;
+         10'h37F: SaveStateBus_Dout = wst;
+         default: ;
+      endcase
+   end
 
 endmodule
