@@ -103,7 +103,7 @@ rtl/patched/tc8566af.sv  <-  vendor rtl/peripheral/FDC/TC8566AF/tc8566af.sv
 rtl/patched/transmit.sv  <-  vendor rtl/peripheral/FDD/transmit.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/transmit.sv.diff
 rtl/patched/tv80.sv  <-  vendor rtl/peripheral/CPU/tv80.sv
-    output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs, 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
+    output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
 rtl/patched/tv80_mcode.sv  <-  vendor rtl/peripheral/CPU/tv80_mcode.sv
     the 44 outputs declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_mcode.sv.diff
 rtl/patched/tv80_reg.sv  <-  vendor rtl/peripheral/CPU/tv80_reg.sv

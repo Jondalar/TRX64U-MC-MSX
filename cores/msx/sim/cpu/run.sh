@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # WP5 (docs/specs/msx-architecture.md 6.5.2, 9): the patched CPU against the vendored one, every clock.
-#   ref   the vendored TV80a, TV80, TV80_mcode, TV80_Reg (R800_MULU 1, as msx_cpu instantiates it)
+#   ref   the vendored TV80a, TV80, TV80_mcode, TV80_Reg (R800_MULU 1, as msx_cpu instantiates it), TV80 with the X/Y correction of IN r,(C), LD A,I, LD A,R (ref_fix.py)
 #   n1    the patched tv80.sv and tv80_reg.sv (N1 fixed: the register file as a RAM, a second RAM set for the M1 copy), R800_MULU 1
 #   n1n2  the same with R800_MULU 0 (N2; msx_cpu ties R800_mode to 0, the bench does too)
 #   ctl   the control: n1 with the M1 copy tied to 0 (what the lever run measured: DOR = '0); it must NOT equal ref
@@ -42,7 +42,8 @@ build() {   # build <name> <MULU> <files...>
   verilator --binary --timing -sv --top-module tb -GMULU="$mulu" -Wno-fatal -Wno-lint -Wno-style -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN -Wno-PINMISSING \
     --Mdir "$W/$name" -o "sim_$name" "$@" "$HERE/tb_cpu.sv" > "$W/$name.build.log" 2>&1 || { tail -20 "$W/$name.build.log"; bad "verilator build of $name"; return 1; }
 }
-build ref  1 "$V/tv80a.sv" "$V/tv80_alu.sv" "$V/tv80.sv" "$V/tv80_mcode.sv" "$V/tv80_reg.sv" || exit 1
+mkdir -p "$W/reffix"; python3 -I "$HERE/ref_fix.py" "$V/tv80.sv" "$W/reffix/tv80.sv" || exit 2
+build ref  1 "$V/tv80a.sv" "$V/tv80_alu.sv" "$W/reffix/tv80.sv" "$V/tv80_mcode.sv" "$V/tv80_reg.sv" || exit 1
 build n1   1 "$V/tv80a.sv" "$V/tv80_alu.sv" "$P/tv80.sv" "$P/tv80_mcode.sv" "$P/tv80_reg.sv" || exit 1
 build n1n2 0 "$V/tv80a.sv" "$V/tv80_alu.sv" "$P/tv80.sv" "$P/tv80_mcode.sv" "$P/tv80_reg.sv" || exit 1
 build ctl  1 "$V/tv80a.sv" "$V/tv80_alu.sv" "$P/tv80.sv" "$P/tv80_mcode.sv" "$W/ctl/tv80_reg.sv" || exit 1

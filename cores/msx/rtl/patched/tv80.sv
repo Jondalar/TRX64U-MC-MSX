@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; see tv80.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800); see tv80.sv.diff
 //
 // Z80 compatible microprocessor core
 //
@@ -622,6 +622,7 @@ module TV80#( parameter Mode      = 0,
                                 F[Flag_H] <= '0;                        // Added by t.hara, 2022/Nov/05th
                                 F[Flag_S] <= I[7];                      // Added by t.hara, 2022/Nov/05th
                                 F[Flag_Z] <= I == 8'd0;                 // Added by t.hara, 2022/Nov/05th
+                                if (~R800_mode) begin F[Flag_X] <= I[3]; F[Flag_Y] <= I[5]; end   // Z80: X and Y of the result (openMSX ld_a_IR ZSXY)
                             end
                             2'b01: begin
                                 ACC <= R;
@@ -630,6 +631,7 @@ module TV80#( parameter Mode      = 0,
                                 F[Flag_H] <= '0;                        // Added by t.hara, 2022/Nov/05th
                                 F[Flag_S] <= R[7];                      // Added by t.hara, 2022/Nov/05th
                                 F[Flag_Z] <= R == 8'd0;                 // Added by t.hara, 2022/Nov/05th
+                                if (~R800_mode) begin F[Flag_X] <= R[3]; F[Flag_Y] <= R[5]; end
                             end
                             2'b10: I <= ACC;
                             default: R <= ACC;
@@ -656,6 +658,7 @@ module TV80#( parameter Mode      = 0,
                     F[Flag_Z] <= DI_Reg == 8'd0;
                     F[Flag_S] <= DI_Reg[7];
                     F[Flag_P] <= ~(^DI_Reg);
+                    if (~R800_mode) begin F[Flag_X] <= DI_Reg[3]; F[Flag_Y] <= DI_Reg[5]; end   // Z80: ZSPXY of the byte (openMSX in_R_c)
                 end
 
                 if (T_Res && I_MULU) begin                                      // R800 MULUB / MULUW flags (openMSX)
