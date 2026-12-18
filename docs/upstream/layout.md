@@ -59,7 +59,7 @@ relative to `cores/<id>/`), read after `layer2_<id>.v`; a core's `sim/` is not s
 
 | Block | Stage path | What it is |
 |---|---|---|
-| `host` | `host/` | the host top, HDMI, the A/V port, DDR2, the RISC-V system, USB, network, buttons, the ICAP loader, the pins |
+| `host` | `host/` | the host top, HDMI, the A/V port, DDR2, the RISC-V system and its boot ROM (the core's), USB, network, buttons, the ICAP loader, the pins |
 | `common` | `cores/common/` | the TRX register files, the IEC bus, the drive the host's system instantiates, the A/V port encoder |
 | `gideon` | `vendor/gideon/` | the parts of Gideon's 1541ultimate tree the host reads |
 | `icepi` | `vendor/icepi/` | the third-party files the host reads |
@@ -71,6 +71,13 @@ the example are not blocks: they are the example's own files, `cores/example/rtl
 ([example-core.md](example-core.md), [core-guide.md](core-guide.md)). Until v0.1.2 they were `blocks/ddt/` ([updates.md](updates.md)).
 
 `tools/build_core.sh` builds the stage in MultiCore's shape, so the copied files keep their relative paths and need no edit.
+
+**The boot ROM.** `blocks/host/bootrom_pkg.vhd` is MultiCore's ROM for a large core, `host/bootrom_core_pkg.vhd` (T320), under the name the
+host's VHDL list reads (`bootrom_core_pkg.vhd=bootrom_pkg.vhd` in `tools/sync_manifest.toml`). MultiCore's `host/bootrom_pkg.vhd` is the host's ROM
+with the fast start. In a core it finds the marker that the host's fast start leaves in DDR2, clears the boot magic and waits for JTAG. The core
+then starts with `Core program` = `SD card` and stays black with `Flash` (MultiCore #392). A fork made before this sync has the host's ROM: merge the
+tag that has the sync ([updates.md](updates.md)). Until that merge, put the core's ROM in `cores/<id>/override/host/bootrom_pkg.vhd`, and delete the
+override after the merge. The two ROMs are described in [the MultiCore guide](multicore/core-guide.md), section 5.
 
 ## Overrides (D6)
 

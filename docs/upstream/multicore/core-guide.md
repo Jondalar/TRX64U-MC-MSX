@@ -177,7 +177,7 @@ A core does not see the board. It sees the contract. The host files of the core'
   the status-register lock over 0x000000-0x3FFFFF before it starts a large core, but only when the F8 setting *Protect Flash from updates* is on (default
   off, T152 D9; `host/app/lib/flashlock.h`). A lock that does not read back refuses the start.
 
-## 5. The flat build, the host copy, pack, start
+## 5. The flat build, the host copy, pack, start, boot ROM
 
 ### The flat build
 
@@ -249,6 +249,24 @@ from the SD card (T297 D14). The setting `[Start] Core program` decides the rest
   bitstream by IPROG with `WBSTAR` = the file's flash address.
 - `Flash`: the bitstream and the application go to the flash. The host arms a one-shot fast-start record, and the ESP32 cycles the power (T290, T297 D8).
   When the record cannot be armed or the power cycle does not go out, the start goes on by IPROG.
+
+### The boot ROM
+
+`host/bootrom/bootrom.c` gives two ROMs (T320, `tools/build_bootrom.sh`, switch `TRX_FASTSTART`):
+
+- `host/bootrom_pkg.vhd` is the host's ROM. At power-on it reads the fast-start record. With an unused one-shot it copies the core's application to
+  DDR2, writes the marker `FTST` (DDR2 0xFF40) and the boot magic (0xFFFC), and starts the core's bitstream by IPROG. When it finds that marker at its
+  own start, it takes it as a fall-back (the core's bitstream did not configure): it clears the boot magic and starts the host application.
+- `host/bootrom_core_pkg.vhd` is the core's ROM. It has no fast start and no marker rule. It waits for the DDR2 calibration, then takes the boot magic
+  on both ways: `Flash` (the marker is in DDR2) and `SD card` (no marker). It takes JTAG loads and the requests of `tools/trxdbg.sh boot`. It starts
+  the host application from the flash only when the flash bitstream has the running bitstream's build stamp, and a core's stamp is its own.
+
+A large core must have the core's ROM as its `bootrom_pkg.vhd`. With the host's ROM, the core finds the marker of the host's fast start, clears the
+boot magic and waits for JTAG. The core then starts with `Core program` = `SD card` and stays black with `Flash` (#392). The example's sync copies
+`host/bootrom_core_pkg.vhd` as `blocks/host/bootrom_pkg.vhd`. A fork made before that sync has the host's ROM: it merges the example's tag that has
+the sync, or it puts `host/bootrom_core_pkg.vhd` in `cores/<id>/override/host/bootrom_pkg.vhd` until that merge. The large cores of this tree keep
+their copies (`cores/<id>/mono/host/bootrom_pkg.vhd`). These are ROMs from before T290, without the fast start. The copy of `cores/vc20` is
+byte-identical to `host/bootrom_core_pkg.vhd`.
 
 ## 6. What can be taken over
 

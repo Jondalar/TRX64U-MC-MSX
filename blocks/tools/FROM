@@ -1,7 +1,7 @@
 # FROM (T279.1 P-4, P-8): where the files of this folder come from. Written by tools/sync_from_multicore.py; not edited by hand.
 # A core that needs another version of one of them puts it in cores/<id>/override/<the same path under blocks/>.
 repository = "Jondalar/TRX64U-MultiCore"
-commit = "46d32c293c82c574738a9febb2009e766df24aee"
+commit = "5e6bd9df942d65bb4469c6f247a559fd4bc00e64"
 source = "tools"
 what = "the Vivado helpers every MultiCore build sources (IP cache, timing exceptions)"
 edits = []

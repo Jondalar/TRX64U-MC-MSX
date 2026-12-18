@@ -18,12 +18,15 @@ contract = "contract"
 
 # the host files a large core reads (the list of MultiCore's large-core builds, cores/vc20/mono/build_mono.tcl): the host top, HDMI and the
 # A/V port (av_rgb.v), DDR2, the RISC-V and Gideon's system around it (ultimate_sys.vhd), USB, the network's packet port, the buttons, the
-# ICAP loader (in ultimate_sys.vhd and top.v), the pins
+# ICAP loader (in ultimate_sys.vhd and top.v), the pins.
+# The boot ROM is the core's, not the host's (T320, #392): host/bootrom_core_pkg.vhd (built with TRX_FASTSTART 0) as bootrom_pkg.vhd, the name
+# gideon_vhdl.tcl reads. The host's own ROM (host/bootrom_pkg.vhd) holds the fast start: in a core it finds the marker that start leaves, clears
+# the boot magic and waits for JTAG, so the core hangs when Core program = Flash.
 [block.host]
 from = "host"
 what = "the MultiCore host files a large core is built from"
 files = [
-  "app_i2c.v", "app_input.v", "av_rgb.v", "bling_io.v", "bling_keyboard.v", "bootrom_pkg.vhd", "c64_text.v", "c64u_keyboard.v",
+  "app_i2c.v", "app_input.v", "av_rgb.v", "bling_io.v", "bling_keyboard.v", "bootrom_core_pkg.vhd=bootrom_pkg.vhd", "c64_text.v", "c64u_keyboard.v",
   "cache_cfg_pkg.vhd", "cal_seq.v", "cart_fill.v", "case_leds.v", "cdce_mode.v", "con_ring.v", "ddr2_ctrl.v", "ddr2_lean.v",
   "ddr2_pins.xdc", "ddr2_port.v", "dfx_decouple.v", "esp_ctl.v", "flash_gate.vhd", "gideon_vhdl.tcl", "gtp_pins.xdc",
   "hdmi_enc/LICENSE-APACHE", "hdmi_enc/LICENSE-MIT", "hdmi_enc/audio_clock_regeneration_packet.sv",

@@ -7,7 +7,7 @@
 #               tests/tools/test_check_ownership.py), no @NAME@ left in the seeds, the workflow
 #               rules (ci/check_workflows.py), every FROM names files that exist, tools/new_core.py makes a core that owns its copies of the
 #               example's RTL and bench (tests/tools/test_new_core.py), the local build scripts with fake vivado and docker
-#               (tests/tools/test_build_scripts.sh), the SDK that deliver.json names (tests/tools/test_sdk_built.py), the registration at the registry (tests/tools/test_registry_register.py), the PLLE2_BASE model of the example's unisim.v where verilator and iverilog are installed
+#               (tests/tools/test_build_scripts.sh), the SDK that deliver.json names (tests/tools/test_sdk_built.py), the deliver folders ci/release.py finds (tests/tools/test_release_dirs.py), the registration at the registry (tests/tools/test_registry_register.py), the PLLE2_BASE model of the example's unisim.v where verilator and iverilog are installed
 #               (tests/sim/pll_model.sh), the syntax of every Python and shell file (shellcheck and actionlint too where they are installed)
 #   core:<id>   core.toml, the ports of layer2_<id> against the contract, the stage of tools/build_core.sh, and the app against the pinned SDK:
 #               the menu record (descrec.py compile) and the TOML A and B (app_build.py build --dry-run), the app's host tests
@@ -76,6 +76,8 @@ PY
     python3 -I tests/tools/test_new_core.py || bad "tools/new_core.py"
     step "deliver.json names the SDK that was built (T279.1 D19)"
     python3 -I tests/tools/test_sdk_built.py || bad "tests/tools/test_sdk_built.py"
+    step "ci/release.py finds the deliver folders of one core and of several"
+    python3 -I tests/tools/test_release_dirs.py || bad "tests/tools/test_release_dirs.py"
     step "the registration at the registry (fake GitHub)"
     python3 -I tests/tools/test_registry_register.py || bad "tests/tools/test_registry_register.py"
     step "the local build scripts (fake vivado and docker)"

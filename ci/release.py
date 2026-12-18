@@ -3,7 +3,8 @@
 """The fork's own pre-releases (T279.1 D9, P-7; the form of MultiCore's hand-over contract §1-2).
 
     python3 ci/release.py prerelease DIR...     one pre-release per deliver-<id> folder (ci/lane.sh deliver): <id>.cor, manifest.json and SHA256SUMS;
-                                                prints tag=<tag> lines
+                                                prints tag=<tag> lines. A DIR that holds deliver.json is one such folder, else each of its
+                                                subfolders that holds one is (core_dirs); none at all is an error
     python3 ci/release.py cleanup               deletes the pre-releases <prefix><id>-<sha8> of each core but the newest
                                                 [releases] keep_prereleases (release and tag); a tag release and a bitstream entry are kept
 
@@ -39,6 +40,18 @@ def target():
     return cfg["repository"] or src, cfg["tag_prefix"], cfg["keep_prereleases"], src
 
 
+def core_dirs(args):
+    """The deliver-<id> folders. actions/download-artifact with a pattern puts a single matching artifact straight into its path and several
+    into one subfolder each, so a fork with one core has deliver.json in the path itself."""
+    out = []
+    for a in args:
+        if os.path.isfile(os.path.join(a, "deliver.json")):
+            out.append(a)
+        elif os.path.isdir(a):
+            out += [os.path.join(a, n) for n in sorted(os.listdir(a)) if os.path.isfile(os.path.join(a, n, "deliver.json"))]
+    return out or die("no deliver.json in %s or its subfolders" % " ".join(args))
+
+
 def prerelease(dirs):
     repo, prefix, _, src = target()
     sha = os.environ.get("GITHUB_SHA") or subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -47,7 +60,7 @@ def prerelease(dirs):
     api = ghrel.Api(repo)
     if not api.token:
         die("no token for %s" % repo)
-    for d in dirs:
+    for d in core_dirs(dirs):
         dj = json.load(open(os.path.join(d, "deliver.json")))
         cid = dj["core"]
         if dj["commit"] != sha:

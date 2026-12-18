@@ -120,7 +120,9 @@ jobs:
         run: |
           set -eu
           python3 -I tools/sdk_pin.py --fetch
-          python3 -I ci/release.py prerelease "$RUNNER_TEMP"/deliver/deliver-* | tee "$RUNNER_TEMP/rel.out"
+          # the job's sh has no pipefail: no pipe, so a failure of release.py turns the step red
+          python3 -I ci/release.py prerelease "$RUNNER_TEMP/deliver" > "$RUNNER_TEMP/rel.out" || { cat "$RUNNER_TEMP/rel.out"; exit 1; }
+          cat "$RUNNER_TEMP/rel.out"
           echo "tags=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/rel.out" | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
           python3 -I ci/release.py cleanup
 

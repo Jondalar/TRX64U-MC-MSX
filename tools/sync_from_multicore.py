@@ -5,7 +5,8 @@
     python3 tools/sync_from_multicore.py <commit> [--multicore <checkout>] [--check]
 
 tools/sync_manifest.toml names the files: the blocks (blocks/<name>/, each with FROM) and the copies outside blocks/ (ci/, tools/, tests/,
-docs/upstream/multicore/, the C64U gateware skill), each folder that gets a copy with a FROM of its own. The files are read with
+docs/upstream/multicore/, the C64U gateware skill), each folder that gets a copy with a FROM of its own. A block file named "<source>=<name>"
+is the block source's <source> copied as <name> (the core's boot ROM, host/bootrom_core_pkg.vhd, becomes blocks/host/bootrom_pkg.vhd). The files are read with
 `git show <commit>:<path>` from --multicore (a checkout of MultiCore, any branch: the commit must be in it), else from a fresh clone of
 the manifest's url. Edits of the manifest are applied in their order; an `old` that is not there exactly once, or a `line_has` that is
 not on exactly one line (that line is replaced by `new`), stops the sync.
@@ -100,9 +101,13 @@ def main(argv):
             if "tcl_list" in b:
                 files += tcl_list(src.read(b["tcl_list"]).decode(), b["tcl_var"], b["tcl_prefix"])
             folder = "blocks/" + name
+            names = []
             for f in files:
-                plan["%s/%s" % (folder, f)] = src.read("%s/%s" % (b["from"], f))
-            fromfiles[folder] = [b["from"], b["what"], sorted(files), []]
+                s, _, d = f.partition("=")
+                d = d or s
+                plan["%s/%s" % (folder, d)] = src.read("%s/%s" % (b["from"], s))
+                names.append(d if d == s else "%s (from %s)" % (d, s))
+            fromfiles[folder] = [b["from"], b["what"], sorted(names), []]
         for name, c in man["copy"].items():
             for pair in c["files"]:
                 s, _, d = pair.partition("=")

@@ -40,9 +40,13 @@ if [ -z "$bit" ]; then
     printf 'build_local: WARNING: these files under the key differ from the commit, so the entry key below does NOT describe this bitstream (no --publish possible):\n%s\n' "$dirty" >&2
   fi
 fi
+# In the build image as root: its tree-sitter grammars (/opt/codehash/grammars) are readable by root only, so as this machine's user the key
+# fails ("grammar 'bash' is not in the local cache dir"). Root needs git's safe.directory for a repository it does not own; what the step wrote
+# under build/ goes back to this user.
 inbuild() {
   if python3 -I ci/code_hash.py check > /dev/null 2>&1; then "$@"
-  else docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GITHUB_TOKEN -e GITHUB_REPOSITORY -v "$ROOT:$ROOT" -w "$ROOT" "$BUILD_IMAGE" "$@"; fi
+  else docker run --rm -e HOME=/tmp -e GITHUB_TOKEN -e GITHUB_REPOSITORY -e OWNER="$(id -u):$(id -g)" -v "$ROOT:$ROOT" -w "$ROOT" "$BUILD_IMAGE" \
+    sh -c 'git config --global --add safe.directory "$PWD"; rc=0; "$@" || rc=$?; chown -R "$OWNER" build; exit "$rc"' sh "$@"; fi
 }
 if [ -z "$bit" ]; then
   docker image inspect "$image" > /dev/null 2>&1 || { echo "build_local: no image $image here: build it with vivado/build_image.sh (docs/upstream/build-local.md)" >&2; exit 1; }
