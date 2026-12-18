@@ -264,25 +264,48 @@ module layer2_msx (
     output wire signed [23:0] audio_r
 );
 
-    // ---------------------------------------------------------------- the machine: raster, pattern, frame count
-    // CTRL (0x0A0): b0 reset hold (the app's init hook sets it, its release hook clears it: Reset and Restart Core, app/lib/msx.cc), b1 halt.
-    // PICTURE (0x0A2) b1:0: the pattern (the menu's "Test picture", app/desc.toml). VMODE (0x0A1) b0: the 60 Hz raster (below).
+    // ---------------------------------------------------------------- the machine: the clock and its gate, the test picture, the registers
+    // CTRL (0x0A0): b0 reset hold (the app's init hook sets it, its release hook clears it: Reset and Restart Core, app/lib/msx.cc), b1 halt, b2 load hold
+    // (the load sequence of docs/specs/msx-architecture.md 9.5). PICTURE (0x0A2) b1:0: the pattern (the menu's "Test picture", app/desc.toml).
+    // VMODE (0x0A1) b0: the 60 Hz raster (below).
     // The halt line is the host's rule: c64_halt_req carries the app's stop (blocks/host/top.v: c64_halt_req = machine_ctl[3] | (app_stop & app_pause)),
     // so never OR app_pause (a permission, 1 on the board the whole time) or app_stop into it: the machine would be held from power-on.
+    // The line meets the machine in rtl/msx_clk.v: its gate stops msx_clk under it, unless the machine is held in reset (CTRL b0 or b2), and STATUS b1 and
+    // c64_halted (the base's freeze waits for them, coreapp freeze.cc) say "held" only when the gate has seen the halt: halt && (acknowledged || no lock).
+    localparam [7:0] VARIANT = 8'd1;                   // 1 MSX1 (this core), 2 MSX2/2+ (msx2: the generator's literal)
     wire [7:0]  ctrl, vmode, picture;
     wire        halt = c64_halt_req | mc_halt_s[1] | machine_ctl[1] | ctrl[1];
-    reg         halted_q = 1'b0;
-    always @(posedge cpu_clk) halted_q <= halt;
+    reg         halt_q = 1'b0;
+    always @(posedge cpu_clk) halt_q <= halt;
+    wire        msx_free, msx_clk, rst_core, m_load_hold, m_reset_hold, locked_c, ack_c, load_done_c;
+    wire [31:0] msx_hz, held_clks;
+    wire [9:0]  kx_data;
+    wire        kx_tgl, kx_ack_tgl, sw_tgl, sw_ack_tgl;
+    wire [127:0] sw_x, ms_status;
+    wire [10:0] ps2_key;
+    wire        held = halt_q & (ack_c | ~locked_c);
+    msx_clk clk_i (
+        .cpu_clk(cpu_clk), .cpu_rst(cpu_rst),
+        .halt(halt_q), .reset_hold(ctrl[0]), .load_hold(ctrl[2]), .locked_c(locked_c), .ack_c(ack_c), .load_done_c(load_done_c),
+        .msx_hz(msx_hz), .held_clks(held_clks),
+        .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
+        .stall(1'b0), .dev_win(1'b0),                  // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window
+        .msx_free(msx_free), .msx_clk(msx_clk), .rst_core(rst_core),
+        .m_load_hold(m_load_hold), .m_reset_hold(m_reset_hold), .ps2_key(ps2_key), .status(ms_status)
+    );
+    (* ASYNC_REG = "TRUE" *) reg [1:0] kana_s = 2'b00, caps_s = 2'b00;      // the LEDs of the machine, on msx_clk: quasi-static
+    always @(posedge cpu_clk) begin kana_s <= {kana_s[0], led_kana}; caps_s <= {caps_s[0], led_caps}; end
     wire [15:0] rgb565;
     wire        hblank, vblank, dotst, video_rst;
     wire [31:0] frames;
     msx_video video (
-        .cpu_clk(cpu_clk), .hold(ctrl[0]), .halt(halted_q), .pattern(picture[1:0]), .mclk(mclk), .mclk_rst(mclk_rst),
+        .cpu_clk(cpu_clk), .hold(ctrl[0] | ctrl[2]), .halt(held), .pattern(picture[1:0]), .mclk(mclk), .mclk_rst(mclk_rst),
         .rgb565(rgb565), .hblank(hblank), .vblank(vblank), .dotst(dotst), .video_rst(video_rst), .frames(frames)
     );
-    assign c64_halted = halted_q;
+    assign c64_halted = held;
     assign c64_leds = 5'd0;
-    wire [7:0] status = {6'd0, halted_q, ctrl[0] | cpu_rst};
+    // STATUS (0x0A4): b0 in reset, b1 held, b2 locked, b3 load done, [b4 key busy: msx_regs.v], b5 KANA, b6 CAPS, b7 no machine write in flight (reads 1: WP3b)
+    wire [7:0] status = {1'b1, caps_s[1], kana_s[1], 1'b0, load_done_c, locked_c, held, ctrl[0] | ctrl[2] | ~locked_c};
 
     // ---------------------------------------------------------------- the window the app reads (0x101A0000, app/gateware.toml)
     wire [31:0] fb_base, fb_stride;
@@ -292,11 +315,18 @@ module layer2_msx (
     // and the ack of its reads is not the app's
     wire        j_re, j_ack, regs_ack;
     wire [16:0] j_addr;
-    msx_regs #(.ID(32'h4358534D), .GEOM_LINES(16'd200), .PIX_W(16'd352)) regs (     // ID "MSXC", byte 0 first
+    // the loader bus of 9.5 (cpu_clk; the byte map is WP-R1's) and INVAL (WP7)
+    wire        ld_we, inval;
+    wire [11:0] ld_addr;
+    wire [7:0]  ld_wdata;
+    msx_regs #(.ID(32'h4358534D), .VARIANT(VARIANT), .GEOM_LINES(16'd200), .PIX_W(16'd352)) regs (     // ID "MSXC", byte 0 first
         .clk(cpu_clk), .we(cw_we), .re(cw_re | j_re), .addr(j_re ? j_addr : cw_addr), .wdata(cw_wdata), .rdata(cw_rdata), .ack(regs_ack), .irq(cw_irq),
         .build(usr_access), .ddr_cal(ddr_cal), .px_we(px_we), .px_re(px_re), .px_rdata(px_rdata),
         .ev_vsync(px_ev_vsync), .ev_flip(px_ev_flip), .ctrl(ctrl), .vmode(vmode), .picture(picture), .status(status), .info(frames),
-        .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride)
+        .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride),
+        .inval(inval), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata),
+        .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
+        .msx_hz(msx_hz), .held_clks(held_clks)
     );
     assign cw_ack = regs_ack & ~j_ack;
     // trxdbg's `trx <off>` (MultiCore tools/trxdbg.sh): the window over JTAG, read only; out with the host's debug master (features without "jtag")
@@ -305,6 +335,36 @@ module layer2_msx (
         .j_rdata(trx_j_rdata), .j_rvalid(trx_j_rvalid),
         .cpu_clk(cpu_clk), .cw_re(cw_re), .cw_we(cw_we), .j_re(j_re), .j_addr(j_addr), .rdata(cw_rdata), .j_ack(j_ack)
     );
+
+    // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
+    // msx_top is out of the flat flow while core.toml `defs` names MSX_V_MEASURE (WP-M1 takes the define out and the instance in with it): the machine is
+    // measured out of context by build.tcl, and the LEDs read 0. What is connected here is WP3a's bundle: the clock, the reset, the status word, the key
+    // event, the loader bus and the load hold, the LEDs. The ports of the other packages are tied idle (WP3b: the memory channels and the DDR2 staging;
+    // WP3c: video, audio, joysticks, mouse; WP13 the tape; WP17 the RTC; WP-R2 the NV port, the sector side WP-R4a) and are theirs to connect.
+`ifdef MSX_V_MEASURE
+    reg         led_kana = 1'b0, led_caps = 1'b0;      // nothing drives them: 0 on the board (the bench sets them to see STATUS b5 and b6)
+`else
+    wire        led_kana, led_caps;
+    msx_top machine (
+        .clk(msx_clk), .rst_core_async(rst_core), .reset(),
+        .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
+        .status(ms_status), .status_menumask(), .info_req(), .info(),
+        .ps2_key(ps2_key), .ps2_mouse(25'd0), .joy_a(6'd0), .joy_b(6'd0),
+        .ioctl_download(1'b0), .ioctl_index(16'd0), .ioctl_addr(27'd0), .rtc(65'd0), .osd_status(1'b0), .tape_adc(1'b0),
+        .hps_ext_din(16'd0), .hps_ext_strobe(1'b0), .hps_ext_enable(1'b0), .hps_ext_dout(), .hps_ext_dout_en(),
+        .hps_sd_lba(), .hps_sd_blk_cnt(), .hps_sd_rd(), .hps_sd_wr(), .hps_sd_ack(6'd0), .hps_sd_buff_addr(14'd0), .hps_sd_buff_dout(8'd0),
+        .hps_sd_buff_din(), .hps_sd_buff_wr(1'b0), .hps_img_mounted(6'd0), .hps_img_size(64'd0), .hps_img_readonly(1'b0),
+        .video_r(), .video_g(), .video_b(), .video_de(), .video_hs(), .video_vs(), .video_hblank(), .video_vblank(), .video_ce_pix(),
+        .video_interlace(), .video_f1(), .audio_l(), .audio_r(),
+        .led_turbo(), .led_pause(), .led_fdd(), .led_caps(led_caps), .led_kana(led_kana), .led_r800(), .pause(),
+        .ch1_addr(), .ch1_data(), .ch1_rnw(), .ch1_sram_cs(), .ch1_ram_cs(), .ch1_q(8'd0), .ch1_ready(1'b1), .ch1_done(1'b1),
+        .ch2_addr(), .ch2_data(), .ch2_rnw(), .ch2_sram_cs(), .ch2_ram_cs(), .ch2_q(8'd0), .ch2_ready(1'b1), .ch2_done(1'b1),
+        .ch3_addr(), .ch3_data(), .ch3_rnw(), .ch3_sram_cs(), .ch3_ram_cs(), .ch3_q(8'd0), .ch3_ready(1'b1), .ch3_done(1'b1),
+        .cpu_phase(), .cpu_phase_next(), .cpu_acc_start(), .cpu_mem_free(),
+        .DDRAM_BUSY(1'b0), .DDRAM_BURSTCNT(), .DDRAM_ADDR(), .DDRAM_DOUT(64'd0), .DDRAM_DOUT_READY(1'b0), .DDRAM_RD(), .DDRAM_DIN(), .DDRAM_BE(), .DDRAM_WE(),
+        .nv_busy(), .upload_busy(), .nv_dirty()
+    );
+`endif
 
     // the drive and GCR windows: nothing behind them, they answer at once with 0 (a stray access is no bus timeout)
     reg drv_ack_r = 1'b0, gcr_ack_r = 1'b0;

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Made from the example core's file (cores/example/rtl/example_regs.v). Owned by this core, yours to change; it is not part of the host contract.
 //
-// The register block of the example: the bytes at 0x101A0000 in the app's window cw_*, the part of the host's TRX IO block (blocks/common/trx_io.v)
-// that the generic core application uses. The offsets are the ones of app/gateware.toml (TOML A); change both together.
-// What this file fixes: the ID parameter, the geometry parameters GEOM_LINES and PIX_W (the picture's size, 16 bit each; layer2 passes the same
-// numbers as msx_pixw's COLS and LINES), four frame buffers (FB_LATEST holds a 2 bit buffer number), no register of the machine besides
-// CTRL, VMODE, PICTURE, STATUS and INFO, and the reset values of FB_BASE and FB_STRIDE below.
+// The register block of the MSX core: the bytes at 0x101A0000 in the app's window cw_*, the part of the host's TRX IO block (blocks/common/trx_io.v)
+// that the generic core application uses. The offsets are the ones of app/gateware.toml (TOML A); change both together. The map is
+// docs/specs/msx-architecture.md 9.5; a reserved offset reads 0 and takes no write, its package fills it (the marks below).
+// What this file fixes: the ID and VARIANT parameters, the geometry parameters GEOM_LINES and PIX_W (the picture's size, 16 bit each; layer2 passes the
+// same numbers as msx_pixw's COLS and LINES), four frame buffers (FB_LATEST holds a 2 bit buffer number) and the reset values of FB_BASE and FB_STRIDE.
 //   000-003 ID        the core's ID (parameter ID: four ASCII characters, byte 0 first)
 //   004 CAPS 0xC0     b6 page 6 (pixel layer), b7 RGB565 pixel layer: the host's, forwarded below
 //   005 CAPS2 0x02    b1 BUILD is there
@@ -14,23 +14,44 @@
 //   010 IRQ_EN, 014 IRQ_CAUSE (W1C)   b7 page flip done (px_ev_flip), b6 video frame start (px_ev_vsync)
 //   020-027 DDR_CAL   the host's DDR2 calibration
 //   035-036 GEOM_LINES  lines of the frame buffer (16 bit)    037-038 PIX_W pixels per line of it (16 bit)
-//   0A0 CTRL     RW   b0 reset hold (the app's init hook sets it, its release hook clears it), b1 halt (Freeze)
+//   0A0 CTRL     RW   b0 reset hold (the app's init hook sets it, its release hook clears it), b1 halt (Freeze), b2 load hold (the load sequence of 9.5:
+//                     it drives upload_reset, and with b0 it keeps the machine's clock running under the freeze). The app changes its own bits only.
 //   0A1 VMODE    RW   b0 the 60 Hz raster on pix_x / pix_y (the app's "Video system": layer2_msx.v)
 //   0A2 PICTURE  RW   b1:0 the test picture (the menu's "Test picture", a reg_bind setting)
 //   CTRL, VMODE and PICTURE are three registers on purpose: the base writes a register that a reg_bind setting names as a whole, composed from
 //   the settings bound to it (MultiCore coreapp/src/regset.cc regset_commit), at every start and change; a hold or a mode bit beside them would be cleared.
-//   0A4 STATUS   R    b0 in reset, b1 held (Freeze); the core's own bits above
-//   0A8-0AB INFO R    the core's own 32 bit word (the example: the frame counter)
+//   0A4 STATUS   R    b0 in reset (CTRL b0 or b2, or no lock), b1 held (the gate has seen the freeze: msx_clk.v), b2 MMCM locked, b3 load done (the
+//                     machine side's, 4,096 advanced clocks with the load hold: msx_clk.v), b4 key busy (a KEY event not yet taken by the machine, or
+//                     RAWKEY's queue not empty), b5 KANA LED, b6 CAPS LED, b7 no machine write in flight (WP3b / WP7; reads 1 until then)
+//   0A5 VARIANT  R    1 MSX1 (`msx`), 2 MSX2/2+ (`msx2`): the parameter VARIANT, set by the generator; the app learns its bitstream here
+//   0A6 INVAL    W    any write: `inval` for one clock (WP7's cache drops every line)
+//   0A8-0AB INFO R    the core's own 32 bit word (this core: the frame counter of the test picture)
+//   0B0-0B1 KEY  W    the machine's key event ps2_key[9:0]: 0B0 the low byte, 0B1 b1:0 the high bits; the write of 0B1 sends the event (the meaning of the
+//                     ten bits is WP-R3's; RAWKEY events use [9:8] = 00). Poll STATUS b4 before the next event: one pending event is kept, a second
+//                     write over it replaces it.
+//   0B2 RAWKEY   RW   W: one event {release, code} of the base's [rawkeys] into a queue of 16 on cpu_clk; R b0: room for 8 more (count <= 8), the
+//                     base writes up to 8 only then (MultiCore coreapp/src/rawkeys.cc flush). The queue drains one event at a time into KEY's crossing,
+//                     a pending KEY event first; the event in flight counts until the machine has taken it.
+//   0B4-0B7 MOUSE reserved (WP16)
 //   0C0 FB_LATEST R   b7 valid, b1:0 the buffer of the newest complete frame
 //   0C1 FRAME_SEQ R   8 bit counter that changes with every complete frame
 //   0C2-0C3 FB_OVERRUNS R   lines that could not be handed to the DDR2 side in time
 //   0C4-0C7 FB_BASE   RW  DDR2 byte address of frame buffer 0 (default 0x01C00000: the REU block of the host)
 //   0C8-0CB FB_STRIDE RW  bytes between the four frame buffers (default 0x00100000)
-//   page 6 (0x6000-0x6FFF)   forwarded to the host's pixel layer (px_we, px_re, px_rdata)
+//   0D0-0DF STATUS_WORD RW  status[127:0], byte i = bits 8i+7..8i, a shadow on cpu_clk until SW_COMMIT
+//   0E0 SW_COMMIT  RW W: any write = request: the 16 bytes are copied and taken by a request/acknowledge handshake into msx_free (msx_clk.v); a request
+//                     while one is in flight is merged: when the acknowledge returns, the newest word goes out. R b0: in flight or pending.
+//   0E4-0EC RTC (WP17), 0F0-0F7 TAPE (WP13), 100-13F DISK (WP-R4a), 140-17F NV (WP-R2): reserved
+//   180-183 MSX_HZ R   msx_free edges in the last second of cpu_clk (21,477,273 +- 1; 0 until two windows after the lock)   184-187 HELD R  those of
+//                     them with the gate shut; 188-1BF reserved (WP3b, WP7: fills, writes, queue high water)
+//   page 1 (0x1000-0x1FFF)   the loader page, write only: a write is forwarded as ld_we, ld_addr[11:0], ld_wdata[7:0] (cpu_clk, one clock after it) while
+//                     CTRL b2 is set and dropped otherwise, so a stray write cannot reach a running machine (the byte map is WP-R1's)
+//   page 2 reserved (WP-R2), page 6 (0x6000-0x6FFF) forwarded to the host's pixel layer (px_we, px_re, px_rdata)
 //   everything else reads 0 and is acknowledged.
 `timescale 1ns / 1ps
 module msx_regs #(
     parameter [31:0] ID = 32'h4358534D,         // "MSXC", byte 0 first
+    parameter [7:0]  VARIANT = 8'd1,            // 1 MSX1 (msx), 2 MSX2/2+ (msx2)
     parameter [15:0] GEOM_LINES = 16'd256,
     parameter [15:0] PIX_W = 16'd352
 ) (
@@ -52,13 +73,29 @@ module msx_regs #(
     output wire [7:0]  ctrl,
     output wire [7:0]  vmode,
     output wire [7:0]  picture,
-    input  wire [7:0]  status,
+    input  wire [7:0]  status,                      // STATUS b7:0 but b4 (this file's)
     input  wire [31:0] info,
     input  wire [7:0]  fb_latest,                   // from the frame writer's clock: a value counts when two samples in a row agree
     input  wire [7:0]  fb_seq,
     input  wire [15:0] fb_over,
     output wire [31:0] fb_base,
-    output wire [31:0] fb_stride
+    output wire [31:0] fb_stride,
+    output reg         inval = 1'b0,                // INVAL, one clock
+    // the loader bus (page 1), cpu_clk
+    output reg         ld_we = 1'b0,
+    output reg  [11:0] ld_addr = 12'd0,
+    output reg  [7:0]  ld_wdata = 8'd0,
+    // the key event path (msx_clk.v crosses it)
+    output reg  [9:0]  kx_data = 10'd0,
+    output reg         kx_tgl = 1'b0,
+    input  wire        kx_ack_tgl,
+    // the status word (msx_clk.v crosses it)
+    output reg  [127:0] sw_x = 128'd0,
+    output reg         sw_tgl = 1'b0,
+    input  wire        sw_ack_tgl,
+    // the statistics (msx_clk.v)
+    input  wire [31:0] msx_hz,
+    input  wire [31:0] held_clks
 );
     // the offsets of app/gateware.toml (TOML A), copied here by hand: a register moved there moves here
     localparam [11:0] R_IDENT_ID = 12'h000;
@@ -76,12 +113,20 @@ module msx_regs #(
     localparam [11:0] R_MACHINE_VMODE = 12'h0A1;
     localparam [11:0] R_MACHINE_PICTURE = 12'h0A2;
     localparam [11:0] R_MACHINE_STATUS = 12'h0A4;
+    localparam [11:0] R_MACHINE_VARIANT = 12'h0A5;
+    localparam [11:0] R_MACHINE_INVAL = 12'h0A6;
     localparam [11:0] R_MACHINE_FRAMES = 12'h0A8;
+    localparam [11:0] R_KEY_EVENT = 12'h0B0;
+    localparam [11:0] R_RAWKEY_EVENT = 12'h0B2;
     localparam [11:0] R_VIDEO_FB_LATEST = 12'h0C0;
     localparam [11:0] R_VIDEO_FRAME_SEQ = 12'h0C1;
     localparam [11:0] R_VIDEO_FB_OVERRUNS = 12'h0C2;
     localparam [11:0] R_VIDEO_FB_BASE = 12'h0C4;
     localparam [11:0] R_VIDEO_FB_STRIDE = 12'h0C8;
+    localparam [11:0] R_STATUS_WORD_W0 = 12'h0D0;
+    localparam [11:0] R_SW_COMMIT_COMMIT = 12'h0E0;
+    localparam [11:0] R_STATS_MSX_HZ = 12'h180;
+    localparam [11:0] R_STATS_HELD = 12'h184;
     reg [7:0]  ctrl_r = 8'h00, vmode_r = 8'h00, picture_r = 8'h00;
     reg [31:0] fbb_r = 32'h01C00000, fbs_r = 32'h00100000;
     reg [7:0]  l_a = 8'd0, l_b = 8'd0, l_q = 8'd0, n_a = 8'd0, n_b = 8'd0, n_q = 8'd0;
@@ -95,6 +140,31 @@ module msx_regs #(
     wire [3:0] page = addr[15:12];
     wire [11:0] off = addr[11:0];
     wire [7:0] ev = {ev_flip, ev_vsync, 6'b000000};
+    wire       wr0 = we && !win && page == 4'h0;
+
+    // ---------------------------------------------------------------- the key event path: KEY (one pending event) and RAWKEY (a queue of 16)
+    // One event at a time is in flight to msx_clk.v: its data is set, one cpu_clk later kx_tgl moves, and the machine's acknowledge toggle comes back
+    // (kx_ack_tgl, two flops). A pending KEY event goes first. The RAWKEY event in flight stays in the queue until it is acknowledged, so the count
+    // the app reads covers it.
+    reg [7:0]  kstage = 8'd0;
+    reg [9:0]  kdata = 10'd0;
+    reg        kpend = 1'b0;
+    reg [7:0]  rk_q [0:15];
+    reg [3:0]  rk_wp = 4'd0, rk_rp = 4'd0;
+    reg [4:0]  rk_cnt = 5'd0;
+    reg [1:0]  kx_st = 2'd0;                         // 0 idle, 1 data set (the toggle moves next), 2 waiting for the acknowledge
+    reg        kx_raw = 1'b0;                        // the event in flight is the queue's
+    (* ASYNC_REG = "TRUE" *) reg [1:0] ka_s = 2'b00;
+    wire       rk_push = wr0 && off == R_RAWKEY_EVENT && rk_cnt != 5'd16;
+    wire       rk_done = kx_st == 2'd2 && ka_s[1] == kx_tgl && kx_raw;
+    wire       key_busy = kpend || kx_st != 2'd0 || rk_cnt != 5'd0;
+    wire       rk_room = rk_cnt <= 5'd8;
+
+    // ---------------------------------------------------------------- the status word: a shadow, committed by request / acknowledge
+    reg [127:0] sw_sh = 128'd0;
+    reg        sw_pend = 1'b0, sw_busy = 1'b0, sw_st = 1'b0;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] sa_s = 2'b00;
+    wire       sw_commit = wr0 && off == R_SW_COMMIT_COMMIT;
 
     assign px_we = we & ~win & (page == 4'h6);
     assign px_re = re & ~win & (page == 4'h6);
@@ -107,6 +177,7 @@ module msx_regs #(
     assign irq = |(irq_en & cause);
     assign rdata = q_p6 ? px_rdata : q;
 
+    integer k;
     always @(posedge clk) begin
         l_a <= fb_latest; l_b <= l_a; if (l_a == l_b) l_q <= l_b;
         n_a <= fb_seq;    n_b <= n_a; if (n_a == n_b) n_q <= n_b;
@@ -118,14 +189,24 @@ module msx_regs #(
         if (re | we) ack_r <= 1'b1;
         q_p6 <= 1'b0;
         if (re && !win && page == 4'h6) q_p6 <= 1'b1;
+        inval <= 1'b0;
+        ld_we <= 1'b0;
 
-        if (we && !win && page == 4'h0) begin
+        // the loader page: forwarded under the load hold only
+        if (we && !win && page == 4'h1 && ctrl_r[2]) begin
+            ld_we <= 1'b1; ld_addr <= off; ld_wdata <= wdata;
+        end
+
+        if (wr0) begin
             case (off)
                 R_IRQ_IRQ_EN: irq_en <= wdata;
                 R_IRQ_IRQ_CAUSE: cause <= (cause & ~wdata) | ev;
                 R_MACHINE_CTRL: ctrl_r <= wdata;
                 R_MACHINE_VMODE: vmode_r <= wdata;
                 R_MACHINE_PICTURE: picture_r <= wdata;
+                R_MACHINE_INVAL: inval <= 1'b1;
+                R_KEY_EVENT: kstage <= wdata;
+                R_KEY_EVENT + 12'd1: begin kdata <= {wdata[1:0], kstage}; kpend <= 1'b1; end
                 R_VIDEO_FB_BASE: fbb_r[7:0] <= wdata;
                 R_VIDEO_FB_BASE + 12'd1: fbb_r[15:8] <= wdata;
                 R_VIDEO_FB_BASE + 12'd2: fbb_r[23:16] <= wdata;
@@ -136,7 +217,37 @@ module msx_regs #(
                 R_VIDEO_FB_STRIDE + 12'd3: fbs_r[31:24] <= wdata;
                 default: ;
             endcase
+            for (k = 0; k < 16; k = k + 1)
+                if (off == R_STATUS_WORD_W0 + k) sw_sh[8*k +: 8] <= wdata;
         end
+
+        // ---- RAWKEY's queue and the event in flight
+        ka_s <= {ka_s[0], kx_ack_tgl};
+        if (rk_push) begin rk_q[rk_wp] <= wdata; rk_wp <= rk_wp + 4'd1; end
+        rk_cnt <= rk_cnt + (rk_push ? 5'd1 : 5'd0) - (rk_done ? 5'd1 : 5'd0);
+        case (kx_st)
+            2'd0: begin
+                if (kpend) begin
+                    kx_data <= kdata; kpend <= 1'b0; kx_raw <= 1'b0; kx_st <= 2'd1;
+                end else if (rk_cnt != 5'd0) begin
+                    kx_data <= {2'b00, rk_q[rk_rp]}; kx_raw <= 1'b1; kx_st <= 2'd1;
+                end
+            end
+            2'd1: begin kx_tgl <= ~kx_tgl; kx_st <= 2'd2; end         // one clock after the data
+            default: if (ka_s[1] == kx_tgl) begin
+                if (kx_raw) rk_rp <= rk_rp + 4'd1;
+                kx_st <= 2'd0;
+            end
+        endcase
+
+        // ---- the status word: request / acknowledge, a commit in flight is merged
+        sa_s <= {sa_s[0], sw_ack_tgl};
+        if (sw_commit) sw_pend <= 1'b1;
+        if (sw_pend && !sw_busy) begin
+            sw_x <= sw_sh; sw_pend <= 1'b0; sw_busy <= 1'b1; sw_st <= 1'b1;
+        end else if (sw_st) begin
+            sw_tgl <= ~sw_tgl; sw_st <= 1'b0;                          // one clock after the data
+        end else if (sw_busy && sa_s[1] == sw_tgl) sw_busy <= 1'b0;
 
         q <= 8'h00;
         if (!win && page == 4'h0) begin
@@ -169,11 +280,13 @@ module msx_regs #(
                 R_MACHINE_CTRL: q <= ctrl_r;
                 R_MACHINE_VMODE: q <= vmode_r;
                 R_MACHINE_PICTURE: q <= picture_r;
-                R_MACHINE_STATUS: q <= s_q;
+                R_MACHINE_STATUS: q <= {s_q[7:5], key_busy, s_q[3:0]};
+                R_MACHINE_VARIANT: q <= VARIANT;
                 R_MACHINE_FRAMES: q <= i_q[7:0];
                 R_MACHINE_FRAMES + 12'd1: q <= i_q[15:8];
                 R_MACHINE_FRAMES + 12'd2: q <= i_q[23:16];
                 R_MACHINE_FRAMES + 12'd3: q <= i_q[31:24];
+                R_RAWKEY_EVENT: q <= {7'd0, rk_room};
                 R_VIDEO_FB_LATEST: q <= l_q;
                 R_VIDEO_FRAME_SEQ: q <= n_q;
                 R_VIDEO_FB_OVERRUNS: q <= o_q[7:0];
@@ -186,7 +299,16 @@ module msx_regs #(
                 R_VIDEO_FB_STRIDE + 12'd1: q <= fbs_r[15:8];
                 R_VIDEO_FB_STRIDE + 12'd2: q <= fbs_r[23:16];
                 R_VIDEO_FB_STRIDE + 12'd3: q <= fbs_r[31:24];
-                default: ;
+                R_SW_COMMIT_COMMIT: q <= {7'd0, sw_pend | sw_busy};
+                R_STATS_MSX_HZ: q <= msx_hz[7:0];
+                R_STATS_MSX_HZ + 12'd1: q <= msx_hz[15:8];
+                R_STATS_MSX_HZ + 12'd2: q <= msx_hz[23:16];
+                R_STATS_MSX_HZ + 12'd3: q <= msx_hz[31:24];
+                R_STATS_HELD: q <= held_clks[7:0];
+                R_STATS_HELD + 12'd1: q <= held_clks[15:8];
+                R_STATS_HELD + 12'd2: q <= held_clks[23:16];
+                R_STATS_HELD + 12'd3: q <= held_clks[31:24];
+                default: if (off[11:4] == R_STATUS_WORD_W0[11:4]) q <= sw_sh[{off[3:0], 3'b000} +: 8];
             endcase
         end
     end

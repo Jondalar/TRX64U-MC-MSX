@@ -22,6 +22,15 @@ module msx_top #(
     input                          rst_core_async,
     output                         reset,
 
+    // the register bundle of docs/specs/msx-architecture.md 9.5 (WP3a): the loader bus on cpu_clk (write side of the tables WP-R1 builds, written only under
+    // the load hold, read on `clk`: two asynchronous groups, quasi-static, rtl/msx_clk.v and msx.xdc) and the load hold (CTRL b2 on `clk`: upload_reset).
+    // status, ps2_key, led_kana and led_caps below are its other four members. WP-R1 connects these inside; WP3a leaves them unconnected.
+    input                          cpu_clk,
+    input                          ld_we,
+    input                   [11:0] ld_addr,
+    input                    [7:0] ld_wdata,
+    input                          load_hold,
+
     input                  [127:0] status,
     output                  [15:0] status_menumask,
     output                         info_req,

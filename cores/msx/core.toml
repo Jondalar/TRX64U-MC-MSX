@@ -14,11 +14,14 @@ blocks       = ["host", "common", "gideon", "icepi", "tools"]
 # the host's build switches (MultiCore's mono_env): TRX_FEATURES = the host blocks besides the core (uci, jtag, streams), TRX_DEFS = Verilog
 # defines for the whole design. The network stays in (no NO_NET).
 features     = "jtag"
-defs         = ""
+# MSX_V_MEASURE: layer2_msx.v leaves msx_top out of the flat flow until WP-M1 (build.tcl measures it out of context; the host-switch passes and
+# sim/l2/l2.sh take these defines too)
+defs         = "MSX_V_MEASURE"
 # the core's own RTL besides layer2_msx.v, read in this order by build.tcl (SystemVerilog files with -sv: tools/build_core.tcl)
 rtl          = [
-  # the example's own files (register block, frame writer, raster, clock load, JTAG read)
+  # the layer2's own files (register block, clock and gate, frame writer, raster, clock load, JTAG read)
   "rtl/msx_regs.v",
+  "rtl/msx_clk.v",
   "rtl/msx_pixw.v",
   "rtl/msx_dots.v",
   "rtl/msx_clk_load.v",

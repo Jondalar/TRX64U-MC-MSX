@@ -18,8 +18,9 @@
 #     The lever run (docs/specs/msx-architecture.md 6.5.2): variants may name XDC files (5th field of variants.tcl, read before synth_design) and patched copies
 #     under measure/lever/ (never in the `rtl` list: nothing of measure/ is in the bitstream).
 #  4. Host switches (6.5.2): after the flat flow, with its numbers taken (post-route `report_utilization -hierarchical -hierarchical_depth 4`), the flat flow's
-#     own file tools/build_core.tcl is sourced again, three times, with TRX_STOP=synth, another TRX_BUILD and TRX_FEATURES/TRX_DEFS changed (no JTAG debug master;
-#     NO_NET; both): the host top with the example's layer2, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
+#     own file tools/build_core.tcl is sourced again, four times, with TRX_STOP=synth, another TRX_BUILD and TRX_FEATURES changed (no JTAG debug master;
+#     NO_NET; both; NO_C64VIDEO, option F: the host without the C64 video path) and the pass's defines appended to the core's own (core.toml `defs`, so the
+#     passes keep MSX_V_MEASURE): the host top with the example's layer2, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
 #     The synthesis summaries and hierarchical reports of those and of the base are appended to utilization.rpt, a `=== HOSTSWITCH` line each.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
 # ci/keys.py but it is part of cores/msx/ outside app/, sim/, logo/, so a change here moves the key.
@@ -167,7 +168,7 @@ if {$msx_ooc_failed} {
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
 
-# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then three more synthesis-only passes of the same host top
+# the host switches (item 4 of the header): the flat flow's post-route hierarchy first, then four more synthesis-only passes of the same host top
 set msx_host_text ""
 set msx_host_failed {}
 proc msx_synth_numbers {rptfile} {
@@ -187,11 +188,11 @@ if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
     set fh [open $msx_bdir/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH base: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
   }
   foreach k {STOP FEATURES DEFS BUILD} { set msx_env_saved($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
-  foreach {hname hfeat hdefs} {nojtag none {} nonet jtag NO_NET nojtag_nonet none NO_NET} {
+  foreach {hname hfeat hdefs} {nojtag none {} nonet jtag NO_NET nojtag_nonet none NO_NET novideo jtag NO_C64VIDEO} {
     catch {close_design}; catch {close_project}
     set ::env(TRX_STOP) synth
     set ::env(TRX_FEATURES) $hfeat
-    set ::env(TRX_DEFS) $hdefs
+    set ::env(TRX_DEFS) [concat $msx_env_saved(DEFS) $hdefs]
     set ::env(TRX_BUILD) build_msx_hostsw_$hname
     puts "=== HOSTSWITCH $hname: features {$hfeat} defs {$hdefs}: host top synthesis only"
     set hrc [catch {source ../tools/build_core.tcl} hmsg]

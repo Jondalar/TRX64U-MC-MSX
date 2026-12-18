@@ -38,6 +38,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -179,6 +180,47 @@ static uint32_t ras_x = 0, ras_y = 0;
 static uint64_t now = 0;
 static const uint64_t H_CPU = 5000, H_UI = 6667, H_SYS = 15859, H_MCLK = 40687;
 static uint64_t n_cpu = H_CPU, n_ui = H_UI, n_sys = H_SYS, n_mclk = H_MCLK;
+// ---------------------------------------------------------------- what the bench watches of the machine's clock and its crossings (public signals)
+// The machine side of layer2 is out of the flat build (core.toml defs MSX_V_MEASURE), so what msx_clk.v hands it is watched here, per step: the edges of
+// msx_free and of msx_clk (the gate's output), the edges of msx_free the gate did not pass, the advanced msx_clk edges with the load hold high, the key
+// events the machine takes (ps2_key[10] flips), the pulses of the loader bus and of INVAL, the commits of the status word.
+static uint64_t n_free = 0, n_mc = 0, n_shut = 0, n_lh = 0;
+static bool p_free = false, p_mc = false, p_lh = false, p_done = false, p_ldwe = false, p_inval = false, p_k10 = false, p_swc = false, p_tgl = false;
+static uint64_t lh_at_done_rise = 0, mc_at_lh_fall = 0, mc_at_done_fall = 0;
+static bool done_rose = false, done_fell = false;
+struct LdEv { uint32_t addr, data; };
+static std::vector<LdEv> ld_events;
+static std::vector<uint16_t> key_events;            // ps2_key[9:0], one per event the machine took
+static std::vector<int> sw_busy_at_commit;          // sw_busy when a commit arrived
+static int inval_pulses = 0;
+struct Win { uint64_t free, shut; };
+static std::vector<Win> windows;                    // msx_free edges and those the gate shut, at each toggle of the statistics' window
+static void monitor()
+{
+    const bool mf = ROOT(clk_i__DOT__msx_free), mc = ROOT(clk_i__DOT__msx_clk);
+    const bool lh = ROOT(clk_i__DOT__m_load_hold), done = ROOT(clk_i__DOT__ld_done);
+    const bool mc_rise = mc && !p_mc;
+    if (mf && !p_free) { n_free++; if (!mc_rise) n_shut++; }
+    if (mc_rise) {
+        n_mc++;
+        if (p_lh) n_lh++;
+        const bool k10 = (ROOT(ps2_key) >> 10) & 1;
+        if (k10 != p_k10) key_events.push_back(ROOT(ps2_key) & 0x3FF);
+        p_k10 = k10;
+    }
+    if (done && !p_done) { lh_at_done_rise = n_lh; done_rose = true; }
+    if (!done && p_done) { mc_at_done_fall = n_mc; done_fell = true; }
+    if (!lh && p_lh) mc_at_lh_fall = n_mc;
+    const bool ldwe = ROOT(ld_we);
+    if (ldwe && !p_ldwe) ld_events.push_back({ (uint32_t)ROOT(ld_addr), (uint32_t)ROOT(ld_wdata) });
+    const bool inv = ROOT(inval);
+    if (inv && !p_inval) inval_pulses++;
+    const bool swc = ROOT(regs__DOT__sw_commit);
+    if (swc && !p_swc) sw_busy_at_commit.push_back(ROOT(regs__DOT__sw_busy));
+    const bool tg = ROOT(clk_i__DOT__m_tgl);
+    if (tg != p_tgl) windows.push_back({ n_free, n_shut });
+    p_free = mf; p_mc = mc; p_lh = lh; p_done = done; p_ldwe = ldwe; p_inval = inv; p_swc = swc; p_tgl = tg;
+}
 static void step()
 {
     uint64_t tn = n_cpu;
@@ -195,6 +237,7 @@ static void step()
     if (n_mclk == tn) { t->mclk = !t->mclk; n_mclk += H_MCLK; }
     now = tn;
     eval();
+    monitor();
     if (sys_rise && ras_on) {
         if (t->pix_x > ras_x) ras_x = t->pix_x;
         if (t->pix_y > ras_y) ras_y = t->pix_y;
@@ -252,12 +295,310 @@ static uint16_t host_pixel(uint32_t b, uint32_t y, uint32_t x)
     return (uint16_t)(ddr.at(a) | ddr.at(a + 1) << 8);
 }
 
+// ---------------------------------------------------------------- the sections of docs/specs/msx-architecture.md 9.5 (WP3a), each by the app's own accesses
+static std::vector<std::string> only;               // --only a,b: the sections to run (none given: all)
+static bool sec(const char *name)
+{
+    if (only.empty()) return true;
+    for (auto &o : only) if (o == name) return true;
+    return false;
+}
+static uint8_t status() { return rd8(R_MACHINE_STATUS); }
+static void ctrl_set(uint8_t bits) { wr8(R_MACHINE_CTRL, rd8(R_MACHINE_CTRL) | bits); }     // read-modify-write, as the app's hooks do
+static void ctrl_clr(uint8_t bits) { wr8(R_MACHINE_CTRL, rd8(R_MACHINE_CTRL) & ~bits); }
+// the app's Freeze: the stop, then STATUS b1 as the base waits for it (freeze.cc); false when b1 does not come in 400 reads (about 40 us; the base waits 200 ms)
+static bool freeze()
+{
+    app_stop = true;
+    for (int i = 0; i < 400; i++) if (status() & 2) return true;
+    return false;
+}
+static void unfreeze() { app_stop = false; run_us(2); }
+static uint64_t edges_in(uint64_t us) { const uint64_t a = n_mc; run_us(us); return n_mc - a; }
+static bool wait_status(uint8_t mask, uint8_t val, uint64_t max_us)
+{
+    for (uint64_t t0 = now; now - t0 < max_us * 1000000ull;) { if ((status() & mask) == val) return true; }
+    return false;
+}
+
+// the clock, the halt, STATUS b1: the gate under the freeze
+static void sec_gate()
+{
+    check(n_free > 100, "msx_free runs (the MMCM has locked)");
+    run_us(2);
+    const uint64_t f0 = n_free, m0 = n_mc;
+    run_us(5);
+    check(n_free - f0 > 100 && n_free - f0 < 120 && n_mc - m0 == n_free - f0, "no halt: msx_clk passes every msx_free edge (21.48 MHz)");
+    // halt alone: STATUS b1 only after the gate has shut, from 24 phases of the halt against msx_free (the clocks are not commensurate)
+    int seen = 0, bad = 0, ran = 0;
+    for (int i = 0; i < 24; i++) {
+        unfreeze();
+        run_us(3);
+        for (int j = 0; j < i * 7; j++) step();
+        ran += edges_in(1) > 15;
+        app_stop = true;
+        int g = 0;
+        while (!(status() & 2) && g < 200) g++;
+        if (g < 200) {
+            seen++;
+            const uint64_t e = n_mc;
+            run_us(2);
+            if (n_mc != e) bad++;
+        }
+    }
+    printf("halt: b1 seen in %d of 24 tries, %d with an msx_clk edge after it\n", seen, bad);
+    check(ran == 24 && seen == 24, "halt: the clock runs before it and STATUS b1 comes (24 phases)");
+    check(bad == 0, "halt without a hold: no msx_clk edge after STATUS b1 is seen (b1 is the gate's acknowledge)");
+    // under the reset hold or the load hold the gate stays open under the freeze, and b1 still reads 1
+    ctrl_set(1);
+    run_us(1);
+    uint64_t e = edges_in(3);
+    check((status() & 2) && e > 50, "halt under CTRL b0: STATUS b1 = 1 and msx_clk runs");
+    check(status() & 1, "CTRL b0: STATUS b0 (in reset) = 1");
+    ctrl_clr(1);
+    run_us(1);
+    check(edges_in(3) == 0 && (status() & 2), "halt, CTRL b0 cleared: the gate shuts again");
+    ctrl_set(4);
+    run_us(1);
+    e = edges_in(3);
+    check((status() & 2) && e > 50, "halt under CTRL b2 (load hold): STATUS b1 = 1 and msx_clk runs");
+    check(status() & 1, "CTRL b2: STATUS b0 (in reset) = 1");
+    ctrl_clr(4);
+    run_us(1);
+    check(edges_in(3) == 0, "halt, CTRL b2 cleared: the gate shuts again");
+    unfreeze();
+    run_us(3);
+    check(!(status() & 2) && edges_in(1) > 15, "the halt released: STATUS b1 = 0 and the machine runs");
+}
+
+// STATUS, VARIANT, INVAL, the LEDs, the reserved offsets
+static void sec_regs()
+{
+    const uint8_t st = status();
+    check((st & 0x04) && (st & 0x80) && !(st & 0x01) && !(st & 0x02) && !(st & 0x08) && !(st & 0x10), "STATUS: locked (b2), no machine write in flight (b7), not in reset, not held, no load done, no key busy");
+    check(rd8(R_MACHINE_VARIANT) == 1, "VARIANT = 1 (MSX1)");
+    ROOT(led_kana) = 1; run_us(1);
+    check((status() & 0x20) && !(status() & 0x40), "STATUS b5 follows the KANA LED");
+    ROOT(led_kana) = 0; ROOT(led_caps) = 1; run_us(1);
+    check((status() & 0x40) && !(status() & 0x20), "STATUS b6 follows the CAPS LED");
+    ROOT(led_caps) = 0; run_us(1);
+    check(!(status() & 0x60), "both LEDs off: b5 and b6 read 0");
+    const int ip = inval_pulses;
+    wr8(R_MACHINE_INVAL, 0x5A);
+    run_us(1);
+    check(inval_pulses == ip + 1 && rd8(R_MACHINE_INVAL) == 0, "INVAL: a write pulses inval once, reads 0");
+    // CTRL keeps its three bits as written, and the bits of one owner do not move the other's
+    wr8(R_MACHINE_CTRL, 0x07);
+    check(rd8(R_MACHINE_CTRL) == 0x07, "CTRL b2:0 read back");
+    wr8(R_MACHINE_CTRL, 0x00);
+    run_us(2);
+    // the reserved offsets read 0 and take no write: MOUSE 0B4, RTC 0E4, TAPE 0F0, DISK 100, NV 140, STATS 188, page 2, a stray offset
+    const uint32_t resv[] = { 0x0B4, 0x0B6, 0x0E4, 0x0EC, 0x0F0, 0x0F7, 0x100, 0x13F, 0x140, 0x17F, 0x188, 0x1BF, 0x1C0, 0x0E1, 0x0A3, 0x0A7, 0x0AC, 0x2123, 0x3000 };
+    bool zero = true;
+    for (uint32_t r : resv) { wr8(r, 0xFF); zero &= rd8(r) == 0; }
+    check(zero && rd8(R_MACHINE_CTRL) == 0 && rd8(R_MACHINE_VMODE) == 0 && rd8(R_MACHINE_PICTURE) == 0, "the reserved offsets read 0 after a write of FFh and move no register");
+    // the loader page is write only
+    bool lz = true;
+    for (uint32_t o : { 0u, 1u, 0x123u, 0xFFFu }) lz &= rd8(R_LOADER_DATA + o) == 0;
+    check(lz, "the loader page reads 0");
+}
+
+// the loader bus (page 1): forwarded under CTRL b2 only
+static void sec_loader()
+{
+    const size_t n0 = ld_events.size();
+    wr8(R_LOADER_DATA + 0x123, 0x5A);
+    wr8(R_LOADER_DATA + 0x000, 0x01);
+    run_us(1);
+    check(ld_events.size() == n0, "a loader-bus write outside the load hold (CTRL b2 = 0) is not forwarded");
+    ctrl_set(4);
+    run_us(1);
+    wr8(R_LOADER_DATA + 0x123, 0x5A);
+    wr8(R_LOADER_DATA + 0xFFF, 0xA5);
+    wr8(R_LOADER_DATA + 0x000, 0x01);
+    wr8(R_MACHINE_VMODE, 0);                 // a write of page 0 is no loader write
+    wr8(0x2000 + 0x10, 0x77);                // nor is page 2
+    run_us(1);
+    const size_t n = ld_events.size() - n0;
+    check(n == 3 && ld_events[n0].addr == 0x123 && ld_events[n0].data == 0x5A && ld_events[n0 + 1].addr == 0xFFF && ld_events[n0 + 1].data == 0xA5 &&
+          ld_events[n0 + 2].addr == 0x000 && ld_events[n0 + 2].data == 0x01,
+          "CTRL b2 = 1: the writes of page 1 are forwarded (ld_we, ld_addr[11:0], ld_wdata), those of other pages are not");
+    ctrl_clr(4);
+    run_us(1);
+    wr8(R_LOADER_DATA + 0x10, 0x33);
+    run_us(1);
+    check(ld_events.size() - n0 == 3, "CTRL b2 cleared: the loader page is shut again");
+}
+
+// STATUS b3: the machine side's load counter, in advanced machine clocks
+static void sec_load()
+{
+    check(freeze(), "load: the menu's freeze (STATUS b1)");
+    // a hold of about 3,000 advanced clocks: b3 stays 0 (twice 2,048 is the rule: not at 2,048)
+    ctrl_set(5);
+    const uint64_t lh0 = n_lh;
+    while (n_lh - lh0 < 3000) step();
+    ctrl_clr(4);
+    run_us(5);
+    const uint64_t held = n_lh - lh0;
+    printf("load: a hold of %llu advanced clocks\n", (unsigned long long)held);
+    check(held >= 3000 && held < 3100 && !(status() & 8) && !done_rose, "STATUS b3 stays 0 after a hold of about 3,000 advanced clocks (< 4,096)");
+    ctrl_clr(1);
+    run_us(2);
+    // the whole hold: b3 after 4,096 advanced clocks, exactly
+    done_rose = done_fell = false;
+    const uint64_t lh_base = n_lh;
+    ctrl_set(5);
+    check(wait_status(8, 8, 400), "STATUS b3 rises under the load hold");
+    printf("load: b3 rose after %llu advanced clocks with the load hold\n", (unsigned long long)(lh_at_done_rise - lh_base));
+    check(done_rose && lh_at_done_rise - lh_base == 4096, "STATUS b3 rises on the 4,096th advanced clock with the load hold");
+    ctrl_clr(4);                                         // b0 stays: the machine stays in reset, the clock runs under the freeze
+    check(wait_status(8, 0, 50), "STATUS b3 falls after the load hold falls (b0 still set)");
+    printf("load: b3 fell %llu advanced clocks after the machine saw the hold fall\n", (unsigned long long)(mc_at_done_fall - mc_at_lh_fall));
+    check(done_fell && mc_at_done_fall - mc_at_lh_fall == 2, "STATUS b3 falls two advanced clocks after the machine saw the load hold low");
+    ctrl_clr(1);
+    unfreeze();
+}
+
+// the status word and its commit
+static void sw_pattern(uint8_t b[16], uint8_t seed) { for (int i = 0; i < 16; i++) b[i] = (uint8_t)(seed + 37 * i + 0x11); }
+static void sw_expect(uint8_t b[16], uint32_t w[4], bool hold)
+{
+    for (int i = 0; i < 4; i++) w[i] = (uint32_t)b[4 * i] | (uint32_t)b[4 * i + 1] << 8 | (uint32_t)b[4 * i + 2] << 16 | (uint32_t)b[4 * i + 3] << 24;
+    w[0] &= ~(1u | 1u << 10 | 1u << 21 | 1u << 27);          // 0 is CTRL b0, 10, 21 and 27 are held 0
+    w[1] &= ~(1u << 6);                                      // 38
+    if (hold) w[0] |= 1;
+}
+static bool sw_is(const uint32_t w[4])
+{
+    return ROOT(ms_status)[0] == w[0] && ROOT(ms_status)[1] == w[1] && ROOT(ms_status)[2] == w[2] && ROOT(ms_status)[3] == w[3];
+}
+static bool sw_wait()
+{
+    for (uint64_t t0 = now; now - t0 < 50000000ull;) { if (!(rd8(R_SW_COMMIT_COMMIT) & 1)) return true; }
+    return false;
+}
+static void sw_put(const uint8_t b[16]) { for (int i = 0; i < 16; i++) wr8(R_STATUS_WORD_W0 + i, b[i]); }
+static void sec_sw()
+{
+    uint8_t a[16], b[16], w2[16];
+    uint32_t e[4];
+    check(ROOT(ms_status)[0] == 0 && ROOT(ms_status)[1] == 0 && ROOT(ms_status)[2] == 0 && ROOT(ms_status)[3] == 0, "the machine's status word starts at 0 (MiSTer's start values)");
+    sw_pattern(a, 1);
+    sw_put(a);
+    bool rb = true;
+    for (int i = 0; i < 16; i++) rb &= rd8(R_STATUS_WORD_W0 + i) == a[i];
+    run_us(2);
+    check(rb && ROOT(ms_status)[1] == 0, "the 16 bytes read back from the shadow, and the machine's word has not moved before the commit");
+    wr8(R_SW_COMMIT_COMMIT, 1);
+    check(sw_wait(), "SW_COMMIT b0 (in flight) falls: the acknowledge came back");
+    sw_expect(a, e, false);
+    check(sw_is(e), "the committed word is the machine's status, bits 10, 21, 27 and 38 held 0 and bit 0 from CTRL b0");
+    ctrl_set(1);
+    run_us(5);
+    sw_expect(a, e, true);
+    check(sw_is(e), "CTRL b0 = 1: status[0] = 1 in the machine's word");
+    ctrl_clr(1);
+    run_us(5);
+    // the gate shut: two commits in a row, the second while the first is in flight: the newest word arrives
+    check(freeze(), "sw: the menu's freeze");
+    sw_pattern(b, 77);
+    sw_put(b);
+    const size_t c0 = sw_busy_at_commit.size();
+    wr8(R_SW_COMMIT_COMMIT, 1);
+    for (int i = 0; i < 16; i++) w2[i] = b[i];
+    w2[5] = 0xA5;
+    wr8(R_STATUS_WORD_W0 + 5, 0xA5);
+    wr8(R_SW_COMMIT_COMMIT, 1);
+    const bool merged = sw_busy_at_commit.size() == c0 + 2 && sw_busy_at_commit[c0 + 1] == 1;
+    check(merged, "the second commit met the first in flight (the case under test)");
+    check(sw_wait(), "SW_COMMIT b0 falls with the gate shut (the handshake runs on msx_free)");
+    run_us(2);
+    sw_expect(w2, e, false);
+    check(sw_is(e), "two commits while the gate is shut: the second word arrives");
+    unfreeze();
+}
+
+// the key events: KEY, RAWKEY's queue
+static void key_put(uint16_t v) { wr8(R_KEY_EVENT, v & 0xFF); wr8(R_KEY_EVENT + 1, v >> 8 & 3); }
+static void sec_key()
+{
+    check(freeze(), "key: the menu's freeze");
+    key_events.clear();
+    const int k0 = (ROOT(ps2_key) >> 10) & 1;
+    key_put(0x2A5);
+    check(status() & 0x10, "KEY: a written event is pending (STATUS b4)");
+    run_us(3);
+    check(key_events.empty() && (status() & 0x10), "KEY with the gate shut: the machine has not taken it, b4 stays 1");
+    unfreeze();
+    run_us(3);
+    check(key_events.size() == 1 && key_events[0] == 0x2A5 && ((ROOT(ps2_key) >> 10) & 1) == !k0 && !(status() & 0x10),
+          "the gate opens: ps2_key[9:0] = the KEY event, ps2_key[10] flipped, b4 falls");
+    key_put(0x155);
+    run_us(3);
+    check(key_events.size() == 2 && key_events[1] == 0x155 && ((ROOT(ps2_key) >> 10) & 1) == k0, "a second event flips ps2_key[10] back");
+    // RAWKEY: room 8 more, up to 16 on cpu_clk, with the gate shut; the order of arrival
+    check(rd8(R_RAWKEY_EVENT) & 1, "RAWKEY: room for 8 more when empty (b0 = 1)");
+    check(freeze(), "rawkey: the menu's freeze");
+    key_events.clear();
+    bool room_ok = true;
+    int first_no_room = 0;
+    for (int i = 1; i <= 9; i++) {
+        wr8(R_RAWKEY_EVENT, (uint8_t)(0x10 + i + (i % 2 ? 0x80 : 0)));
+        const bool room = rd8(R_RAWKEY_EVENT) & 1;
+        if (i <= 8) room_ok &= room;
+        if (!room && !first_no_room) first_no_room = i;
+    }
+    printf("rawkey: room fell at write %d\n", first_no_room);
+    check(room_ok && first_no_room == 9, "9 RAWKEY writes with the gate shut: b0 (room for 8 more) falls at the 9th");
+    check((status() & 0x10) && key_events.empty(), "RAWKEY queued with the gate shut: b4 = 1, the machine has taken none");
+    unfreeze();
+    run_us(20);
+    bool order = key_events.size() == 9;
+    for (int i = 1; i <= 9 && order; i++) order &= key_events[i - 1] == (uint16_t)(0x10 + i + (i % 2 ? 0x80 : 0));
+    printf("rawkey: %zu events arrived\n", key_events.size());
+    check(order, "the gate opens: all 9 arrive, in order, as ps2_key[9:0] = {00, release, code}");
+    check(!(status() & 0x10) && (rd8(R_RAWKEY_EVENT) & 1), "the queue is empty again: b4 = 0, room = 1");
+    // a KEY event written while RAWKEY events wait goes before the ones still queued (the one in flight goes first)
+    check(freeze(), "key order: the menu's freeze");
+    key_events.clear();
+    wr8(R_RAWKEY_EVENT, 0x41);
+    wr8(R_RAWKEY_EVENT, 0xC2);
+    key_put(0x155);
+    unfreeze();
+    run_us(20);
+    check(key_events.size() == 3 && key_events[0] == 0x041 && key_events[1] == 0x155 && key_events[2] == 0x0C2,
+          "a KEY event goes before the queued RAWKEY events, after the one in flight");
+}
+
+// the statistics: the frequency of the machine's clock (the MMCM: 100 MHz x 47.25 / 5 / 44) and the held clocks, against the bench's own count
+static void sec_freq()
+{
+    // the window of 1 s opens at the lock: wait for its first full result
+    uint32_t hz = 0, held = 0;
+    for (uint64_t t0 = now; now - t0 < 1300000000000ull && hz == 0;) { run_us(2000); hz = rd32(R_STATS_MSX_HZ); }
+    held = rd32(R_STATS_HELD);
+    printf("freq: MSX_HZ %u, HELD %u; the bench counted windows:", hz, held);
+    for (auto &w : windows) printf(" (%llu, %llu)", (unsigned long long)w.free, (unsigned long long)w.shut);
+    printf("\n");
+    check(hz >= 21477272 && hz <= 21477274, "STATS: the machine clock reads 21,477,27x edges in a second of cpu_clk");
+    bool win = windows.size() >= 2;
+    if (win) {
+        const uint64_t df = windows[1].free - windows[0].free, ds = windows[1].shut - windows[0].shut;
+        check(df + 4 >= hz && hz + 4 >= df && ds + 4 >= held && held + 4 >= ds, "STATS: MSX_HZ and HELD are the bench's own counts of msx_free edges and of those the gate shut (the window's edges +-4)");
+    } else check(false, "STATS: two window toggles seen");
+}
+
 int main(int argc, char **argv)
 {
     Verilated::commandArgs(argc, argv);
     int frames_wanted = 3;
     for (int i = 1; i < argc; i++)
         if (!strcmp(argv[i], "--frames") && i + 1 < argc) frames_wanted = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--only") && i + 1 < argc) {
+            std::string a = argv[++i];
+            for (size_t p = 0; p < a.size();) { size_t q = a.find(',', p); if (q == std::string::npos) q = a.size(); only.push_back(a.substr(p, q - p)); p = q + 1; }
+        }
 
     t = new VTOP;
     // power-on: every reset of the host for 2 us, ddr_calib high (the DDR2 calibrated)
@@ -265,6 +606,8 @@ int main(int argc, char **argv)
     eval();
     run_us(2);
     t->cpu_rst = 0; t->ui_rst = 0; t->sys_rst = 0; t->mclk_rst = 0;
+    const uint8_t st0 = rd8(R_MACHINE_STATUS);          // the MMCM needs 200 cpu_clk after its reset to lock (the bench model, unisim.v)
+    check(!(st0 & 4) && (st0 & 1), "before the lock: STATUS b2 (locked) = 0 and b0 (in reset) = 1");
     run_us(20);
     const uint32_t id = rd32(R_IDENT_ID);
     printf("ident 0x%08X\n", id);
@@ -282,6 +625,7 @@ int main(int argc, char **argv)
     for (auto &s : fb_seen) s.assign(FB_W * FB_H * 2 / 16, 0);
     const uint8_t seq0 = rd8(R_VIDEO_FRAME_SEQ);
 
+    if (sec("base")) {
     run_us(200);
     check(!(rd8(R_MACHINE_STATUS) & 2), "the machine runs (STATUS b1 held = 0)");
 
@@ -369,6 +713,14 @@ int main(int argc, char **argv)
     app_stop = false;
     run_us(50000);
     check(!(rd8(R_MACHINE_STATUS) & 2) && rd32(R_MACHINE_FRAMES) != fz, "Freeze released: the machine runs on");
+    }
+    if (sec("regs")) sec_regs();
+    if (sec("gate")) sec_gate();
+    if (sec("loader")) sec_loader();
+    if (sec("load")) sec_load();
+    if (sec("sw")) sec_sw();
+    if (sec("key")) sec_key();
+    if (sec("freq")) sec_freq();
 
     printf("%s\n", fails ? "FAIL" : "PASS");
     t->final();

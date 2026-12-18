@@ -4,9 +4,13 @@
 // Bench models of the three Xilinx primitives a core's own clock module uses (an MMCME2_ADV, a PLLE2_BASE and a BUFG), for the layer2 bench (l2.sh). The
 // example takes mclk from the host and has no clock module, so nothing here is instantiated by it: a core that makes its own clock keeps the
 // file and the bench builds it. Not the vendor's models: only what such a clock module relies on.
-//   MMCME2_ADV: CLKOUT0 = CLKIN1 x CLKFBOUT_MULT_F / DIVCLK_DIVIDE / CLKOUT0_DIVIDE_F, rounded to a whole number of CLKIN1 periods per
-//               CLKOUT0 half period (at least one: a CLKOUT0 faster than CLKIN1 / 2 runs at CLKIN1 / 2). LOCKED goes high LOCK_CYCLES CLKIN1 clocks after RST falls and low with RST, as the real one does (its
-//               lock takes far longer: the bench only needs the order). CLKOUT0 stands still while RST is high. Only CLKOUT0 runs.
+//   MMCME2_ADV: CLKOUT0 = CLKIN1 x CLKFBOUT_MULT_F / DIVCLK_DIVIDE / CLKOUT0_DIVIDE_F on average, exactly (0 ppm): CLKOUT0 toggles on a
+//               fraction of the CLKIN1 edges (both edges count) chosen by an accumulator of the ratio, so its edges sit on CLKIN1's edges (jitter of
+//               one CLKIN1 half period) and a count of its edges over any window of CLKIN1 clocks is the ratio's, to one edge. The core's
+//               21.477273 MHz from 100 MHz (DIVCLK 5, MULT_F 47.25, DIVIDE_F 44) is the case that matters (msx_clk.v). LOCKED goes high LOCK_CYCLES CLKIN1
+//               clocks after RST falls and low with RST, as the real one does (its lock takes far longer: the bench only needs the order). CLKOUT0
+//               stands still while RST is high. Only CLKOUT0 runs.
+//   BUFGCE:     the glitch-free gate: CE is taken while I is low, O = I when it was 1.
 //   PLLE2_BASE: CLKOUTn = CLKIN1 x CLKFBOUT_MULT / DIVCLK_DIVIDE / CLKOUTn_DIVIDE for n = 0..5, each half period rounded to a whole number of CLKIN1
 //               half periods (at least one: an output faster than CLKIN1 runs at CLKIN1's rate, and the model says so at time 0). LOCKED and RST as for the MMCME2_ADV; PWRDWN is not modelled. Duty cycle and phase are not modelled.
 //   BUFG: a wire.
@@ -37,16 +41,21 @@ module MMCME2_ADV #(
     output reg  LOCKED = 1'b0,
     output wire CLKINSTOPPED, CLKFBSTOPPED
 );
-    localparam integer HALF0 = $rtoi(DIVCLK_DIVIDE * CLKOUT0_DIVIDE_F / CLKFBOUT_MULT_F / 2.0 + 0.5);
-    localparam integer HALF = (HALF0 < 1) ? 1 : HALF0;
+    // toggles per CLKIN1 edge = CLKFBOUT_MULT_F / (DIVCLK_DIVIDE x CLKOUT0_DIVIDE_F), as the integers RATIO_N / RATIO_D (thousandths)
+    localparam integer RATIO_N = $rtoi(CLKFBOUT_MULT_F * 1000.0 + 0.5);
+    localparam integer RATIO_D = $rtoi(DIVCLK_DIVIDE * CLKOUT0_DIVIDE_F * 1000.0 + 0.5);
     localparam integer LOCK_CYCLES = 200;
-    integer n = 0, lock_n = 0;
-    always @(posedge CLKIN1 or posedge RST) begin
+    integer acc = 0, lock_n = 0;
+    initial if (RATIO_N > RATIO_D) $display("MMCME2_ADV %m: CLKOUT0 faster than CLKIN1; this bench model runs it at CLKIN1's rate");
+    always @(posedge CLKIN1 or negedge CLKIN1 or posedge RST) begin
         if (RST) begin
-            n <= 0; lock_n <= 0; LOCKED <= 1'b0; CLKOUT0 <= 1'b0;
+            acc <= 0; lock_n <= 0; LOCKED <= 1'b0; CLKOUT0 <= 1'b0;
         end else begin
-            if (lock_n < LOCK_CYCLES) lock_n <= lock_n + 1; else LOCKED <= 1'b1;
-            if (n == HALF - 1) begin n <= 0; CLKOUT0 <= ~CLKOUT0; end else n <= n + 1;
+            if (CLKIN1 === 1'b1) begin
+                if (lock_n < LOCK_CYCLES) lock_n <= lock_n + 1; else LOCKED <= 1'b1;
+            end
+            if (acc + RATIO_N >= RATIO_D) begin acc <= acc + RATIO_N - RATIO_D; CLKOUT0 <= ~CLKOUT0; end
+            else acc <= acc + RATIO_N;
         end
     end
     assign CLKFBOUT = 1'b0;  assign CLKFBOUTB = 1'b1;
@@ -58,6 +67,12 @@ endmodule
 
 module BUFG (input wire I, output wire O);
     assign O = I;
+endmodule
+
+module BUFGCE (input wire I, input wire CE, output wire O);
+    reg en = 1'b0;
+    always @* if (!I) en = CE;
+    assign O = I & en;
 endmodule
 
 module PLLE2_BASE #(

@@ -31,6 +31,12 @@ while IFS= read -r f; do rtl+=("$stage/cores/$id/$f"); done < <(python3 -I -c '
 import sys, tomllib
 for f in tomllib.load(open(sys.argv[1], "rb"))["rtl"]: print(f)' "$stage/cores/$id/core.toml")
 
+# the defines of core.toml (the flat build's TRX_DEFS: MSX_V_MEASURE leaves msx_top out of layer2, as the bitstream has it), as -D flags
+defs=()
+while IFS= read -r d; do [ -n "$d" ] && defs+=("-D$d"); done < <(python3 -I -c '
+import sys, tomllib
+for d in tomllib.load(open(sys.argv[1], "rb")).get("defs", "").split(): print(d)' "$stage/cores/$id/core.toml")
+
 # the register offsets in the window 0x101A0000, from the core's TOML A
 python3 -I - "$ROOT/cores/$id/app/gateware.toml" > "$cache/regs.h" <<'PY'
 import sys, tomllib
@@ -40,7 +46,7 @@ for b in d["block"]:
     for p in b.get("property", []):
         print(f'#define R_{b["name"].upper()}_{p["name"].upper()} 0x{b["address"] - 0x101A0000 + p["offset"]:03X}u')
 PY
-printf '#pragma once\n#include "Vlayer2_%s.h"\n#define VTOP Vlayer2_%s\n' "$id" "$id" > "$cache/l2top.h"
+printf '#pragma once\n#include "Vlayer2_%s.h"\n#include "Vlayer2_%s___024root.h"\n#define VTOP Vlayer2_%s\n#define ROOT(sig) (t->rootp->layer2_%s__DOT__##sig)\n' "$id" "$id" "$id" "$id" > "$cache/l2top.h"
 # the picture as the host's layer takes it, from the core's descriptor: size, buffers (fb_base and fb_stride name a register state of gateware.toml
 # as "block.property.state", or are numbers)
 python3 -I - "$ROOT/cores/$id/app/desc.toml" "$ROOT/cores/$id/app/gateware.toml" >> "$cache/l2top.h" <<'PY'
@@ -65,8 +71,8 @@ w="$(sed -n 's/^#define FB_W \([0-9]*\)u/\1/p' "$cache/l2top.h")"
 wbad=$(( w >= 16 ? w - 8 : w + 8 )); wodd=$(( w + 1 ))
 
 build() {   # build <obj dir> <layer2 file>
-  verilator --cc --exe --build -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style --top-module "layer2_$id" \
-    -Mdir "$1" "$2" "${rtl[@]}" ${L2_EXTRA_SRC:-} "$HERE/unisim.v" "$HERE/tb_l2.cpp" -CFLAGS "-O2 -I$cache" -j "$JOBS" > "$1.log" 2>&1
+  verilator --cc --exe --build -O3 --x-assign fast --x-initial fast -Wno-fatal -Wno-lint -Wno-style --public-flat-rw --top-module "layer2_$id" \
+    ${defs[@]+"${defs[@]}"} -Mdir "$1" "$2" "${rtl[@]}" ${L2_EXTRA_SRC:-} "$HERE/unisim.v" "$HERE/tb_l2.cpp" -CFLAGS "-O2 -I$cache" -j "$JOBS" > "$1.log" 2>&1
 }
 fails=0
 build "$cache/obj" "$stage/cores/$id/layer2_$id.v" || { tail -20 "$cache/obj.log"; echo "l2.sh: the bench does not build"; exit 2; }

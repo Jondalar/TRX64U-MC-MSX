@@ -3,8 +3,11 @@
 # TOML A of the MSX core (T239.3 D55 of MultiCore): the gateware's registers as capabilities. The register block is cores/msx/rtl/msx_regs.v with the
 # parameters of cores/msx/layer2_msx.v (ID "MSXC", 200 lines of 352 pixels); the host decodes 0x101A0000-0x101AFFFF to the core's window cw_*, so a
 # register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) with the registers
-# machine.vmode (the 60 Hz raster) and machine.picture (the test picture, cores/msx/rtl/msx_video.v) added.
-# Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
+# machine.vmode (the 60 Hz raster) and machine.picture (the test picture, cores/msx/rtl/msx_video.v) added, and the registers of the machine (9.5 of
+# docs/specs/msx-architecture.md: load hold, key, rawkey, status word, statistics, the loader page).
+# Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer; and the offsets that
+# docs/specs/msx-architecture.md 9.5 reserves for a later package (mouse 0B4, RTC 0E4, tape 0F0, disk 100, NV 140, the rest of STATS, page 2): each package
+# declares its block when it fills them.
 # desc.toml names a register of this file as "block.property" (the SDK's tools/descrec.py), so each number stands once.
 [io]
 iobase = 0x10000000
@@ -109,9 +112,14 @@ size = 0x4
   width = 16
   dir = "r"
 
-# 0A0-0AB: the machine. ctrl b0 holds the core in reset (the init hook sets it, the release hook clears it), b1 halts it; vmode b0 the 60 Hz raster
-# (the operation msx.set_system writes it); picture b1:0 the test picture (the setting "Test picture", a reg_bind: the base writes the whole register,
-# so it holds nothing else); status b0 in reset, b1 held; frames is the core's own 32 bit word (this core: the frame counter)
+# 0A0-0AB: the machine (docs/specs/msx-architecture.md 9.5). ctrl b0 holds the core in reset (the init hook sets it, the release hook clears it), b1 halts it,
+# b2 is the load hold of the load sequence (it drives upload_reset; with b0 it keeps the machine's clock running under the freeze; each owner changes
+# its own bit only); vmode b0 the 60 Hz raster (the operation msx.set_system writes it); picture b1:0 the test picture (the setting "Test picture", a
+# reg_bind: the base writes the whole register, so it holds nothing else); status b0 in reset (ctrl b0 or b2, or no lock), b1 held (the gate has seen the
+# freeze: the base's freeze waits for it), b2 MMCM locked, b3 load done (4,096 advanced machine clocks with the load hold; falls two clocks after it),
+# b4 key busy (a key event not yet taken, or the rawkey queue not empty), b5 KANA LED, b6 CAPS LED, b7 no machine write in flight (reads 1 until the
+# DDR2 bridge exists); variant 1 = MSX1 (core msx), 2 = MSX2/2+ (core msx2); inval: any write drops the cache (WP7); frames is the core's own 32 bit
+# word (this core: the frame counter of the test picture)
 [[block]]
 name = "machine"
 module = "msx_regs"
@@ -130,6 +138,10 @@ size = 0xC
     [[block.property.field]]
     name = "halt"
     shift = 1
+    bits = 1
+    [[block.property.field]]
+    name = "load_hold"
+    shift = 2
     bits = 1
   [[block.property]]
   name = "vmode"
@@ -162,11 +174,150 @@ size = 0xC
     name = "held"
     shift = 1
     bits = 1
+    [[block.property.field]]
+    name = "locked"
+    shift = 2
+    bits = 1
+    [[block.property.field]]
+    name = "load_done"
+    shift = 3
+    bits = 1
+    [[block.property.field]]
+    name = "key_busy"
+    shift = 4
+    bits = 1
+    [[block.property.field]]
+    name = "kana"
+    shift = 5
+    bits = 1
+    [[block.property.field]]
+    name = "caps"
+    shift = 6
+    bits = 1
+    [[block.property.field]]
+    name = "wr_idle"
+    shift = 7
+    bits = 1
+  [[block.property]]
+  name = "variant"
+  offset = 0x5
+  width = 8
+  dir = "r"
+  [[block.property]]
+  name = "inval"
+  offset = 0x6
+  width = 8
+  dir = "w"
   [[block.property]]
   name = "frames"
   offset = 0x8
   width = 32
   dir = "r"
+
+# 0B0-0B1 KEY: the machine's key event ps2_key[9:0] (the write of 0B1, the high bits, sends it; poll machine.status key_busy before the next; the meaning of the
+# ten bits is the keyboard library's)
+[[block]]
+name = "key"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00B0
+size = 0x2
+  [[block.property]]
+  name = "event"
+  offset = 0x0
+  width = 16
+  dir = "w"
+
+# 0B2 RAWKEY: write = one event {release, code} of the base's [rawkeys] (a queue of 16); read b0 = room for 8 more events (the base writes up to 8 only then)
+[[block]]
+name = "rawkey"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00B2
+size = 0x1
+  [[block.property]]
+  name = "event"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+
+# 0D0-0DF STATUS_WORD: the machine's status[127:0] (MiSTer's OSD status), byte i = bits 8i+7..8i; a shadow until sw_commit. 0E0 SW_COMMIT: any write sends the word
+# (a request in flight is merged: the newest word goes out when the acknowledge returns); read b0 = in flight or pending
+[[block]]
+name = "status_word"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00D0
+size = 0x10
+  [[block.property]]
+  name = "w0"
+  offset = 0x0
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "w1"
+  offset = 0x4
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "w2"
+  offset = 0x8
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "w3"
+  offset = 0xC
+  width = 32
+  dir = "rw"
+
+[[block]]
+name = "sw_commit"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00E0
+size = 0x1
+  [[block.property]]
+  name = "commit"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+    [[block.property.field]]
+    name = "busy"
+    shift = 0
+    bits = 1
+
+# 180-187 STATS: msx_hz = the machine clock's edges in the last second of the host's 100 MHz clock (21,477,273 +- 1; 0 until two windows after the lock);
+# held = those of them with the gate shut
+[[block]]
+name = "stats"
+module = "msx_regs"
+owner = "core"
+address = 0x101A0180
+size = 0x8
+  [[block.property]]
+  name = "msx_hz"
+  offset = 0x0
+  width = 32
+  dir = "r"
+  [[block.property]]
+  name = "held"
+  offset = 0x4
+  width = 32
+  dir = "r"
+
+# 0x101A1000-0x101A1FFF: the loader page, write only (reads 0). A write is forwarded to the machine's loader bus while machine.ctrl load_hold is set and dropped
+# otherwise. One byte property names the base (DRV_loader_data_ADDR); the byte map inside the page is the loader's (cores/msx/rtl/own/msx_loader.sv, app/lib/msxload.h)
+[[block]]
+name = "loader"
+module = "msx_regs"
+owner = "core"
+address = 0x101A1000
+size = 0x1000
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "w"
 
 # 0C0-0CB: the picture's frame buffers. fb_base and fb_stride have the reset values of fbb_r and fbs_r in msx_regs.v: the host's REU block, four buffers one megabyte apart
 [[block]]
