@@ -199,6 +199,13 @@ Changed copies
 --------------
 @@CHANGED@@
 
+Our own modules in the place of vendored ones
+---------------------------------------------
+rtl/own/keyboard.sv (WP-R3), GPL-3.0-or-later (SPDX in its header), replaced by: peripheral/keyboard.sv, which stays in the tree byte for byte and is not
+  compiled. The module has upstream's ports and a 16 x 8 matrix of our own; the translation of keys (the typing of a character from the machine's
+  table, held together, modifiers leading and trailing the key) is done in the app, app/lib/msxkbd.cc, whose state machine is derived from
+  peripheral/keyboard.sv (GPL-3.0-or-later, Copyright (c) 2024 Molekula).
+
 """ % COMMIT
     o = o.replace("@@CHANGED@@", changed_copies())
     o = o.rstrip("\n").split("\n")

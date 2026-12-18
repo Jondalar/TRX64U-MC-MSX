@@ -30,3 +30,14 @@ register = "msx_register"
 exports = [{ name = "corehooks", major = 1 }]
 heap_keep = 0
 heap_peak = 0
+
+# The keyboard (lib/msxkbd.cc): the poll of the C64 keyboard (desc.toml [core] service_op), the settings "C64 keys" and "Kana layout", and the export
+# msxkbd that the library which loads a machine hands the machine's layout and character table to (MsxkbdApi, lib/msxkbd.h).
+[[library]]
+name = "msxkbd"
+sources = ["msxkbd.cc"]
+headers = ["msxkbd.h"]
+register = "msxkbd_register"
+exports = [{ name = "msxkbd", major = 1 }]
+heap_keep = 0
+heap_peak = 0

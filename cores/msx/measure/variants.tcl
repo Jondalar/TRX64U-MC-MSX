@@ -55,7 +55,7 @@ variant msx2_tc {MSX_V_OPLL1} {
 # are in the `rtl` list, so `msx1`, `msx2_wd`, `msx2_tc` and `full` are the former `_nl` bases (the lever variants of that run, with the measured broken N1, are gone; their figures stay in the design's table).
 # What is not in the base: N4 TC + N5 (the lever copy measure/lever/tc8566af.sv: MF forced to MFM, units 2 and 3 without a head-seek unit). It is WP-R4b's rule, not a patched copy of the build,
 # so `msx2_tc_nl` and `full_nl` are the base with that lever: the figure the bases reach once R4's TC face answers an FM command with "no data" and has two units.
-# L1 N_SCC = 1, L4 no cassette, L5 no flash, L6 no keyboard characters (keyboard stubbed: also the upper bound of R3), L7 no disk (WD2793 and drive model stubbed)
+# L1 N_SCC = 1, L4 no cassette, L5 no flash, L6 (keyboard characters out: R3 took it, the variant is retired and measure/stub/keyboard.sv is gone), L7 no disk (WD2793 and drive model stubbed)
 
 variant msx2_tc_nl {MSX_V_OPLL1} {
   vendor/msx_mister/rtl/msx/devices/tms.sv
@@ -94,14 +94,6 @@ variant msx2_wd_noflash {MSX_V_OPLL1 MSX_V_NO_TC} {
 } {
   measure/stub/dev_tms.sv
   measure/stub/flash.sv
-}
-
-variant msx2_wd_kbd {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/keyboard.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/keyboard.sv
 }
 
 variant msx2_wd_nodisk {MSX_V_OPLL1 MSX_V_NO_TC} {

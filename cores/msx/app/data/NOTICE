@@ -113,6 +113,14 @@ rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_d
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
 
+
+Our own modules in the place of vendored ones
+---------------------------------------------
+rtl/own/keyboard.sv (WP-R3), GPL-3.0-or-later (SPDX in its header), replaced by: peripheral/keyboard.sv, which stays in the tree byte for byte and is not
+  compiled. The module has upstream's ports and a 16 x 8 matrix of our own; the translation of keys (the typing of a character from the machine's
+  table, held together, modifiers leading and trailing the key) is done in the app, app/lib/msxkbd.cc, whose state machine is derived from
+  peripheral/keyboard.sv (GPL-3.0-or-later, Copyright (c) 2024 Molekula).
+
 ------------------------------------------------------------------------------
 Daniel Wallner's T80 licence (peripheral/CPU/tv80.sv, tv80a.sv, tv80_alu.sv, tv80_mcode.sv, tv80_reg.sv)
 ------------------------------------------------------------------------------

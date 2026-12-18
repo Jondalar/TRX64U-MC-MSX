@@ -32,6 +32,8 @@ rtl          = [
   "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv",
   # our RAMs, the stubs of the devices the trim drops (2.2), the patched copies of msx_system.sv, nvram.sv of the five files that use FDC:: (renamed package) and of the five files with a bare `output` driven in an always block (made `output logic`) (rtl/patched/*.diff), and the no-loss levers N1-N4 WD (tv80_reg.sv, with tv80.sv: the register file as a RAM; msx_cpu.sv: a Z80 only; IKAOPLL_op.v, jt49_exp.v: ROMs as LUTs; fdc.sv: the WD2793 in MFM only)
   "rtl/msx_ram.sv",
+  # our own modules, which take a vendored module's place (rtl/own/, each with its header; the vendored original stays in the tree and is not compiled): keyboard.sv for peripheral/keyboard.sv (WP-R3)
+  "rtl/own/keyboard.sv",
   "rtl/stub/dev_YM2148.sv",
   "rtl/stub/dev_msx_midi.sv",
   "rtl/stub/dev_ocm.sv",
@@ -188,7 +190,6 @@ rtl          = [
   "vendor/msx_mister/rtl/peripheral/ddram.sv",
   "vendor/msx_mister/rtl/peripheral/flash.sv",
   "vendor/msx_mister/rtl/peripheral/jt8255.v",
-  "vendor/msx_mister/rtl/peripheral/keyboard.sv",
   "vendor/msx_mister/rtl/peripheral/ps2mouse.sv",
   "vendor/msx_mister/rtl/peripheral/rtc.sv",
   "vendor/msx_mister/rtl/peripheral/tape.sv",
