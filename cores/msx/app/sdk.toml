@@ -24,8 +24,8 @@ report_bytes = 16384
 # the USB stick or the SD card) and the state msx.frames (the frame counter). The base calls msx_register at start.
 [[library]]
 name = "msx"
-sources = ["msx.cc", "bmp.cc"]
-headers = ["bmp.h"]
+sources = ["msx.cc", "bmp.cc", "msxload.cc"]
+headers = ["bmp.h", "msxload.h"]
 register = "msx_register"
 exports = [{ name = "corehooks", major = 1 }]
 heap_keep = 0
