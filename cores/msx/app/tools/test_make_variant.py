@@ -116,10 +116,10 @@ try:
     check("T2 ue2emu.toml and sdk.toml", uu["id"] == "MSX2" and uu["name"] == "msx2" and uu["handover"]["id"] == "msx2" and uu["handover"]["core"] == "MSX2"
           and uu["handover"]["path"] == "/Usb0/cores/msx2.cor" and ss["app"]["name"] == "msx2" and ss["library"][0]["name"] == "msx")
     check("T2 no MSXC left in the app", "MSXC" not in d + g + u + s)
-    ids = {"rtl/patched/tms.sv", "rtl/patched/vdp18_core.sv", "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv"}   # the state-port copies of tms.sv and the VDP18 chain (WP19)
+    ids = {"vendor/msx_mister/rtl/msx/devices/tms.sv", "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_core.sv", "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv"}
     check("T2 rtl: the real tms.sv and the VDP18 chain are out, stub and TC face in",
           not ids & set(rtl2) and "rtl/stub/msx2/dev_tms.sv" in rtl2 and "rtl/own/msx_tcface.sv" in rtl2
-          and "rtl/patched/v99.sv" in rtl2 and "rtl/own/msx_wdface.sv" in rtl2
+          and "vendor/msx_mister/rtl/msx/devices/v99.sv" in rtl2 and "rtl/own/msx_wdface.sv" in rtl2
           and "vendor/msx_mister/rtl/msx/devices/tc8566af.sv" not in rtl2, [e for e in ids if e in rtl2])
     check("T2 every listed file is in the folder; the vendored ones are byte-equal", all(os.path.exists(os.path.join(o, e)) for e in rtl2)
           and all(mv.read(os.path.join(o, e)) == mv.read(os.path.join(CORE, e)) for e in rtl2 if e.startswith("vendor/")))
@@ -141,7 +141,7 @@ try:
     check("T3 the msx2 list is the same set as from the untrimmed master", set(rtl3) == set(rtl2), (sorted(set(rtl3) ^ set(rtl2))))
     pk = [e for e in rtl3 if mv.package_names(open(os.path.join(dst3, e)).read())] if rtl3 else []
     check("T3 packages come before everything that imports them (vdp_package before vdp.sv)", rtl3 and rtl3.index("vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_package.sv")
-          < rtl3.index("rtl/patched/vdp.sv"))
+          < rtl3.index("vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv"))
     check("T3 no stub of MSX1 in the msx2 list", not [e for e in rtl3 if e.startswith("rtl/stub/msx1/")])
 
     # ---- T4

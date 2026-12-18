@@ -34,8 +34,7 @@ from the state of `layer2_msx.v` / `msx_regs.v` on `m1` (head after "WP-M1/WP-F2
 4. `m1-r2` (7): changes `msx_system.sv` (NV out) and `msx_top.sv`; merged after R4a so the two hunks of `msx_system.sv` meet once.
 5. `m1-r4b` (9), `msx2` list only.
 6. `m1-msx2` (10): the generator reads the `msx2` variant and `core.toml`; last of the lists, so it sees the final ones.
-7. `m1-state` (11): ~40 patched copies; those that a merged block also changed (`devices.sv`, `msx.sv`, `msx_system.sv`, `fdc.sv` ...) are re-based by the
-   integrator on the merged copy and the diff regenerated against the vendored file (the vendored tree never changes).
+7. `m1-state` (11): **out** (Alex 2026-12-18, P14: savestates are out of both cores; merged in turn 1, reverted in turn 3, `integrator-turn3.md`). Milestone 1 is blocks 1-10.
 
 After each merge: `sim/lint.sh` (both lists, step 4 proves every listed file is reached from `layer2_msx`), the yosys implicit-net check on the plain-Verilog
 files (skill §3), `python3 -I app/tools/make_notice.py --check`, `app/tests/test_vendor.cc`; at night `ci/lint.sh core:msx`, `sim/l2/l2.sh`.
@@ -118,7 +117,7 @@ Licence files (NOTICE, PROVENANCE, LICENSING) are regenerated or edited by the i
 - `app/tests/test_vendor.cc` (`--check`): integrator's; `sim/lint.sh` already elaborates the `msx2` list; `cores/msx2/` is committed on `main` only with `msx2`'s green build (risk 15).
 - `trx64.toml` `[fork] cores = ["msx", "msx2"]` on `m1`, set at push 1 and only when the `msx2` blocks are in (R4b, the TMS stub, the generator).
 
-## 8. Block 11: state ports (patched copies of ~40 modules)
+## 8. Block 11: state ports (patched copies of ~40 modules) - out (P14, 2026-12-18; kept as the record of what was planned)
 
 - Each copy: `rtl/patched/<name>.sv` + `.diff` + dated first line; the integrator adds the file to the `rtl` lists (`msx` and the `msx2` variant entry, `drop`: the vendored file, `add`: the copy
   where a list is built from `variants.tcl`; for the `msx` list: swap the entry) and to NOTICE/PROVENANCE/LICENSING counts.
@@ -155,6 +154,8 @@ each cause with file and owner into `msx.md`; the next push carries every fix (s
 
 Merged in order: mem, r4a, video, r2, r4b, msx2 generator. `sim/lint.sh` green on both lists after each; `make_notice.py --check`, `test_vendor.cc`, yosys implicit-net check of the plain-Verilog files green.
 **Not merged: `m1-state`** (it was merged once and taken back: see "State, what is left" below). Nothing pushed.
+**Turn 3 (2026-12-18): block 11 is out** (Alex, P14: the state ports cost +6,948 LUT in `msx`, +9,206 in `msx2`, `integrator-turn2.md`; neither bitstream fits with them). The third session's merge
+(a58053e) and integration (2ca5a57) are reverted on `m1`; what they brought that is not state stays (`integrator-turn3.md`). The section below is history.
 
 - **Block 5:** wired as the hand-over 3 says. The hub line "mismatch" was M's typo (0x01B100): `msx_secbuf`'s REGION 0x1B1000 is right (m1-mem.md corrected). The "msx_avl.sv in the msx_top list" problem was `build.tcl`'s OOC filter (msx_top list = `rtl` minus `rtl/*.v`), not `sim/lint.sh`: the filter now leaves `rtl/msx_avl.sv` out too.
 - **Block 8 (R4a):** the face bundle travels in `FDD_if` (msx_package.sv copy: `t_*`, `d_*`, `sp_*` + modports), so `devices.sv` and `msx.sv` stay vendored and unchanged. `rtl/patched/fdc.sv` (dev_FDC) holds `msx_wdface`; `msx_system.sv` loses `fdd` and `block_device_FDD` and gets `fdd_*` ports; `msx_top` the same ports and `fdd_en`; `layer2_msx.v` instantiates `msx_secbuf` (`rst_free` = `rst_core`). Out of both lists: wd2793, WD279x, modem, FDD, patched receive/transmit/modulators (kept in the tree: `sim/fdc` builds them as the reference), blockDevMux.
@@ -164,11 +165,5 @@ Merged in order: mem, r4a, video, r2, r4b, msx2 generator. `sim/lint.sh` green o
 - **Block 10:** generator drops `MSX_V_VRAM16` as well; its tests follow the tree (master is MSX1-shaped, stubs in `rtl/stub`); `cores/msx2/` regenerated (163 files), its list equals lint's msx2 list; `test_vendor.cc` S1.8 runs `--check` and the generator tests. Not in `[fork] cores`.
 - **Own files carry `// Replaces vendor rtl/<file>` on line 2** (make_notice requires it).
 
-### State (block 11): merged (third integrator session, 2026-12-18)
-`m1-state` (f1114f8) merged; all nine steps done, `sim/lint.sh` (both lists), `make_notice.py --check`, `test_vendor.cc`, the yosys implicit-net check of the plain-Verilog files green.
-- Lists: every state copy replaces its vendored entry in `core.toml` and in `measure/variants.tcl` (`msx2` drop/add); `rtl/patched/devices.sv` and `msx.sv` are new copies (the five ports, the fan-out, the OR; `msx.sv`: the reset register and `ram_cs`/`sram_cs` `& ~act`); `rtl/patched/fdc.sv` (the faces' ports), `psg.sv` (the mouse), `msx_system.sv`, `msx_top.sv` carry the bus; `rtl/own/msx_state.sv`, `msx_vram.sv` are in. `rtl/stub/**` of the state-port devices have the five ports (Dout 0). `cores/msx2/` regenerated (165 files).
-- `ss` bus: `msx_regs.v` fifth forwarded bus (0x200-0x27F, `fw_sel` 5 bits); `layer2_msx.v` instantiates `msx_state` (`SS_WORDS` 0x303 / 0x380 from VARIANT; `ss_adr` gated to 0x3FF unless held); `msx_clk.v` has `step_tgl`/`ss_act` in, `step_ack_tgl`/`act_ack`/`ss_act_m` out, `step_p` into `run`.
-- VRAM: `msx_vram #(.AW(MSX::VRAM_AW))`, 16 KiB in `msx`, 128 KiB in `msx2` (decided: N7, no loss); `rtl/msx_ram.sv` stays in the list for `dpram` (named by `system_memory.sv` in an untaken branch): `sim/lint.sh` step 4 allows that one file.
-- `gateware.toml`: `state` (0x200), `vram` (0x220). XDC: none needed (see `msx.xdc`). NOTICE/PROVENANCE/LICENSING: 104 changed copies, `msx_state` listed as new, the licence tags of the copies (`make_notice.py` reads them).
-- Changed on the way: `test_vendor.cc` applies diffs of files without a final newline; `test_make_variant.py` follows the patched names; `jt8255.v`'s concatenated assignment split (yosys refuses the mix of lookahead IDs).
-- Not covered (by the S coders' notes): `keyboard.sv` (T_HOLD counter, scan state: the matrix itself is the app's), `video_idle`, pipeline registers of the VDPs (first-cut allowance), flash image contents and a flash write in flight, R800. Unproven until the board / S14: CPU restore at T1 (`swap` semantics).
+### State, what is left (block 11) - history: out since turn 3
+`m1-state` (f1114f8) merges textually but turns lint red: its copies of `IKAOPLL_op.v`, tv80*, clock.sv ... assume the ~80 copies are in the lists. To do, in this order: (1) merge; (2) `core.toml`: each new copy replaces its vendored entry, the msx2 lists follow (variants.tcl `drop`/`add` for V99/RTC/S1985/Matsushita/Kanji/TC-face copies; the generator reads core.toml); (3) `msx_state` + `msx_vram` instances and the `ss` forwarded bus (0x200-0x27F: `msx_regs` fifth bus, `fw_sel` grows to 5) in `layer2_msx.v`; `msx_clk.v` step (`step_tgl`, `ss_act`, `step_p`); (4) `msx_top` / `msx_system` ports and hunks (m1-state.md 4: `& ~ss_act` on reset, hard_reset, sram_init and the memory requests; VRAM -> `msx_vram`, 128 KiB in both lists, parameter if VRAM16 is to shrink); (5) rebase the copies of `devices.sv`/`msx.sv`/`msx_system.sv`/`fdc.sv` on the merged copies (state's paths touch none of them: the hunks in m1-state-*.md go into `fdc.sv` for `msx_wdface`/`msx_tcface` words 0x300-0x302 / 0x340-0x37F); (6) VDP async reset `reset & ~act`; (7) gateware.toml `state` (0x200) and `vram` (0x220), XDC false paths of m1-state.md 5; (8) NOTICE/PROVENANCE; (9) `sim/lint.sh` over both lists (first lint of the whole state list).

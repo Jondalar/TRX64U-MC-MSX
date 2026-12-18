@@ -114,7 +114,7 @@ if verilator "${VOPT[@]}" $(tr '\n' ' ' < "$W/files_up") > "$W/up2.log" 2>&1; th
 
 # ---- 4: reachable files, single definitions
 cat > "$W/reach.py" <<'PY'
-import json, os, re, sys, collections
+import json, re, sys, collections
 tree = json.load(open(sys.argv[1]))
 used = set()
 def walk(n):
@@ -142,10 +142,6 @@ for f in files:
     if not mods:
         print("FAIL  %s defines no module" % f); bad = True
     elif not any(m in used for m in mods):
-        # the one allowed exception: msx_ram.sv defines dpram, which vendored system_memory.sv names in the generate branch that BRAM_WIDTH = 0 leaves untaken (the text-based closure of
-        # make_variant.py reaches it too); since msx_vram replaced the last spram nothing elaborates it. Named, not a rule: any other unreached file is red.
-        if os.path.basename(f) == "msx_ram.sv" and any("dpram" in re.sub(r"//[^\n]*", "", open(g).read()) for g in files if g != f and g.endswith("system_memory.sv")):
-            continue
         print("FAIL  %s: none of its modules (%s) is elaborated under layer2_msx" % (f, " ".join(mods))); bad = True
 if bad:
     sys.exit(1)

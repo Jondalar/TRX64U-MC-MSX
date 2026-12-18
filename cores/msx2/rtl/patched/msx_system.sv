@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM is msx_vram (MSX::VRAM_AW address bits per plane, N7: 14 in MSX1, no hi plane; port B for the state bus); WP19: the SaveStateBus_* ports to msx, uart_rx, tape and flash, reset, hard_reset, sram_init and the flash programmer's requests masked with the state mode; see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -110,18 +110,7 @@ module msx_system (
     input                 [7:0] nv_wdata,
     output               [7:0]  nv_rdata,
     input                       msx_free,
-    output                      dev_win,
-
-    // WP19 (docs/specs/msx-savestate.md): the state bus (msx_state, layer2_msx; quasi-static for the machine) and port B of the video RAM (cpu_clk: ld_clk)
-    input              [63:0]   SaveStateBus_Din,
-    input               [9:0]   SaveStateBus_Adr,
-    input                       SaveStateBus_wren,
-    input                       SaveStateBus_act,
-    output             [63:0]   SaveStateBus_Dout,
-    input              [16:0]   vb_addr,
-    input               [7:0]   vb_din,
-    input                       vb_we,
-    output              [7:0]   vb_q
+    output                      dev_win
 );
 
 localparam int sysCLK = MSX::CLK_CORE_HZ;
@@ -176,8 +165,6 @@ wire [255:0] machine_id;
 wire  [31:0] rom_crc[2];
 MSX::flash_area_t flash_area[4];
 wire         upload_pending;
-wire  [63:0] ss_msx, ss_uart, ss_tape, ss_flash;     // WP19: the state words of the machine and of the three modules of this file
-assign SaveStateBus_Dout = ss_msx | ss_uart | ss_tape | ss_flash;
 assign nv_busy   = nv_busy_w;
 assign nv_dirty  = |nv_dirty_w;
 
@@ -215,11 +202,10 @@ user_config user_config
 /////////////////   RESET   /////////////////
 initial reset = 1'b1;
 always_ff @(posedge clock_bus.clk) begin
-   // WP19: under the state mode no reset reaches covered state (docs/specs/msx-savestate.md 3)
-   hard_reset <= (rst_core_async || status[0] || upload_reset) && ~SaveStateBus_act;
-   sram_init  <= upload_reset && ~SaveStateBus_act;
-   reset      <= (rst_core_async || status[0] || upload_reset || status[10] || status[21]
-              || (status[12] && sd_img_mounted && io_device[DEV_OCM_BOOT][0].enable)) && ~SaveStateBus_act;   // OCM: reset after VHD mount
+   hard_reset <= rst_core_async || status[0] || upload_reset;
+   sram_init  <= upload_reset;
+   reset      <= rst_core_async || status[0] || upload_reset || status[10] || status[21]
+              || (status[12] && sd_img_mounted && io_device[DEV_OCM_BOOT][0].enable);   // OCM: reset after VHD mount
 end
 
 /////////////////   COMPUTER   /////////////////
@@ -276,12 +262,7 @@ msx #(.sysCLK(sysCLK)) MSX
    .nvram_q(nvram_q),
    .nvram_wr(nvram_wr),
    .kb_upload_memory(kb_upload_memory),
-   .FDD_bus(FDD_bus),
-        .SaveStateBus_Din(SaveStateBus_Din),
-        .SaveStateBus_Adr(SaveStateBus_Adr),
-        .SaveStateBus_wren(SaveStateBus_wren),
-        .SaveStateBus_act(SaveStateBus_act),
-        .SaveStateBus_Dout(ss_msx)
+   .FDD_bus(FDD_bus)
 );
 
 /////////////////   UART   /////////////////
@@ -292,12 +273,7 @@ uart_rx #(.sysCLK(sysCLK)) uart_rx_i
    .rx(uart_rxd),
    .uart_speed(uart_speed),
    .data_rx(uart_rx),
-   .data(uart_rx_data),
-        .SaveStateBus_Din(SaveStateBus_Din),
-        .SaveStateBus_Adr(SaveStateBus_Adr),
-        .SaveStateBus_wren(SaveStateBus_wren),
-        .SaveStateBus_act(SaveStateBus_act),
-        .SaveStateBus_Dout(ss_uart)
+   .data(uart_rx_data)
 );
 
 /////////////////   CONFIGURATION UPLOAD   /////////////////
@@ -440,19 +416,14 @@ flash flash (
    .sdram_done(flash_done),
    .sdram_addr(flash_addr),
    .sdram_din(flash_dout),
-   .sdram_req(flash_req),
-        .SaveStateBus_Din(SaveStateBus_Din),
-        .SaveStateBus_Adr(SaveStateBus_Adr),
-        .SaveStateBus_wren(SaveStateBus_wren),
-        .SaveStateBus_act(SaveStateBus_act),
-        .SaveStateBus_Dout(ss_flash)
+   .sdram_req(flash_req)
 );
 
 // flash and NVRAM backup use system addresses: map them through system_memory like CPU
 assign memory_bus_flash.addr     = flash_addr;
 assign memory_bus_flash.data     = flash_dout;
 assign memory_bus_flash.rnw      = 1'b0;
-assign memory_bus_flash.ram_cs   = flash_req && ~SaveStateBus_act;     // WP19: the flash programmer's writes stay out while a state is loaded
+assign memory_bus_flash.ram_cs   = flash_req;
 assign memory_bus_flash.sram_cs  = 1'b0;
 assign flash_ready               = memory_bus_flash.sdram_ready;
 assign flash_done                = memory_bus_flash.sdram_done;
@@ -486,23 +457,29 @@ always_ff @(posedge clock_bus.clk) mem_phase <= mem_phase_next;
 assign cpu_phase      = cpu_bus_phase || mem_phase;
 assign cpu_phase_next = cpu_bus_phase_next || mem_phase_next;
 
-// VDP video RAM (rtl/own/msx_vram.sv): MSX::VRAM_AW bits of address per plane, 16 (vram_lo and vram_hi, 128 KiB: the V99xx) or 14 (the lo plane alone, 16 KiB: the TMS99xx, which writes we_lo and reads q_lo
-// only, N7). True dual port: port A the machine's, port B the state bus's (cpu_clk, WP19)
-msx_vram #(.AW(MSX::VRAM_AW)) vram
+// VDP video RAM: MSX::VRAM_AW bits of address, 16 (vram_lo and vram_hi: the V99xx) or 14 (vram_lo alone: the TMS99xx, which writes we_lo and reads q_lo only)
+spram #(.addr_width(MSX::VRAM_AW),.mem_name("VRA2")) vram_lo
 (
-   .clk_a(clock_bus.clk),
-   .addr_a(vram_bus.addr[MSX::VRAM_AW-1:0]),
-   .data_a(vram_bus.data),
-   .we_lo(vram_bus.we_lo),
-   .we_hi(vram_bus.we_hi),
-   .q_lo(vram_bus.q_lo),
-   .q_hi(vram_bus.q_hi),
-   .clk_b(ld_clk),
-   .addr_b(vb_addr),
-   .data_b(vb_din),
-   .we_b(vb_we),
-   .q_b(vb_q)
+   .clock(clock_bus.clk),
+   .address(vram_bus.addr[MSX::VRAM_AW-1:0]),
+   .wren(vram_bus.we_lo),
+   .data(vram_bus.data),
+   .q(vram_bus.q_lo)
 );
+generate
+if (MSX::VRAM_AW == 16) begin : g_vram_hi
+   spram #(.addr_width(16),.mem_name("VRA3")) vram_hi
+   (
+      .clock(clock_bus.clk),
+      .address(vram_bus.addr),
+      .wren(vram_bus.we_hi),
+      .data(vram_bus.data),
+      .q(vram_bus.q_hi)
+   );
+end else begin : g_no_vram_hi
+   assign vram_bus.q_hi = 8'h00;
+end
+endgenerate
 
 /////////////////   SRAM SAVE   /////////////////
 // R2: the app saves and loads the images (the SRAM sits in system memory); what stays in the machine is the device RAMs' window, the dirty bits and the flash marks
@@ -543,12 +520,7 @@ tape cass
    .play(~motor & cas_load),
    .rewind(status[9] | ioctl_isCAS | reset),
    .enable(cas_load),
-   .size(cas_size),
-        .SaveStateBus_Din(SaveStateBus_Din),
-        .SaveStateBus_Adr(SaveStateBus_Adr),
-        .SaveStateBus_wren(SaveStateBus_wren),
-        .SaveStateBus_act(SaveStateBus_act),
-        .SaveStateBus_Dout(ss_tape)
+   .size(cas_size)
 );
 
 /////////////////   FLOPPY DRIVES   /////////////////

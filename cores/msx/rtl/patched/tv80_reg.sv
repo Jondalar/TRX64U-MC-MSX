@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY; WP19: state port (the register RAM, both sets, words 0x008-0x00F); see tv80_reg.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY; see tv80_reg.sv.diff
 // TV80 Registers, technology independent
 //
 // Version : 0250 (+k05) (+m01)
@@ -79,31 +79,15 @@ module TV80_Reg (
     input     [2:0] AddrS2,
     output   [15:0] DOS0,
     output   [15:0] DOS1,
-    output   [15:0] DOS2,
-    // WP19 state port: 8 entries = 8 words (0x008-0x00F), one 16-bit entry in bits 15:0; read through the S2 port (asynchronous), written in both sets
-    input    [63:0] SaveStateBus_Din,
-    input     [9:0] SaveStateBus_Adr,
-    input           SaveStateBus_wren,
-    input           SaveStateBus_act,
-    output   [63:0] SaveStateBus_Dout
+    output   [15:0] DOS2
 );
-    localparam [6:0] SS_BASE = 7'h01;                                  // words 0x008-0x00F: Adr[9:3] == 1
-    wire ss_hit = SaveStateBus_Adr[9:3] == SS_BASE;
-    wire ss_wr  = SaveStateBus_act && SaveStateBus_wren && ss_hit;
-    wire [2:0] AddrS2_m = ss_hit ? SaveStateBus_Adr[2:0] : AddrS2;
-
 
     typedef logic [7:0] Register_Image[8];
     Register_Image RegsH, RegsL;     // the register file: write port AddrA, read ports A, B, C
     Register_Image CopyH, CopyL;     // the same writes, read ports S0, S1, S2 (the M1 copy of BC, HL, IX/IY of TV80)
 
     always_ff @( posedge Clk ) begin
-        if ( ss_wr ) begin
-            RegsH[SaveStateBus_Adr[2:0]] <= SaveStateBus_Din[15:8];
-            RegsL[SaveStateBus_Adr[2:0]] <= SaveStateBus_Din[7:0];
-            CopyH[SaveStateBus_Adr[2:0]] <= SaveStateBus_Din[15:8];
-            CopyL[SaveStateBus_Adr[2:0]] <= SaveStateBus_Din[7:0];
-        end else if ( CEN ) begin
+        if ( CEN ) begin
             if ( WEH ) begin
                 RegsH[AddrA] <= DIH;
                 CopyH[AddrA] <= DIH;
@@ -124,7 +108,6 @@ module TV80_Reg (
 
     assign DOS0 = {CopyH[AddrS0], CopyL[AddrS0]};
     assign DOS1 = {CopyH[AddrS1], CopyL[AddrS1]};
-    assign DOS2 = {CopyH[AddrS2_m], CopyL[AddrS2_m]};
-    assign SaveStateBus_Dout = ss_hit ? {48'd0, DOS2} : 64'd0;
+    assign DOS2 = {CopyH[AddrS2], CopyL[AddrS2]};
 
 endmodule

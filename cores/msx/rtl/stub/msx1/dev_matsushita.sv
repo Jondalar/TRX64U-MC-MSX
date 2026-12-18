@@ -14,32 +14,20 @@ module dev_matsushita (
     input                   nv_we,
     input             [7:0] nv_din,
     output logic      [7:0] nv_q,
-    output                  nv_wr,
-    input  wire [63:0]      SaveStateBus_Din,
-    input  wire  [9:0]      SaveStateBus_Adr,
-    input  wire             SaveStateBus_wren,
-    input  wire             SaveStateBus_act,
-    output wire [63:0]      SaveStateBus_Dout
+    output                  nv_wr
 );
     assign data      = 8'hFF;
     assign cpu_speed = '0;
     assign nv_q      = 8'h00;
     assign nv_wr     = 1'b0;
-    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule
 
 module dev_ciel_turbo (
     cpu_bus_if.device_mp    cpu_bus,
     input  MSX::io_device_t io_device[3],
     output            [7:0] data,
-    output MSX::cpu_speed_t cpu_speed,
-    input  wire [63:0]      SaveStateBus_Din,
-    input  wire  [9:0]      SaveStateBus_Adr,
-    input  wire             SaveStateBus_wren,
-    input  wire             SaveStateBus_act,
-    output wire [63:0]      SaveStateBus_Dout
+    output MSX::cpu_speed_t cpu_speed
 );
     assign data      = 8'hFF;
     assign cpu_speed = '0;
-    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule

@@ -1,5 +1,5 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each); WP19: state port, words SS_BASE.. of IKAOPLL_op; see IKAOPLL_op.v.diff
-module IKAOPLL_op #(parameter [9:0] SS_BASE = 10'h254) (
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each); see IKAOPLL_op.v.diff
+module IKAOPLL_op (
     //master clock
     input   wire            i_EMUCLK, //emulator master clock
 
@@ -24,12 +24,7 @@ module IKAOPLL_op #(parameter [9:0] SS_BASE = 10'h254) (
     input   wire            i_OP_ATTNLV_MAX,
 
     //output
-    output  wire    [8:0]   o_DAC_OPDATA,
-    input  wire [63:0] SaveStateBus_Din,
-    input  wire  [9:0] SaveStateBus_Adr,
-    input  wire        SaveStateBus_wren,
-    input  wire        SaveStateBus_act,
-    output wire [63:0] SaveStateBus_Dout
+    output  wire    [8:0]   o_DAC_OPDATA
 );
 
 
@@ -41,14 +36,6 @@ wire            emuclk = i_EMUCLK;
 wire            phi1pcen_n = i_phi1_PCEN_n;
 wire            phi1ncen_n = i_phi1_NCEN_n;
 
-// WP19 state port: word SS_BASE = this module's registers (bit map in docs/handover/m1-state-a1.md), then from flat bit SS_END the two
-// feedback shift registers u_op_z_reg and u_op_zz_reg. Not covered: the ROM output registers of IKAOPLL_logsinrom / IKAOPLL_exprom (refilled
-// from the covered phase / attenuation within one half step), debug_cyccntr and debug_opwavereg_static (no reader).
-    localparam [9:0] SS_IDX_O0 = SS_BASE + 10'd0;
-    wire             ss_hit_O0 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_O0;
-localparam SS_END = 60;
-wire [63:0]     ss_dout_z, ss_dout_zz;
-
 
 
 ///////////////////////////////////////////////////////////
@@ -57,11 +44,7 @@ wire [63:0]     ss_dout_z, ss_dout_zz;
 
 reg             cyc18r_dc, cyc18r_dm;
 reg     [2:0]   cyc18r_fb;
-always @(posedge emuclk) if(SaveStateBus_act) begin
-    if (ss_hit_O0) cyc18r_dc <= SaveStateBus_Din[0];
-    if (ss_hit_O0) cyc18r_dm <= SaveStateBus_Din[1];
-    if (ss_hit_O0) cyc18r_fb <= SaveStateBus_Din[4:2];
-end else if(!phi1ncen_n) begin
+always @(posedge emuclk) if(!phi1ncen_n) begin
     cyc18r_dc <= i_DC;
     cyc18r_dm <= i_DM;
     cyc18r_fb <= i_FB;
@@ -107,12 +90,7 @@ end
 reg     [11:0]  cyc19r_lswave_raw;
 reg             cyc19r_lswave_sign;
 reg             cyc19r_dc, cyc19r_dm;
-always @(posedge emuclk) if(SaveStateBus_act) begin
-    if (ss_hit_O0) cyc19r_lswave_raw <= SaveStateBus_Din[16:5];
-    if (ss_hit_O0) cyc19r_lswave_sign <= SaveStateBus_Din[17];
-    if (ss_hit_O0) cyc19r_dc <= SaveStateBus_Din[18];
-    if (ss_hit_O0) cyc19r_dm <= SaveStateBus_Din[19];
-end else if(!phi1ncen_n) begin
+always @(posedge emuclk) if(!phi1ncen_n) begin
     cyc19r_lswave_raw <= cyc19c_logsin_op0 + cyc19c_logsin_op1;
     cyc19r_lswave_sign <= cyc19c_phase_modded[9];
     cyc19r_dc <= cyc18r_dc;
@@ -158,14 +136,7 @@ reg     [9:0]   cyc20r_fpwave_mantissa;
 reg     [3:0]   cyc20r_fpwave_exponent;
 reg             cyc20r_fpwave_sign;
 reg             cyc20r_dc, cyc20r_dm, cyc20r_attnlv_max;
-always @(posedge emuclk) if(SaveStateBus_act) begin
-    if (ss_hit_O0) cyc20r_fpwave_mantissa <= SaveStateBus_Din[29:20];
-    if (ss_hit_O0) cyc20r_fpwave_exponent <= SaveStateBus_Din[33:30];
-    if (ss_hit_O0) cyc20r_fpwave_sign <= SaveStateBus_Din[34];
-    if (ss_hit_O0) cyc20r_dc <= SaveStateBus_Din[35];
-    if (ss_hit_O0) cyc20r_dm <= SaveStateBus_Din[36];
-    if (ss_hit_O0) cyc20r_attnlv_max <= SaveStateBus_Din[37];
-end else if(!phi1ncen_n) begin
+always @(posedge emuclk) if(!phi1ncen_n) begin
     cyc20r_fpwave_mantissa <= cyc20c_exp_op0 + cyc20c_exp_op1; //discard carry
     cyc20r_fpwave_exponent <= cyc20c_lswave_saturated[11:8];
     cyc20r_fpwave_sign <= cyc19r_lswave_sign;
@@ -221,25 +192,19 @@ wire    [12:0]  cyc21c_modsum = {cyc21c_mod_z_tap6[11], cyc21c_mod_z_tap6} + {cy
 
 //register part, modulator_z, zz sr
 wire    [11:0]  op_z_reg_d = i_RST_n ? (i_INHIBIT_FDBK ? cyc21c_intwave_flipped : cyc21c_mod_z_tap9) : 12'd0;
-IKAOPLL_sr #(.WIDTH(12), .LENGTH(9), .TAP0(6), .SS_IDX(SS_BASE), .SS_OFF(SS_END)) u_op_z_reg
+IKAOPLL_sr #(.WIDTH(12), .LENGTH(9), .TAP0(6)) u_op_z_reg
 (.i_EMUCLK(i_EMUCLK), .i_CEN_n(phi1ncen_n), .i_D(op_z_reg_d), .o_Q_TAP0(cyc21c_mod_z_tap6), .o_Q_LAST(cyc21c_mod_z_tap9),
- .o_Q_TAP1(), .o_Q_TAP2(),
- .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_z));
+ .o_Q_TAP1(), .o_Q_TAP2());
 
 wire    [11:0]  op_zz_reg_d = i_RST_n ? (i_INHIBIT_FDBK ? cyc21c_mod_z_tap9 : cyc21c_mod_zz_tap9) : 12'd0;
-IKAOPLL_sr #(.WIDTH(12), .LENGTH(9), .TAP0(6), .SS_IDX(SS_BASE), .SS_OFF(SS_END + 108)) u_op_zz_reg
+IKAOPLL_sr #(.WIDTH(12), .LENGTH(9), .TAP0(6)) u_op_zz_reg
 (.i_EMUCLK(i_EMUCLK), .i_CEN_n(phi1ncen_n), .i_D(op_zz_reg_d), .o_Q_TAP0(cyc21c_mod_zz_tap6), .o_Q_LAST(cyc21c_mod_zz_tap9),
- .o_Q_TAP1(), .o_Q_TAP2(),
- .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_zz));
+ .o_Q_TAP1(), .o_Q_TAP2());
 
 reg     [8:0]   cyc21r_intwave;
 reg     [11:0]  cyc21r_modsum;
 reg             cyc21r_inhibit_fdbk;
-always @(posedge emuclk) if(SaveStateBus_act) begin
-    if (ss_hit_O0) cyc21r_intwave <= SaveStateBus_Din[46:38];
-    if (ss_hit_O0) cyc21r_modsum <= SaveStateBus_Din[58:47];
-    if (ss_hit_O0) cyc21r_inhibit_fdbk <= SaveStateBus_Din[59];
-end else if(!phi1ncen_n) begin
+always @(posedge emuclk) if(!phi1ncen_n) begin
     cyc21r_intwave <= cyc21c_intwave_flipped[8:0]; //discard upper 3 bits
     cyc21r_modsum <= cyc21c_modsum[12:1]; //discard lsb
 
@@ -306,12 +271,6 @@ always @(posedge emuclk) if(!phi1ncen_n) begin
     endcase
 end
 
-
-// WP19: read side
-    wire [63:0] ss_wO0 = {4'd0, cyc21r_inhibit_fdbk, cyc21r_modsum, cyc21r_intwave, cyc20r_attnlv_max, cyc20r_dm, cyc20r_dc, cyc20r_fpwave_sign, cyc20r_fpwave_exponent, cyc20r_fpwave_mantissa, cyc19r_dm, cyc19r_dc, cyc19r_lswave_sign, cyc19r_lswave_raw, cyc18r_fb, cyc18r_dm, cyc18r_dc};
-    wire [63:0] ss_dout_O = (SaveStateBus_Adr == SS_IDX_O0) ? ss_wO0 :
-        64'd0;
-assign SaveStateBus_Dout = ss_dout_O | ss_dout_z | ss_dout_zz;
 
 endmodule
 

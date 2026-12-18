@@ -16,9 +16,9 @@ Everything below is vendored byte for byte from [MiSTer-devel/MSX_MiSTer](https:
 `python3 cores/msx/app/tools/vendor_msx_mister.py verify --clone DIR` proves the tree equals the commit; the app's host test
 `cores/msx/app/tests/test_vendor.cc` chains every file to the commit id through `app/data/upstream-0aac8a5.objects` (git blob ids, offline) on every `ci/lint.sh core:msx`. What was selected and left out: `cores/msx/app/data/NOTICE`.
 
-The vendored tree is never edited. 104 files of it are built from changed copies of ours in `cores/msx/rtl/` (`msx_package.sv` and `rtl/patched/*.sv`, `*.v`), each with its `.diff` against the vendored original
+The vendored tree is never edited. 19 files of it are built from changed copies of ours in `cores/msx/rtl/` (`msx_package.sv` and `rtl/patched/*.sv`, `*.v`), each with its `.diff` against the vendored original
 (`app/tests/test_vendor.cc` applies every diff on every `ci/lint.sh core:msx` and compares the result with the copy). Each copy keeps the licence of its original and starts with a dated modification notice
-(GPL-3.0 section 5(a); for a copy of a file under another licence, the modification notice of that licence: Wallner's T80, BSD-2-Clause of IKAOPLL, Arnim Laeuger's licence of the VDP18, the ESE terms, MIT of JT8255, GPL-2.0-or-later of tape and ps2mouse); `cores/msx/app/data/NOTICE`, section "Changed copies", lists them. 83 of the 104 carry the state port of WP19 (`docs/specs/msx-savestate.md`).
+(GPL-3.0 section 5(a)); `cores/msx/app/data/NOTICE`, section "Changed copies", lists them.
 
 | Path (under `cores/msx/`) | Files | Author, source | Licence |
 |---|---|---|---|
@@ -48,7 +48,6 @@ Own RTL of this core that follows a MultiCore core in structure (no line copied;
 | `rtl/own/msx_wdface.sv` | derived from MSX_MiSTer's `wd2793.sv`, `wd279x*.sv`, `fdd.sv`, `transmit.sv`, `receive.sv` (Molekula, GPL-3.0-or-later): register styles and the four command machines as the vendored ones, the drive and the virtual track after `fdd` and `transmit` |
 | `rtl/own/msx_secbuf.sv` | written for this core; the shape of MultiCore `cpc_fdc.v` (not its code); the link is the base's `[sector_media]` |
 | `rtl/own/msx_tcface.sv` | msx2 only. Behaviour derived from MSX_MiSTer's `tc8566af.sv`, `headseek.sv`, `seekcont.sv` (Molekula, from PC88_MiSTer's FDCs.vhd by Yoshiaki Okuyama), `msx/devices/tc8566af.sv`, `FDD/*`; GPL-3.0-only. MultiCore `u765.sv` weighed, not used |
-| `rtl/own/msx_state.sv`, `rtl/own/msx_vram.sv` | `msx_state`: written for this core (WP19); the bus names and the one-word-per-index shape follow MiSTer's SaveStateBus as MultiCore `cores/nes/rtl/ppu.sv`, `apu.sv`, `regs_savestates.sv` show it (its controller `eReg_Savestate` is not in either tree; none of it is used), GPL-3.0-or-later. `msx_vram`: the `spram` pair of `msx_system.sv` as a true dual port block RAM (port B for the state bus), GPL-3.0-or-later |
 | `rtl/own/msx_devram.sv` | written from the interface of MSX_MiSTer's `nvram` (its ports; the flash-hit and dirty rules of `nvram.sv:98-122,259-266`), GPL-3.0-or-later; replaces `nvram.sv` and `nvram_hps.sv` (vendored, not compiled; `rtl/patched/nvram.sv` is built by `sim/nv/` only). `sim/nv/` is ours |
 | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v` | `msx_fbw.v`: shape of `rtl/msx_pixw.v` (ours, made from the example core's); `msx_audio.v`: request/answer handshake of MultiCore `cores/snes/trx/snes_audio.v`; `msx_input.v`: mouse toggle of MultiCore `cores/amiga/rtl/trx/amiga_input.v` (no line copied; nothing from MSX_MiSTer) |
 

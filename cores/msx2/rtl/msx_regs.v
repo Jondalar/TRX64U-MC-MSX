@@ -45,7 +45,6 @@
 //                     handshake into msx_free (msx_clk.v) and rtc[64] flips with it); a request while one is in flight is merged. R b0: in flight or pending.
 //   0F0-0F7 TAPE (WP13) and 188-1BF STATS, the rest: forwarded to msx_mem (block 5, coder M) on the `mm` bus; 100-13F DISK: to msx_secbuf (WP-R4a), the
 //                     `dk` bus; 140-17F NV and page 2: to msx_devram (WP-R2), the `nv` bus
-//   200-27F STATE (WP19, docs/specs/msx-savestate.md): 200-21F the state bus, 220-227 the VRAM port; forwarded to msx_state on the `ss` bus
 //   180-183 MSX_HZ R   msx_free edges in the last second of cpu_clk (21,477,273 +- 1; 0 until two windows after the lock)   184-187 HELD R  those of
 //                     them with the gate shut; 188-1BF forwarded to msx_mem (fills, writes, queue high water)
 //   page 1 (0x1000-0x1FFF)   the loader page, write only: a write is forwarded as ld_we, ld_addr[11:0], ld_wdata[7:0] (cpu_clk, one clock after it) while
@@ -53,7 +52,7 @@
 //   page 2 (0x2000-0x2FFF) forwarded to msx_devram (WP-R2, the `nv` bus), page 6 (0x6000-0x6FFF) forwarded to the host's pixel layer (px_we, px_re, px_rdata)
 //   everything else reads 0 and is acknowledged.
 //
-// The forwarded ranges (mouse, mm, dk, nv, ss): a block outside this file owns the registers. Each bus is on cpu_clk and registered here: `x_we` and `x_re` are
+// The forwarded ranges (mouse, mm, dk, nv): a block outside this file owns the registers. Each bus is on cpu_clk and registered here: `x_we` and `x_re` are
 // one-clock pulses, `x_addr` and `fw_wdata` hold the access (x_addr is the offset inside page 0, with bit 12 set for page 2, and `x_re` / `x_we` of
 // one bus never rise in the same clock as another's). A write is taken at the clock `x_we` is high. A read: the owner registers `x_rdata` at the clock
 // `x_re` is high (it is valid the clock after; a read with a side effect, a FIFO pop, happens at that clock), and this file acknowledges the read one clock
@@ -128,10 +127,7 @@ module msx_regs #(
     input  wire [7:0]  dk_rdata,
     output reg         nv_we = 1'b0,
     output reg         nv_re = 1'b0,  // NV 140-17F and page 2 (msx_devram)
-    input  wire [7:0]  nv_rdata,
-    output reg         ss_we = 1'b0,
-    output reg         ss_re = 1'b0,  // STATE 200-27F (msx_state): the state bus 200-21F and the VRAM port 220-227
-    input  wire [7:0]  ss_rdata
+    input  wire [7:0]  nv_rdata
 );
     // the offsets of app/gateware.toml (TOML A), copied here by hand: a register moved there moves here
     localparam [11:0] R_IDENT_ID = 12'h000;
@@ -218,9 +214,8 @@ module msx_regs #(
     wire       sel_mm = in_p0 && (off[11:3] == 9'h01E || (off >= 12'h188 && off < 12'h1C0));   // 0F0-0F7, 188-1BF
     wire       sel_dk = in_p0 && off[11:6] == 6'h04;                                    // 100-13F
     wire       sel_nv = (in_p0 && off[11:6] == 6'h05) || in_p2;                         // 140-17F, page 2
-    wire       sel_ss = in_p0 && off[11:7] == 5'h04;                                    // 200-27F
-    wire       sel_fw = sel_ms | sel_mm | sel_dk | sel_nv | sel_ss;
-    reg  [4:0] fw_sel = 5'd0;                         // which bus the read in flight is on
+    wire       sel_fw = sel_ms | sel_mm | sel_dk | sel_nv;
+    reg  [3:0] fw_sel = 4'd0;                         // which bus the read in flight is on
     reg        fw_rq = 1'b0, q_fw = 1'b0, ack_fw = 1'b0;
     assign fw_pend = fw_rq;
 
@@ -233,7 +228,7 @@ module msx_regs #(
     assign fb_stride = fbs_r;
     assign ack = ack_r | ack_fw;
     assign irq = |(irq_en & cause);
-    assign rdata = q_p6 ? px_rdata : q_fw ? (fw_sel[0] ? ms_rdata : fw_sel[1] ? mm_rdata : fw_sel[2] ? dk_rdata : fw_sel[4] ? ss_rdata : nv_rdata) : q;
+    assign rdata = q_p6 ? px_rdata : q_fw ? (fw_sel[0] ? ms_rdata : fw_sel[1] ? mm_rdata : fw_sel[2] ? dk_rdata : nv_rdata) : q;
 
     integer k;
     always @(posedge clk) begin
@@ -246,16 +241,16 @@ module msx_regs #(
         ack_r <= 1'b0;
         if ((re | we) && !(re && sel_fw && !jtag_rd)) ack_r <= 1'b1;          // a forwarded read is acknowledged two clocks later
         // ---- the forwarded ranges: the access one clock later, on the owner's bus
-        ms_we <= 1'b0; ms_re <= 1'b0; mm_we <= 1'b0; mm_re <= 1'b0; dk_we <= 1'b0; dk_re <= 1'b0; nv_we <= 1'b0; nv_re <= 1'b0; ss_we <= 1'b0; ss_re <= 1'b0;
+        ms_we <= 1'b0; ms_re <= 1'b0; mm_we <= 1'b0; mm_re <= 1'b0; dk_we <= 1'b0; dk_re <= 1'b0; nv_we <= 1'b0; nv_re <= 1'b0;
         fw_rq <= 1'b0; q_fw <= fw_rq; ack_fw <= fw_rq;
         if (we && sel_fw) begin
             fw_addr <= {in_p2, off}; fw_wdata <= wdata;
-            ms_we <= sel_ms; mm_we <= sel_mm; dk_we <= sel_dk; nv_we <= sel_nv; ss_we <= sel_ss;
+            ms_we <= sel_ms; mm_we <= sel_mm; dk_we <= sel_dk; nv_we <= sel_nv;
         end
         if (re && sel_fw && !jtag_rd) begin
             fw_addr <= {in_p2, off};
-            ms_re <= sel_ms; mm_re <= sel_mm; dk_re <= sel_dk; nv_re <= sel_nv; ss_re <= sel_ss;
-            fw_sel <= {sel_ss, sel_nv, sel_dk, sel_mm, sel_ms};
+            ms_re <= sel_ms; mm_re <= sel_mm; dk_re <= sel_dk; nv_re <= sel_nv;
+            fw_sel <= {sel_nv, sel_dk, sel_mm, sel_ms};
             fw_rq <= 1'b1;
         end
         q_p6 <= 1'b0;

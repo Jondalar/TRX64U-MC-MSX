@@ -290,25 +290,11 @@ module layer2_msx2 (
     wire        rt_tgl, rt_ack_tgl;
     wire [64:0] rtc;
     wire        held = halt_q & (ack_c | ~locked_c);
-    // WP19: the state bus (rtl/own/msx_state.sv on the forwarded bus `ss`, 0x200-0x27F). The machine sees the word address only while it is held, 0x3FF (no module answers it) otherwise: the SCC's wave RAM
-    // muxes the state index into its read address (docs/handover/m1-state-a1.md 1)
-    wire        ss_we, ss_re, step_tgl, step_ack_tgl, act_ack, ss_act, ss_act_m, ss_wren, vb_we;
-    wire [7:0]  ss_rdata, vb_din, vb_q;
-    wire [9:0]  ss_adr_w;
-    wire [63:0] ss_din, ss_dout;
-    wire [16:0] vb_addr;
-    wire [9:0]  ss_adr = held ? ss_adr_w : 10'h3FF;
-    (* ASYNC_REG = "TRUE" *) reg [1:0] sta_s = 2'b00;                 // msx_clk.v's step acknowledge (msx_free toggle) onto cpu_clk
-    always @(posedge cpu_clk) sta_s <= {sta_s[0], step_ack_tgl};
-    wire        step_ack_tgl_c = sta_s[1];
-    // the highest used state word + 1 of this bitstream: MSX1 0x303 (the WD face's 0x302), MSX2/2+ 0x380 (the TC face's status word 0x37F)
-    localparam [15:0] SS_WORDS = (VARIANT == 8'd2) ? 16'h0380 : 16'h0303;
     msx_clk clk_i (
         .cpu_clk(cpu_clk), .cpu_rst(cpu_rst),
         .halt(halt_q), .reset_hold(ctrl[0]), .load_hold(ctrl[2]), .locked_c(locked_c), .ack_c(ack_c), .load_done_c(load_done_c),
         .msx_hz(msx_hz), .held_clks(held_clks),
         .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
-        .step_tgl(step_tgl), .ss_act(ss_act), .step_ack_tgl(step_ack_tgl), .act_ack(act_ack), .ss_act_m(ss_act_m),        // WP19: the state bus's step and mode (msx_state)
         .stall(mem_stall), .dev_win(dev_win),              // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window (msx_devram, msx_free)
         .msx_free(msx_free), .msx_clk(msx_clk), .rst_core(rst_core),
         .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
@@ -336,7 +322,7 @@ module layer2_msx2 (
     wire        fw_pend;
     wire [12:0] fw_addr;
     wire [7:0]  fw_wdata;
-    wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;      // (ss_we, ss_re above)
+    wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
     wire [7:0]  nv_rdata;
     wire        dev_win;
     wire [7:0]  ms_rdata;
@@ -356,14 +342,7 @@ module layer2_msx2 (
         .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
         .jtag_rd(j_re), .fw_pend(fw_pend), .fw_addr(fw_addr), .fw_wdata(fw_wdata),
         .ms_we(ms_we), .ms_re(ms_re), .ms_rdata(ms_rdata), .mm_we(mm_we), .mm_re(mm_re), .mm_rdata(mm_rdata),
-        .dk_we(dk_we), .dk_re(dk_re), .dk_rdata(dk_rdata), .nv_we(nv_we), .nv_re(nv_re), .nv_rdata(nv_rdata),
-        .ss_we(ss_we), .ss_re(ss_re), .ss_rdata(ss_rdata)
-    );
-    msx_state #(.WORDS(SS_WORDS), .VARIANT({8'd0, VARIANT})) state (
-        .clk(cpu_clk), .ss_we(ss_we), .ss_re(ss_re), .fw_addr(fw_addr), .fw_wdata(fw_wdata), .ss_rdata(ss_rdata),
-        .ss_din(ss_din), .ss_adr(ss_adr_w), .ss_wren(ss_wren), .ss_act(ss_act), .ss_dout(ss_dout),
-        .step_tgl(step_tgl), .step_ack_tgl(step_ack_tgl_c), .act_ack(act_ack), .held(held),
-        .vb_addr(vb_addr), .vb_din(vb_din), .vb_we(vb_we), .vb_q(vb_q)
+        .dk_we(dk_we), .dk_re(dk_re), .dk_rdata(dk_rdata), .nv_we(nv_we), .nv_re(nv_re), .nv_rdata(nv_rdata)
     );
     assign cw_ack = regs_ack & ~j_ack;
     // trxdbg's `trx <off>` (MultiCore tools/trxdbg.sh): the window over JTAG, read only; out with the host's debug master (features without "jtag")
@@ -428,8 +407,8 @@ module layer2_msx2 (
     );
 
     // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
-    // Every block is merged: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs and the RTC (WP3a's bundle), the memory channels and the DDR2 staging (block 5),
-    // video, audio, joysticks and mouse (block 6), the NV port (block 7), the sector side (blocks 8/9) and the state bus (block 11). No port of msx_top is tied idle here.
+    // Every block of milestone 1 is merged: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs and the RTC (WP3a's bundle), the memory channels and the
+    // DDR2 staging (block 5), video, audio, joysticks and mouse (block 6), the NV port (block 7), the sector side (blocks 8/9). The two inputs the host has no source for are 0: osd_status, tape_adc.
     msx_top machine (
         .clk(msx_clk), .rst_core_async(rst_core), .reset(),
         .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
@@ -451,9 +430,7 @@ module layer2_msx2 (
         .fdd_t_ms(fd_t_ms), .fdd_t_byte(fd_t_byte), .fdd_t_rot0(fd_t_rot0), .fdd_t_idxw(fd_t_idxw),
         .fdd_d_present(fd_d_present), .fdd_d_ds(fd_d_ds), .fdd_d_spt8(fd_d_spt8), .fdd_d_ro(fd_d_ro), .fdd_d_gen(fd_d_gen),
         .fdd_sp_req(fd_sp_req), .fdd_sp_op(fd_sp_op), .fdd_sp_drv(fd_sp_drv), .fdd_sp_lba(fd_sp_lba), .fdd_sp_ack(fd_sp_ack),
-        .fdd_sp_ra(fd_sp_ra), .fdd_sp_rq(fd_sp_rq), .fdd_sp_we(fd_sp_we), .fdd_sp_wa(fd_sp_wa), .fdd_sp_wd(fd_sp_wd),
-        .SaveStateBus_Din(ss_din), .SaveStateBus_Adr(ss_adr), .SaveStateBus_wren(ss_wren), .SaveStateBus_act(ss_act_m), .SaveStateBus_Dout(ss_dout),
-        .vb_addr(vb_addr), .vb_din(vb_din), .vb_we(vb_we), .vb_q(vb_q)
+        .fdd_sp_ra(fd_sp_ra), .fdd_sp_rq(fd_sp_rq), .fdd_sp_we(fd_sp_we), .fdd_sp_wa(fd_sp_wa), .fdd_sp_wd(fd_sp_wd)
     );
 
     // the drive and GCR windows: nothing behind them, they answer at once with 0 (a stray access is no bus timeout)

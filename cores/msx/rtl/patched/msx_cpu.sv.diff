@@ -1,95 +1,11 @@
 --- a/msx_cpu.sv
 +++ b/msx_cpu.sv
 @@ -1,3 +1,4 @@
-+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core); WP19: state port (word 0x002, CE_p / CE_n held while act is high, the Z80 boundary bit); see msx_cpu.sv.diff
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core); see msx_cpu.sv.diff
  // msx_cpu
  //
  // Copyright (c) 2026 Molekula
-@@ -84,8 +85,18 @@
-     output               wr_n,
-     output               rfsh_n,
-     output        [15:0] addr,
--    output         [7:0] dout
-+    output         [7:0] dout,
-+    // WP19 state port: word 0x002 (the wait and gap counters); words 0x000-0x001 and 0x008-0x00F are TV80's. Bit 63 of word 0x002: the CPU is at the
-+    // boundary (the next clk is the T1 of an M1 edge of the Z80: what `swap` waits for), bit 62: the R800 context is active (not covered: the app refuses).
-+    input         [63:0] SaveStateBus_Din,
-+    input          [9:0] SaveStateBus_Adr,
-+    input                SaveStateBus_wren,
-+    input                SaveStateBus_act,
-+    output        [63:0] SaveStateBus_Dout
- );
-+    localparam [9:0] SS_IDX_C = 10'h002;
-+    wire ss_wr_c = SaveStateBus_act && SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_C;
-+    wire [63:0] ss_cpu_q;
- 
-     // taken over while the Z80 runs: the bus does not change under the R800
-     logic [1:0] fast_lvl = 2'd0;
-@@ -126,8 +137,16 @@
-     logic ce_n = 1'b0;
-     // Z80: never on two consecutive clk (speed switch). R800: every clk unless paced.
-     wire  ce_p = fast ? ~pace_stall : ce_sel && ~ce_n && ce_stop == 7'd0;
--    always_ff @(posedge clock_bus.clk) ce_n <= ~fast && ce_p;
--    always_ff @(posedge clock_bus.clk) bus_phase <= bus_phase_next;
-+    always_ff @(posedge clock_bus.clk) begin
-+        if (SaveStateBus_act) begin
-+            if (ss_wr_c) ce_n <= SaveStateBus_Din[0];
-+        end else ce_n <= ~fast && ce_p;
-+    end
-+    always_ff @(posedge clock_bus.clk) begin
-+        if (SaveStateBus_act) begin
-+            if (ss_wr_c) bus_phase <= SaveStateBus_Din[1];
-+        end else bus_phase <= bus_phase_next;
-+    end
-     // R800: a read starts in T1 (the edge after the last T state of a cycle, after the context
-     // switch or after the clk the pacing held T1 for), a write or an I/O access on an edge of its T1
-     assign bus_phase_next = fast ? (ce_p && (hint[1] || (core_ts == 3'd1 && core_mc != 3'd1))) || pace_stall_last || swap : ce_n;
-@@ -136,7 +155,12 @@
-     logic [2:0] wait_count = '0;
-     logic       last_m1    = 1'b0;
-     always_ff @(posedge clock_bus.clk) begin
--        if (swap) begin                 // T1 of the first M1 of the other CPU
-+        if (SaveStateBus_act) begin
-+            if (ss_wr_c) begin
-+                last_m1    <= SaveStateBus_Din[2];
-+                wait_count <= SaveStateBus_Din[5:3];
-+            end
-+        end else if (swap) begin                 // T1 of the first M1 of the other CPU
-             last_m1    <= 1'b1;
-             wait_count <= r800_sel ? 3'd0 : m1_wait;
-         end else if (ce_n) begin
-@@ -160,7 +184,13 @@
-     logic [3:0] acc_wait  = '0;
-     logic       last_mreq = 1'b0, last_iorq = 1'b0;
-     always_ff @(posedge clock_bus.clk) begin
--        if (reset) begin
-+        if (SaveStateBus_act) begin
-+            if (ss_wr_c) begin
-+                acc_wait  <= SaveStateBus_Din[9:6];
-+                last_mreq <= SaveStateBus_Din[10];
-+                last_iorq <= SaveStateBus_Din[11];
-+            end
-+        end else if (reset) begin
-             acc_wait  <= '0;
-             last_mreq <= 1'b0;
-             last_iorq <= 1'b0;
-@@ -191,7 +221,14 @@
-     logic       vdp_held_q = 1'b0;
-     wire        vdp_held = vdp_spaced && vdp_io && !vdp_acc && vdp_hold != 8'd0;
-     always_ff @(posedge clock_bus.clk) begin
--        if (reset) begin
-+        if (SaveStateBus_act) begin
-+            if (ss_wr_c) begin
-+                vdp_hold   <= SaveStateBus_Din[19:12];
-+                vdp_acc    <= SaveStateBus_Din[20];
-+                vdp_post   <= SaveStateBus_Din[23:21];
-+                vdp_held_q <= SaveStateBus_Din[24];
-+            end
-+        end else if (reset) begin
-             vdp_hold <= '0;
-             vdp_acc  <= 1'b0;
-             vdp_post <= '0;
-@@ -271,13 +308,13 @@
+@@ -271,9 +272,9 @@
          .stall_last(pace_stall_last)
      );
  
@@ -100,26 +16,4 @@
 +        .R800_mode (1'b0),
          .CMOS      (cmos_z80),
          .CLK       (clock_bus.clk),
--        .CE_p      (ce_p),
--        .CE_n      (ce_n),
-+        .CE_p      (ce_p & ~SaveStateBus_act),
-+        .CE_n      (ce_n & ~SaveStateBus_act),
-         .WAIT_n    (wait_count == 3'd0 && acc_wait == 4'd0 && ~ext_wait && ~vdp_wait && ~fetch_wait),
-         .INT_n     (~int_rq),
-         .NMI_n     ('1),
-@@ -305,8 +342,14 @@
-         .HINT      (hint),
-         .REG       (core_reg),
-         .DIRSet    (swap),
--        .DIR       (r800_active ? ctx_z80 : ctx_r800)
-+        .DIR       (r800_active ? ctx_z80 : ctx_r800),
-+        .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr),
-+        .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act),
-+        .SaveStateBus_Dout(ss_cpu_q)
-     );
-+    wire cpu_bnd = ~reset && ce_n && core_mc == 3'd1 && core_ts == 3'd1 && core_intcycle_n;
-+    assign SaveStateBus_Dout = ss_cpu_q |
-+        (SaveStateBus_Adr == SS_IDX_C ? {cpu_bnd, r800_active, 37'd0, vdp_held_q, vdp_post, vdp_acc, vdp_hold, last_iorq, last_mreq, acc_wait, wait_count, last_m1, bus_phase, ce_n} : 64'd0);
- 
- endmodule
- 
+         .CE_p      (ce_p),

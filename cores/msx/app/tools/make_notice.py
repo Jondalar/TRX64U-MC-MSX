@@ -240,7 +240,7 @@ def changed_copies():
     out = ["%d copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays" % len(copies),
            "unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is its modification notice (GPL-3.0 section 5(a) for the GPL copies),",
            "with the date; the diff carries it. Each copy keeps the licence of its original.", ""]
-    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \((?:GPL-3\.0 section 5\(a\)|modification notice, [^)]*licence[^)]*)\): (.+); see (\S+)\.diff$")
+    pat = re.compile(r"^// Modified (\d{4}-\d\d-\d\d) for TRX64U-MC-MSX \((?:GPL-3\.0 section 5\(a\)|modification notice, Wallner's licence|modification notice, BSD-2-Clause licence of IKAOPLL)\): (.+); see (\S+)\.diff$")
     for c in copies:
         txt = open(c, encoding="utf-8").read()
         m = pat.match(txt.split("\n", 1)[0])
@@ -252,30 +252,19 @@ def changed_copies():
             orig = f.readline().rstrip("\n")
         if not orig.startswith("--- a/"):
             raise SystemExit("make_notice: %s.diff has no '--- a/<path>' line" % c)
-        first = txt.split("\n", 1)[0]
-        lic = ("GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Wallner's licence" in first or "Daniel Wallner" in txt
-               else "BSD-2-Clause (IKAOPLL)" if "BSD-2-Clause licence of IKAOPLL" in first else "Arnim Laeuger's licence (BSD-style, VDP18)" if "Arnim Laeuger's licence" in first
-               else "ESE terms (ESE-NOTICE)" if "ESE" in first else "MIT (JT8255)" if "MIT licence" in first else "GPL-2.0-or-later" if "GPL-2.0-or-later" in first else "GPL-3.0-or-later")
+        lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Daniel Wallner" in txt else "BSD-2-Clause (IKAOPLL)" if "IKAOPLL" in os.path.basename(c) else "GPL-3.0-or-later"
         out.append("%s  <-  vendor rtl/%s" % (os.path.relpath(c, CORE), orig[len("--- a/"):]))
         out.append("    %s, %s, %s; diff: %s.diff" % (m.group(2), m.group(1), lic, os.path.relpath(c, CORE)))
     own = sorted(glob.glob(os.path.join(rtl, "own", "*.sv")), key=lambda p: os.path.basename(p))
     if own:
-        rep, new = [], []
+        out += ["", "%d files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:" % len(own), ""]
         for c in own:
             txt = open(c, encoding="utf-8").read()
             m2 = re.search(r"^// Replaces vendor rtl/(\S+) ", txt, re.M)
+            if not m2:
+                raise SystemExit("make_notice: %s has no '// Replaces vendor rtl/<file> ' line" % c)
             lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "GPL-3.0-or-later"
-            if m2:
-                rep.append("%s  replaces  vendor rtl/%s  (%s)" % (os.path.relpath(c, CORE), m2.group(1), lic))
-            elif re.search(r"^// New file, replaces no vendored module", txt, re.M):
-                new.append("%s  new, replaces no vendored module  (%s)" % (os.path.relpath(c, CORE), lic))
-            else:
-                raise SystemExit("make_notice: %s has no '// Replaces vendor rtl/<file> ' line (nor '// New file, replaces no vendored module')" % c)
-        out += ["", "%d file(s) of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:" % len(rep), ""]
-        out += rep
-        if new:
-            out += ["", "%d file(s) of ours are new: no vendored module stands behind them (MSX_MiSTer's save-state controller is not in the vendored tree); each has its own header and licence:" % len(new), ""]
-            out += new
+            out.append("%s  replaces  vendor rtl/%s  (%s)" % (os.path.relpath(c, CORE), m2.group(1), lic))
     return "\n".join(out) + "\n"
 
 def main():
