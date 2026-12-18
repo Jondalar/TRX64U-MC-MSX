@@ -213,8 +213,8 @@ enum { C64_LSHIFT = 15, C64_RSHIFT = 52, C64_CTRL = 58, C64_CBM = 61 };
 
 }  // namespace
 
-// the cell of each C64 key (col * 8 + row) by position: the cell that MiSTer's positional table gives the PC key at the same place (tools/c64keys in
-// sim/kbd/ derives it and the bench checks it against both layouts); 0xFF none. Modifiers and the keys that are special are handled in msxkbd_c64_poll
+// the cell of each C64 key (col * 8 + row) by position: the cell that MiSTer's positional table gives the PC key at the same place (sim/kbd/kbd.sh checks it
+// against both layouts); 0xFF none. Modifiers and the keys that are special are handled in msxkbd_c64_poll
 const uint8_t msxkbd_c64_pos[64] = {
     0x75,0x77,0x87,0x63,0x65,0x67,0x71,0x86,
     0x03,0x54,0x26,0x04,0x57,0x50,0x32,0xFF,
@@ -273,6 +273,7 @@ void msxkbd_init(Msxkbd *k, const MsxkbdIo *io)
     memset(k, 0, sizeof *k);
     k->io = *io;
     memset(k->row_pos, 0xFF, sizeof k->row_pos);
+    memset(k->sent, 0xFF, sizeof k->sent);
     k->layout = MSXKBD_LAYOUT_NONE;
     k->state = Msxkbd::S_IDLE;
 }

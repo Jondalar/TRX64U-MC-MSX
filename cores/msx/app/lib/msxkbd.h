@@ -44,7 +44,7 @@ struct Msxkbd {
     uint8_t layout;
     bool by_char;
     bool kana;                                              // the KANA LED (STATUS b5)
-    // what the machine holds (code = row * 8 + col, bit set = down) and what the sources want
+    // what the machine holds and what the sources want: per row, a bit per column, clear = down (the matrix as the PPI reads it)
     uint8_t sent[16], want[16];
     // the state of keyboard.sv, in ms
     uint8_t row_pos[16];                                    // cell bit clear = down, as the matrix
