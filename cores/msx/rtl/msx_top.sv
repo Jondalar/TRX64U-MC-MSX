@@ -136,12 +136,26 @@ module msx_top (
     input                    [7:0] fdd_sp_rq,
     output                         fdd_sp_we,
     output                   [8:0] fdd_sp_wa,
-    output                   [7:0] fdd_sp_wd
+    output                   [7:0] fdd_sp_wd,
+
+    // WP19 (docs/specs/msx-savestate.md, msx_state in layer2_msx): the state bus, quasi-static for the machine, and port B of the video RAM (cpu_clk)
+    input                   [63:0] SaveStateBus_Din,
+    input                    [9:0] SaveStateBus_Adr,
+    input                          SaveStateBus_wren,
+    input                          SaveStateBus_act,
+    output                  [63:0] SaveStateBus_Dout,
+    input                   [16:0] vb_addr,
+    input                    [7:0] vb_din,
+    input                          vb_we,
+    output                   [7:0] vb_q
 );
 
     // ---- clock ----
     clock_bus_if clock_bus (.clk(clk), .clk_mem(clk));
-    clock clock_gen (.clock_bus(clock_bus));
+    wire [63:0] ss_clock, ss_sys;
+    clock clock_gen (.clock_bus(clock_bus), .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren),
+                     .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_clock));
+    assign SaveStateBus_Dout = ss_clock | ss_sys;
 
     // ---- interfaces of msx_system's ports ----
     ext_sd_card_if  ext_SD_card_bus ();
@@ -246,7 +260,10 @@ module msx_top (
         .ld_we(ld_we),
         .ld_addr(ld_addr),
         .ld_wdata(ld_wdata),
-        .load_hold(load_hold)
+        .load_hold(load_hold),
+        .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act),
+        .SaveStateBus_Dout(ss_sys),
+        .vb_addr(vb_addr), .vb_din(vb_din), .vb_we(vb_we), .vb_q(vb_q)
     );
 
     assign video_r         = video_bus.R;

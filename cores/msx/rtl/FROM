@@ -9,9 +9,7 @@ edits = ["frame writer: the row stride follows COLS, a COLS it cannot lay out st
   "msx_pixw.v and msx_dots.v left the rtl list 2026-12-18 (WP6: msx_fbw writes the frame, the machine's VDP is the raster; the files are removed)", "msx_jrd.v (T321 S8): renamed trx_jrd -> msx_jrd, the example's banner and header, each toggle moves one clock of its own after its data (rq_go, dn_go)"]
 files = [
   "msx_clk_load.v",
-  "msx_dots.v",
   "msx_jrd.v (from Jondalar/TRX64U-MC-GameBoy cores/gameboy/rtl/trx_jrd.v at 12516712667647a67052735ee80fc364221af8a6)",
-  "msx_pixw.v",
   "msx_regs.v",
 ]
 

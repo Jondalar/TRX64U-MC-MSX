@@ -60,20 +60,20 @@ output wire [63:0] SaveStateBus_Dout    // the word Adr, combinational from the 
 | Words | Block |
 |---|---|
 | 0x000-0x00F | Z80: 0x000-0x001 TV80 registers, 0x002 `msx_cpu` counters, 0x008-0x00F the register RAM (one 16-bit entry a word, bits 15:0; the write goes to both sets) |
-| 0x010-0x03F | system: 0x010 `clock.sv` dividers and the 1 ms / 100 ms counters, `msx_slots` (selects, expander registers), `msx.sv` glue, wait/turbo state |
-| 0x040-0x07F | PPI, PSG (`jt49`), `reset_status`, `latch_port`, `rensha_turbo`, the DAC |
-| 0x080-0x0BF | cartridge mappers (`msx_slots/mappers/*`: only the active one answers), `subslot` |
+| 0x010-0x03F | system: 0x010 `clock.sv` dividers and the 1 ms / 100 ms counters, 0x020 `msx_slots` (mfrsd), 0x022 `subslot`, 0x028-0x033 `flash.sv` (as built; `msx.sv` itself has no register) |
+| 0x040-0x07F | 0x040-0x04C PSG (`jt49`), 0x050 PPI (`jt8255`), 0x051-0x053 `latch_port`, 0x054 `reset_status`, 0x057 `rensha_turbo`, 0x058-0x059 the DAC, 0x05B-0x05D `tape`, 0x05E-0x05F `ps2mouse` |
+| 0x080-0x0BF | cartridge mappers 0x080-0x0A3 (`msx_slots/mappers/*`, both cartridges: each mapper has its own words) |
 | 0x0C0-0x0FF | TMS9918 (`VDP18/`) |
-| 0x100-0x1FF | V9938/V9958 (`VDP/`: registers, command engine, palette, sprites) |
-| 0x200-0x23F | `s1985`, `rtc` (registers; its RAM is NV, R2), `matsushita`, `msx2_ram` (mapper registers), `kanji`, `kanji12` |
+| 0x100-0x1FF | V9938/V9958 (`VDP/`: registers, command engine, palette, sprites), up to 0x170 (`msx2` only) |
+| 0x200-0x23F | 0x200 `s1985`, 0x201 `rtc` (registers; its RAM is NV, R2), 0x202-0x203 `matsushita` / `ciel_turbo`, 0x204-0x206 `msx2_ram` (mapper registers), 0x207 `kanji`, 0x208-0x209 `kanji12` |
 | 0x240-0x27F | YM2413 (`IKAOPLL`) |
 | 0x280-0x2BF | SCC |
-| 0x2C0-0x2FF | `tape` and the other cartridge-side devices |
+| 0x2C0-0x2FF | 0x2C0 `uart_rx` |
 | 0x300-0x33F | WD face (R4a) |
-| 0x340-0x37F | TC face (R4b, `msx2` only) |
+| 0x340-0x37F | TC face (R4b, `msx2` only): 0x340-0x349 and 0x37F (b0 = a command runs) |
 | 0x380-0x3FF | reserved |
 
-  Word 0x3FF reads the bus ID: bits 15:0 the highest used index + 1 of this bitstream, bits 31:16 the bus version (1), bits 47:32 the
+  Word 0x3FF reads the bus ID: bits 15:0 the highest used index + 1 of this bitstream (`msx` 0x303, `msx2` 0x380: `layer2_msx.v` SS_WORDS), bits 31:16 the bus version (1), bits 47:32 the
   bitstream (`VARIANT`). The app checks it against the file it loads.
 
 ## 3. The state mode `act`: the rule every covered register obeys
@@ -184,6 +184,11 @@ BUFGCE passes the clock where `run` is 1, 3.3), the acknowledge toggle returns t
 **refused** (ignored, `ss_busy` stays 0) unless STATUS b1 is 1 and `hold` is 0: the app cannot move a running machine by it. The `stall`
 term is bypassed on purpose: with `act` high nothing requests memory (section 3).
 
+**What the integration added (2026-12-18).** The machine sees `SS_ADR` only while it is held; otherwise `layer2_msx.v` shows it 0x3FF, which no module answers (the SCC's wave RAM muxes the
+state index into its read address). `SS_CMD`: any write steps; b0 = 1 writes the word at `SS_ADR` with that edge, b0 = 0 is a plain step. A step of a machine that is not held is acknowledged and
+ignored. The gate's state mode `ss_act_m` is a `msx_free` flop, the machine's `reset`, `hard_reset`, `sram_init` and the `msx.sv` reset register are `& ~act`, and `ram_cs`/`sram_cs` of the machine and
+the flash programmer's request are `& ~act` (rtl/patched/msx.sv, msx_system.sv). No XDC exception is needed: every path of the bus is between `cpu_clk` and the machine's clock, which `msx.xdc` already declares asynchronous.
+
 ## 6. VRAM
 
 VRAM is 128 KiB, two `spram` of 64K x 8 (`msx_system.sv:453-467`, `vram_bus.addr` 16 bits, `we_lo`/`we_hi`), read in fixed slots by the
@@ -199,8 +204,9 @@ VDP on the gated clock. Block RAM under B (3.1). **The port:** the integrator re
 Port B reads continuously (`b_q` follows `b_addr` after 2 `cpu_clk`); a VDATA read returns `b_q`, increments, so the next byte is there 2
 `cpu_clk` later, and a `cw` access cycle is longer (`msx_regs.v:189-190`: one clock to the `ack`, the app's own bus cycles on top); a write of
 VADR needs 2 clocks before the first read, so the app writes VADR then reads. Both ports write only while the machine is held, so no
-same-address write collision. VRAM is in the file as a flat 128 KiB image in both bitstreams (MSX1 uses the lower 16 KiB; the rest reads
-what the TMS never wrote).
+same-address write collision. `msx_state` is a plain cpu_clk block; the machine sees `SS_ADR` only while it is held (`layer2_msx.v` gates it to 0x3FF otherwise: the SCC's wave RAM muxes the index into its read address). VRAM follows the bitstream (decided at integration, N7: no loss): `msx_vram` has the parameter `AW`, `MSX::VRAM_AW`: 14 in `msx` (16 KiB, the lo plane only, the TMS99xx's), 16 in `msx2`
+(128 KiB, both planes). The state port covers what is there: in `msx` an address above 0x3FFF reads 0 and is not written; the file holds as many bytes as the bitstream has VRAM (the app takes it
+from the bus ID's bitstream field).
 
 ## 7. Open points
 

@@ -9,7 +9,12 @@ module dev_v99 (
     input  MSX::io_device_t io_device[3],
     output            [7:0] data,
     output                  interrupt,
-    input                   border
+    input                   border,
+    input  wire [63:0]      SaveStateBus_Din,
+    input  wire  [9:0]      SaveStateBus_Adr,
+    input  wire             SaveStateBus_wren,
+    input  wire             SaveStateBus_act,
+    output wire [63:0]      SaveStateBus_Dout
 );
     assign video_bus      = '0;
     assign vram_bus.addr  = '1;
@@ -18,4 +23,5 @@ module dev_v99 (
     assign vram_bus.we_hi = 1'b0;
     assign data           = 8'hFF;
     assign interrupt      = 1'b0;
+    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule

@@ -28,39 +28,39 @@ variant msx2 {MSX_V_OPLL1} {
   rtl/stub/msx1/dev_v99.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_pack-p.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv
-  vendor/msx_mister/rtl/msx/devices/tms.sv
+  rtl/patched/tms.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_addr_mux.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv
+  rtl/patched/vdp18_clk_gen.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_mux.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_core.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_cpuio.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_ctrl.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_hor_vert.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pattern.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_sprite.sv
+  rtl/patched/vdp18_core.sv
+  rtl/patched/vdp18_cpuio.sv
+  rtl/patched/vdp18_ctrl.sv
+  rtl/patched/vdp18_hor_vert.sv
+  rtl/patched/vdp18_pattern.sv
+  rtl/patched/vdp18_sprite.sv
 } {
-  vendor/msx_mister/rtl/msx/devices/v99.sv
-  vendor/msx_mister/rtl/msx/devices/rtc.sv
-  vendor/msx_mister/rtl/msx/devices/s1985.sv
-  vendor/msx_mister/rtl/msx/devices/matsushita.sv
-  vendor/msx_mister/rtl/msx/devices/kanji12.sv
-  vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv
+  rtl/patched/v99.sv
+  rtl/patched/dev_rtc.sv
+  rtl/patched/s1985.sv
+  rtl/patched/matsushita.sv
+  rtl/patched/kanji12.sv
+  rtl/patched/rensha_turbo.sv
   rtl/patched/dev_msx2_ram.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
+  rtl/patched/vdp.sv
+  rtl/patched/vdp_access_slots.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_command.sv
+  rtl/patched/vdp_command.sv
   vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic123m.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic4567.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_hvcounter.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_interrupt.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ntsc_pal.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ram.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_register.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_sprite.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ssg.sv
-  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_text12.sv
-  vendor/msx_mister/rtl/peripheral/rtc.sv
+  rtl/patched/vdp_graphic4567.sv
+  rtl/patched/vdp_hvcounter.sv
+  rtl/patched/vdp_interrupt.sv
+  rtl/patched/vdp_ntsc_pal.sv
+  rtl/patched/vdp_ram.sv
+  rtl/patched/vdp_register.sv
+  rtl/patched/vdp_sprite.sv
+  rtl/patched/vdp_ssg.sv
+  rtl/patched/vdp_text12.sv
+  rtl/patched/rtc.sv
   rtl/own/msx_tcface.sv
   rtl/stub/msx2/dev_tms.sv
 }

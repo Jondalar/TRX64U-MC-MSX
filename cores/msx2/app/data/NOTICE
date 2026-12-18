@@ -70,57 +70,232 @@ eseRam mappers (out of scope, decision Q2; they are replaced by stubs of ours); 
 
 Changed copies
 --------------
-19 copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays
+104 copies of vendored files are changed. Each is a file of ours in cores/msx/rtl/ with its .diff (applied to the vendored original, which stays
 unchanged, it gives the copy byte for byte: app/tests/test_vendor.cc checks it). The first line of each copy is its modification notice (GPL-3.0 section 5(a) for the GPL copies),
 with the date; the diff carries it. Each copy keeps the licence of its original.
 
+rtl/patched/IKAOPLL.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL.v
+    WP19: state port, 27 words from SS_BASE (FULLY_SYNCHRONOUS = 1, FAST_RESET = 1, USE_PIPELINED_MULTIPLIER = 1 only), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL.v.diff
+rtl/patched/IKAOPLL_dac.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_dac.v
+    WP19: state port, words SS_BASE.., 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_dac.v.diff
+rtl/patched/IKAOPLL_eg.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_eg.v
+    WP19: state port, words SS_BASE.., 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_eg.v.diff
+rtl/patched/IKAOPLL_lfo.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_lfo.v
+    WP19: state port, word SS_BASE, 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_lfo.v.diff
 rtl/patched/IKAOPLL_op.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_op.v
-    N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_op.v.diff
+    N3, rom_style distributed on the o_DATA of IKAOPLL_logsinrom and IKAOPLL_exprom (LUT ROM instead of 2 RAMB18 each); WP19: state port, words SS_BASE.. of IKAOPLL_op, 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_op.v.diff
+rtl/patched/IKAOPLL_pg.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_pg.v
+    WP19: state port, words SS_BASE.. (USE_PIPELINED_MULTIPLIER = 1 path), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_pg.v.diff
+rtl/patched/IKAOPLL_primitives.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_primitives.v
+    WP19: state port on IKAOPLL_sr, 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_primitives.v.diff
+rtl/patched/IKAOPLL_reg.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_reg.v
+    WP19: state port, words SS_BASE.. (FULLY_SYNCHRONOUS = 1 paths), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_reg.v.diff
+rtl/patched/IKAOPLL_timinggen.v  <-  vendor rtl/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_timinggen.v
+    WP19: state port, word SS_BASE (FULLY_SYNCHRONOUS = 1, FAST_RESET = 1 paths), 2026-12-18, BSD-2-Clause (IKAOPLL); diff: rtl/patched/IKAOPLL_timinggen.v.diff
+rtl/patched/ascii16.sv  <-  vendor rtl/msx/msx_slots/mappers/ascii16.sv
+    WP19: SaveStateBus state port (bank, sramEnable), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/ascii16.sv.diff
+rtl/patched/ascii16x.sv  <-  vendor rtl/msx/msx_slots/mappers/ascii16x.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/ascii16x.sv.diff
+rtl/patched/ascii8.sv  <-  vendor rtl/msx/msx_slots/mappers/ascii8.sv
+    WP19: SaveStateBus state port (bank, sramBank, sramEnable, sramShown), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/ascii8.sv.diff
+rtl/patched/bunsetsu.sv  <-  vendor rtl/msx/msx_slots/mappers/bunsetsu.sv
+    WP19: SaveStateBus state port (jisyo, rd_jisyo_q), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/bunsetsu.sv.diff
+rtl/patched/clock.sv  <-  vendor rtl/clock.sv
+    WP19: state port (word 0x010: the clock dividers and the 1 ms / 100 ms counters, held while act is high), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/clock.sv.diff
+rtl/patched/crossBlaim.sv  <-  vendor rtl/msx/msx_slots/mappers/crossBlaim.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/crossBlaim.sv.diff
+rtl/patched/dac.sv  <-  vendor rtl/msx/devices/dac.sv
+    WP19: SaveStateBus port, words 0x058-0x05A (one per instance), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dac.sv.diff
 rtl/patched/dev_latch_port.sv  <-  vendor rtl/msx/devices/latch_port.sv
-    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_latch_port.sv.diff
+    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block); WP19: state port, words 0x051-0x053 (one per instance), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_latch_port.sv.diff
 rtl/patched/dev_msx2_ram.sv  <-  vendor rtl/msx/devices/msx2_ram.sv
-    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_msx2_ram.sv.diff
+    output data_to_mapper declared logic (Vivado refuses a bare output driven in an always block); WP19: state port, words 0x204-0x206 (one per instance), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_msx2_ram.sv.diff
+rtl/patched/dev_rtc.sv  <-  vendor rtl/msx/devices/rtc.sv
+    WP19: SaveStateBus port passed to rtc (word 0x201), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/dev_rtc.sv.diff
+rtl/patched/devices.sv  <-  vendor rtl/msx/devices.sv
+    the five SaveStateBus_* ports and their fan-out to the devices that carry a state port, the OR of their Dout (WP19), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/devices.sv.diff
 rtl/patched/fdc.sv  <-  vendor rtl/msx/devices/fdc.sv
-    the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc.sv.diff
+    the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's; WP19: the faces' SaveStateBus ports to the devices bus, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc.sv.diff
 rtl/patched/fdc_package.sv  <-  vendor rtl/peripheral/FDC/package.sv
     package FDC renamed FDC_PKG (Xilinx primitive FDC; Vivado Synth 8-11475), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fdc_package.sv.diff
+rtl/patched/flash.sv  <-  vendor rtl/peripheral/flash.sv
+    WP19: SaveStateBus state port (mode, seq, data_left, owner, we_q, rd_q, rd_busy, rd_pend, tgl6, tgl2, dq7, sdram_req, erase_run, fifo, fill, l_*, scan, win_cnt, pend, sdram_addr/din), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/flash.sv.diff
+rtl/patched/fm_pac.sv  <-  vendor rtl/msx/msx_slots/mappers/fm_pac.sv
+    WP19: SaveStateBus state port (enable, bank, magicLo, magicHi, opll_wr), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fm_pac.sv.diff
+rtl/patched/fsa1fm.sv  <-  vendor rtl/msx/msx_slots/mappers/fsa1fm.sv
+    WP19: SaveStateBus state port (bank, readback, bank1), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/fsa1fm.sv.diff
+rtl/patched/gamemaster2.sv  <-  vendor rtl/msx/msx_slots/mappers/gamemaster2.sv
+    WP19: SaveStateBus state port (bank1-3, sram_hi), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/gamemaster2.sv.diff
+rtl/patched/generic16k.sv  <-  vendor rtl/msx/msx_slots/mappers/generic16k.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/generic16k.sv.diff
+rtl/patched/generic8k.sv  <-  vendor rtl/msx/msx_slots/mappers/generic8k.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/generic8k.sv.diff
+rtl/patched/halnote.sv  <-  vendor rtl/msx/msx_slots/mappers/halnote.sv
+    WP19: SaveStateBus state port (bank, sub_bank, sram_en, sub_en), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/halnote.sv.diff
+rtl/patched/harryFox.sv  <-  vendor rtl/msx/msx_slots/mappers/harryFox.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/harryFox.sv.diff
+rtl/patched/jt49.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49.v.diff
+rtl/patched/jt49_bus.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_bus.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_bus.v.diff
+rtl/patched/jt49_cen.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_cen.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_cen.v.diff
+rtl/patched/jt49_div.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_div.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_div.v.diff
+rtl/patched/jt49_eg.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_eg.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_eg.v.diff
 rtl/patched/jt49_exp.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_exp.v
     N3, rom_style distributed on lut (LUT ROM instead of a RAMB18), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_exp.v.diff
+rtl/patched/jt49_noise.v  <-  vendor rtl/peripheral/SOUND/jt49/hdl/jt49_noise.v
+    WP19: state port, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/jt49_noise.v.diff
+rtl/patched/jt8255.v  <-  vendor rtl/peripheral/jt8255.v
+    WP19: SaveStateBus port, the registers of the 8255 covered (word 0x050), 2026-12-18, MIT (JT8255); diff: rtl/patched/jt8255.v.diff
+rtl/patched/kanji.sv  <-  vendor rtl/msx/devices/kanji.sv
+    WP19: SaveStateBus port, word 0x207, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/kanji.sv.diff
+rtl/patched/kanji12.sv  <-  vendor rtl/msx/devices/kanji12.sv
+    WP19: SaveStateBus port, words 0x208-0x209, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/kanji12.sv.diff
+rtl/patched/konami.sv  <-  vendor rtl/msx/msx_slots/mappers/konami.sv
+    WP19: SaveStateBus state port (bank1-3), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/konami.sv.diff
+rtl/patched/konami_scc.sv  <-  vendor rtl/msx/msx_slots/mappers/konami_scc.sv
+    WP19: SaveStateBus state port (bank1-4, isRamSegment1-4, soundMode, sccEnable), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/konami_scc.sv.diff
+rtl/patched/kuc.sv  <-  vendor rtl/msx/msx_slots/mappers/kuc.sv
+    WP19: SaveStateBus state port (bank, mapper_reg, offset, scc_mode), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/kuc.sv.diff
+rtl/patched/mappers.sv  <-  vendor rtl/msx/msx_slots/mappers.sv
+    WP19: SaveStateBus ports passed to the mappers with state, their Dout ORed, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/mappers.sv.diff
+rtl/patched/matsushita.sv  <-  vendor rtl/msx/devices/matsushita.sv
+    WP19: SaveStateBus port, words 0x202 (matsushita) and 0x203 (ciel turbo); SRAM is R2's, its CPU write and nv_wr are masked by act, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/matsushita.sv.diff
+rtl/patched/megaram.sv  <-  vendor rtl/msx/msx_slots/mappers/megaram.sv
+    WP19: SaveStateBus state port (SccBank0-3, SccModeA, SccModeB, SccBankL, SccBankM), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/megaram.sv.diff
 rtl/patched/memory_upload.sv  <-  vendor rtl/memory_upload.sv
     output ddr3_request declared logic; mem_limit counts no byte of block RAM when BRAM_WIDTH is 0, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/memory_upload.sv.diff
+rtl/patched/msx.sv  <-  vendor rtl/msx.sv
+    the five SaveStateBus_* ports to msx_cpu, devices and msx_slots and the OR of their Dout; the machine reset is masked with the state mode (WP19), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx.sv.diff
 rtl/patched/msx_cpu.sv  <-  vendor rtl/msx_cpu.sv
-    N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_cpu.sv.diff
+    N2, a Z80 only: R800_MULU(0) and R800_mode tied low (no MULUB / MULUW, no R800 branches of the core); WP19: state port (word 0x002, CE_p / CE_n held while act is high, the Z80 boundary bit), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_cpu.sv.diff
 rtl/msx_package.sv  <-  vendor rtl/package.sv
     enum types moved into package MSX_TYPES; FDD_if carries the timebase, the drives and the sector port of msx_secbuf; the package values of this core (N_*, BRAM_WIDTH, VRAM_AW, sdram_sz; N_OPLL, N_SCC, N_TC8566AF and VRAM_AW follow the MSX_V_* defines of core.toml and of the measurement variants), 2026-12-18, GPL-3.0-or-later; diff: rtl/msx_package.sv.diff
+rtl/patched/msx_slots.sv  <-  vendor rtl/msx/msx_slots.sv
+    WP19: SaveStateBus state port (mfrsd_seen, mfrsd_slot; Dout ORs subslot and mappers), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_slots.sv.diff
 rtl/patched/msx_system.sv  <-  vendor rtl/msx_system.sv
-    FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_system.sv.diff
+    FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM is msx_vram (MSX::VRAM_AW address bits per plane, N7: 14 in MSX1, no hi plane; port B for the state bus); WP19: the SaveStateBus_* ports to msx, uart_rx, tape and flash, reset, hard_reset, sram_init and the flash programmer's requests masked with the state mode, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msx_system.sv.diff
+rtl/patched/msxdos2.sv  <-  vendor rtl/msx/msx_slots/mappers/msxdos2.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msxdos2.sv.diff
+rtl/patched/msxmusic_wx.sv  <-  vendor rtl/msx/msx_slots/mappers/msxmusic_wx.sv
+    WP19: SaveStateBus state port (control), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/msxmusic_wx.sv.diff
+rtl/patched/national.sv  <-  vendor rtl/msx/msx_slots/mappers/national.sv
+    WP19: SaveStateBus state port (bank, control, sram_addr, sram_acc_q), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/national.sv.diff
+rtl/patched/neo.sv  <-  vendor rtl/msx/msx_slots/mappers/neo.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/neo.sv.diff
 rtl/patched/nvram.sv  <-  vendor rtl/nvram.sv
     nv_dirty output added, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/nvram.sv.diff
+rtl/patched/opll.sv  <-  vendor rtl/msx/devices/opll.sv
+    WP19: state port, words 0x240 + 32 i .. +27 per instance (IKAOPLL and this module's pend / busy / strobe / enable registers), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/opll.sv.diff
+rtl/patched/panasonic.sv  <-  vendor rtl/msx/msx_slots/mappers/panasonic.sv
+    WP19: SaveStateBus state port (bank, control), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/panasonic.sv.diff
+rtl/patched/ppi.sv  <-  vendor rtl/msx/devices/ppi.sv
+    WP19: SaveStateBus port passed to the jt8255 (keyboard.sv has none), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/ppi.sv.diff
+rtl/patched/ps2mouse.sv  <-  vendor rtl/peripheral/ps2mouse.sv
+    WP19: SaveStateBus port, words 0x05E-0x05F, 2026-12-18, GPL-2.0-or-later; diff: rtl/patched/ps2mouse.sv.diff
+rtl/patched/psg.sv  <-  vendor rtl/msx/devices/psg.sv
+    WP19: state port, words 0x040-0x04C (PSG 0: reg_sel here, jt49_bus and the jt49 children) and 0x05E-0x05F (the mouse), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/psg.sv.diff
 rtl/patched/receive.sv  <-  vendor rtl/peripheral/FDD/receive.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/receive.sv.diff
+rtl/patched/rensha_turbo.sv  <-  vendor rtl/msx/devices/rensha_turbo.sv
+    WP19: SaveStateBus port, word 0x057, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/rensha_turbo.sv.diff
+rtl/patched/reset_status.sv  <-  vendor rtl/msx/devices/reset_status.sv
+    WP19: SaveStateBus port, words 0x054-0x056 (one per instance), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/reset_status.sv.diff
+rtl/patched/rtc.sv  <-  vendor rtl/peripheral/rtc.sv
+    WP19: SaveStateBus port, word 0x201 (registers only; the backup memory is R2's: its CPU write is masked by act), 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/rtc.sv.diff
+rtl/patched/s1985.sv  <-  vendor rtl/msx/devices/s1985.sv
+    WP19: SaveStateBus port, word 0x200 (the backup RAM is R2's, not covered; the CPU's write to it and nv_wr are masked by act), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/s1985.sv.diff
+rtl/patched/scc.sv  <-  vendor rtl/msx/devices/scc.sv
+    WP19: state port, words 0x280 + 32 i .. +27 per instance (scc_wave and scc_mode / scc_plus here), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/scc.sv.diff
+rtl/patched/scc_wave.sv  <-  vendor rtl/peripheral/SOUND/scc_wave.sv
+    WP19: state port, words SS_BASE+0..+6 (registers) and +8..+27 (wave RAM as eight banks of 32 bytes), 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/scc_wave.sv.diff
+rtl/patched/skw01.sv  <-  vendor rtl/msx/msx_slots/mappers/skw01.sv
+    WP19: SaveStateBus state port (data_addr), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/skw01.sv.diff
+rtl/patched/subslot.sv  <-  vendor rtl/msx/msx_slots/subslot.sv
+    WP19: SaveStateBus state port (mapper_slot), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/subslot.sv.diff
+rtl/patched/tape.sv  <-  vendor rtl/peripheral/tape.sv
+    WP19: SaveStateBus port, words 0x05B-0x05D, 2026-12-18, GPL-2.0-or-later; diff: rtl/patched/tape.sv.diff
 rtl/patched/tc8566af.sv  <-  vendor rtl/peripheral/FDC/TC8566AF/tc8566af.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-only; diff: rtl/patched/tc8566af.sv.diff
+rtl/patched/tcx200x.sv  <-  vendor rtl/msx/msx_slots/mappers/tcx200x.sv
+    WP19: SaveStateBus state port (seg, sram_sel), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/tcx200x.sv.diff
+rtl/patched/tms.sv  <-  vendor rtl/msx/devices/tms.sv
+    WP19: state port (SaveStateBus_*) to vdp18_core, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/tms.sv.diff
 rtl/patched/transmit.sv  <-  vendor rtl/peripheral/FDD/transmit.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/transmit.sv.diff
 rtl/patched/tv80.sv  <-  vendor rtl/peripheral/CPU/tv80.sv
-    output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
+    output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800); WP19: state port (words 0x000 and 0x001, instruction boundary = T1 of an M1, the CPU holds through CEN = 0 while act is high), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80.sv.diff
 rtl/patched/tv80_mcode.sv  <-  vendor rtl/peripheral/CPU/tv80_mcode.sv
     the 44 outputs declared logic (Vivado refuses a bare output driven in an always block), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_mcode.sv.diff
 rtl/patched/tv80_reg.sv  <-  vendor rtl/peripheral/CPU/tv80_reg.sv
-    N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY, 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_reg.sv.diff
+    N1, the register file is a RAM: no DOR read, no DIRSet / DIR load; a second RAM set with three read ports (AddrS0-2, DOS0-2) gives TV80 its M1 copy of BC, HL and IX/IY; WP19: state port (the register RAM, both sets, words 0x008-0x00F), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80_reg.sv.diff
+rtl/patched/tv80a.sv  <-  vendor rtl/peripheral/CPU/tv80a.sv
+    WP19: state port, the five SaveStateBus_* ports passed to TV80 (CE_p / CE_n are held by msx_cpu while act is high), 2026-12-18, Wallner's T80 licence; diff: rtl/patched/tv80a.sv.diff
+rtl/patched/uart_rx.sv  <-  vendor rtl/peripheral/UART/uart_rx.sv
+    WP19: SaveStateBus port, word 0x2C0, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/uart_rx.sv.diff
+rtl/patched/v99.sv  <-  vendor rtl/msx/devices/v99.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, VRAM write strobes masked while act is high, ports passed to VDP, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/v99.sv.diff
+rtl/patched/vdp.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, ports passed to the children and their Dout ORed, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp.sv.diff
+rtl/patched/vdp18_clk_gen.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_clk_gen.sv.diff
+rtl/patched/vdp18_core.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_core.sv
+    WP19: state port (SaveStateBus_*) passed to the children and their Dout ORed, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_core.sv.diff
+rtl/patched/vdp18_cpuio.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_cpuio.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_cpuio.sv.diff
+rtl/patched/vdp18_ctrl.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_ctrl.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_ctrl.sv.diff
+rtl/patched/vdp18_hor_vert.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_hor_vert.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_hor_vert.sv.diff
+rtl/patched/vdp18_pattern.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_pattern.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_pattern.sv.diff
+rtl/patched/vdp18_sprite.sv  <-  vendor rtl/peripheral/VIDEO/VDP18/vdp18_sprite.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, Arnim Laeuger's licence (BSD-style, VDP18); diff: rtl/patched/vdp18_sprite.sv.diff
+rtl/patched/vdp_access_slots.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_access_slots.sv.diff
+rtl/patched/vdp_command.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_command.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_command.sv.diff
+rtl/patched/vdp_graphic4567.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_graphic4567.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_graphic4567.sv.diff
+rtl/patched/vdp_hvcounter.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_hvcounter.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_hvcounter.sv.diff
+rtl/patched/vdp_interrupt.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_interrupt.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_interrupt.sv.diff
+rtl/patched/vdp_ntsc_pal.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_ntsc_pal.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_ntsc_pal.sv.diff
+rtl/patched/vdp_ram.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_ram.sv
+    WP19: state port (SaveStateBus_*), palette entries read and written by word while act is high, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/vdp_ram.sv.diff
+rtl/patched/vdp_register.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_register.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_register.sv.diff
+rtl/patched/vdp_sprite.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_sprite.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_sprite.sv.diff
+rtl/patched/vdp_ssg.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_ssg.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_ssg.sv.diff
+rtl/patched/vdp_text12.sv  <-  vendor rtl/peripheral/VIDEO/VDP/vdp_text12.sv
+    WP19: state port (SaveStateBus_*), covered state held while act is high, 2026-12-18, ESE terms (ESE-NOTICE); diff: rtl/patched/vdp_text12.sv.diff
 rtl/patched/wd279x_demodulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_demodulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_demodulator.sv.diff
 rtl/patched/wd279x_modulator.sv  <-  vendor rtl/peripheral/FDC/WD279x/wd279x_modulator.sv
     FDC:: renamed FDC_PKG::, 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/wd279x_modulator.sv.diff
+rtl/patched/zemina80.sv  <-  vendor rtl/msx/msx_slots/mappers/zemina80.sv
+    WP19: SaveStateBus state port (bank), 2026-12-18, GPL-3.0-or-later; diff: rtl/patched/zemina80.sv.diff
 
-6 files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
+7 file(s) of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:
 
 rtl/own/keyboard.sv  replaces  vendor rtl/peripheral/keyboard.sv  (GPL-3.0-or-later)
 rtl/own/msx_devram.sv  replaces  vendor rtl/nvram.sv  (GPL-3.0-or-later)
 rtl/own/msx_loader.sv  replaces  vendor rtl/memory_upload.sv  (GPL-3.0-or-later)
 rtl/own/msx_secbuf.sv  replaces  vendor rtl/blockDevMux.sv  (GPL-3.0-or-later)
 rtl/own/msx_tcface.sv  replaces  vendor rtl/msx/devices/tc8566af.sv  (GPL-3.0-only)
+rtl/own/msx_vram.sv  replaces  vendor rtl/msx_system.sv  (GPL-3.0-or-later)
 rtl/own/msx_wdface.sv  replaces  vendor rtl/msx/devices/wd2793.sv  (GPL-3.0-or-later)
+
+1 file(s) of ours are new: no vendored module stands behind them (MSX_MiSTer's save-state controller is not in the vendored tree); each has its own header and licence:
+
+rtl/own/msx_state.sv  new, replaces no vendored module  (GPL-3.0-or-later)
 
 
 Derived from vendored code in the app (WP-R3)

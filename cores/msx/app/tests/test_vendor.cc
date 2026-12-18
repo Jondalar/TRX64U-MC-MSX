@@ -274,7 +274,12 @@ static std::vector<std::string> keep_lines(const std::string &s) {
 
 // unified diff, strict: the hunk's old start must be the line it stands at, every context and removed line must equal the original's, the counts must be right
 static bool apply_diff(const std::string &orig, const std::string &diff, std::string &out, std::string &why) {
-    std::vector<std::string> o = keep_lines(orig), d = keep_lines(diff);
+    std::vector<std::string> o = keep_lines(orig), d0 = keep_lines(diff), d;
+    // "\ No newline at end of file" (diff -u of a file whose last line has no newline): the line before it has none either
+    for (auto &l : d0) {
+        if (!l.empty() && l[0] == '\\') { if (!d.empty() && !d.back().empty() && d.back().back() == '\n') d.back().pop_back(); continue; }
+        d.push_back(l);
+    }
     out.clear(); size_t pos = 0, i = 0;
     if (d.size() < 3 || d[0].compare(0, 6, "--- a/") != 0 || d[1].compare(0, 6, "+++ b/") != 0) { why = "no ---/+++ header"; return false; }
     i = 2;

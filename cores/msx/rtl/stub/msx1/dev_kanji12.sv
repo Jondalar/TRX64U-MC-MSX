@@ -7,9 +7,15 @@ module dev_kanji12 (
     input  MSX::io_device_mem_ref_t io_memory[8],
     output                    [7:0] data,
     output                          ram_cs,
-    output                   [26:0] ram_addr
+    output                   [26:0] ram_addr,
+    input  wire [63:0]      SaveStateBus_Din,
+    input  wire  [9:0]      SaveStateBus_Adr,
+    input  wire             SaveStateBus_wren,
+    input  wire             SaveStateBus_act,
+    output wire [63:0]      SaveStateBus_Dout
 );
     assign data     = 8'hFF;
     assign ram_cs   = 1'b0;
     assign ram_addr = {27{1'b1}};
+    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule

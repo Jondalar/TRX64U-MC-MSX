@@ -91,7 +91,11 @@ assign last_stbb = last_ackb;
 always @(posedge clk) begin
     if (SaveStateBus_act) begin
         if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_JT8255)
-            {last_stba, last_ackb, last_acka, inte_b, inte_a_ibf, inte_a_obf, latch_c, latch_b, latch_a, ctrl} <= SaveStateBus_Din[36:0];
+            begin
+                ctrl <= SaveStateBus_Din[6:0];   latch_a <= SaveStateBus_Din[14:7];  latch_b <= SaveStateBus_Din[22:15]; latch_c <= SaveStateBus_Din[30:23];
+                inte_a_obf <= SaveStateBus_Din[31]; inte_a_ibf <= SaveStateBus_Din[32]; inte_b <= SaveStateBus_Din[33];
+                last_acka <= SaveStateBus_Din[34]; last_ackb <= SaveStateBus_Din[35]; last_stba <= SaveStateBus_Din[36];
+            end
     end else
     if( rst ) begin
         ctrl       <= control_reset_default;   // openMSX I8255::reset: all input (1Bh)
@@ -227,7 +231,7 @@ end
 always @(posedge clk) begin
     if (SaveStateBus_act) begin
         if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_JT8255)
-            {dout, last_read} <= SaveStateBus_Din[45:37];
+            begin last_read <= SaveStateBus_Din[37]; dout <= SaveStateBus_Din[45:38]; end
     end else
     if( rst ) begin
         dout      <= 8'hff;

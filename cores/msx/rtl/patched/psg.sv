@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: state port, words 0x040-0x04C (PSG 0: reg_sel here, jt49_bus and the jt49 children); see psg.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: state port, words 0x040-0x04C (PSG 0: reg_sel here, jt49_bus and the jt49 children) and 0x05E-0x05F (the mouse); see psg.sv.diff
 // PSG device
 //
 // Copyright (c) 2024-2025 Molekula
@@ -51,6 +51,7 @@ module dev_psg (
     // gives the PSG 0x040-0x04F: one instance (MSX::N_PSG = 1 in msx_package.sv); a second one has no words and stops elaboration.
     localparam [9:0] SS_IDX_PSG_SEL = 10'h040;
     wire [63:0] ss_dout_psg[3];
+    wire [63:0] ss_dout_mouse;
 
     // PS/2 mouse in the port chosen in the OSD: it holds that port (also without a mouse moving
     // and over a joystick there), as a mouse plugged in; the other port is the joystick. Fixed,
@@ -64,7 +65,9 @@ module dev_psg (
         .reset(cpu_bus.reset),
         .strobe(mouse_port ? ioB[5] : ioB[4]),
         .data(mouse_data),
-        .ps2_mouse(ps2_mouse)
+        .ps2_mouse(ps2_mouse),
+        .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren),
+        .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_mouse)       // words 0x05E, 0x05F (m1-state-d1.md)
     );
     // the swap moves only the joysticks; the mouse keeps the port chosen in the OSD
     wire [5:0] joy1 = joy_swap ? joy[1] : joy[0];
@@ -165,6 +168,6 @@ module dev_psg (
         end
     endgenerate
 
-    assign SaveStateBus_Dout = ss_dout_psg[0] | ss_dout_psg[1] | ss_dout_psg[2];
+    assign SaveStateBus_Dout = ss_dout_psg[0] | ss_dout_psg[1] | ss_dout_psg[2] | ss_dout_mouse;
 
 endmodule

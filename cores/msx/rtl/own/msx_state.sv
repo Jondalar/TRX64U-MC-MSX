@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// New file, replaces no vendored module (WP19: the save-state controller of MiSTer's SaveStateBus is not in the vendored tree; docs/specs/msx-savestate.md 1)
 // msx_state: the cpu_clk side of the state bus (WP19, docs/specs/msx-savestate.md sections 2, 4, 5, 6). Pages 3 (the bus) and 4 (VRAM port B) of the
 // register window; msx_regs forwards `we`/`re`/`off[11:0]`/`wdata` of a page and samples `rdata` on the edge of `re` (as it samples page 1 and 6).
 // Everything here is on cpu_clk. The bus signals (ss_*) are quasi-static for the machine: they change only while the machine is held, and a

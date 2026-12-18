@@ -7,8 +7,14 @@ module dev_msx2_ram (
     input  MSX::io_device_t io_device[3],
     input                   limit_internal_mapper,
     output            [7:0] data,
-    output logic      [7:0] data_to_mapper
+    output logic      [7:0] data_to_mapper,
+    input  wire [63:0]      SaveStateBus_Din,
+    input  wire  [9:0]      SaveStateBus_Adr,
+    input  wire             SaveStateBus_wren,
+    input  wire             SaveStateBus_act,
+    output wire [63:0]      SaveStateBus_Dout
 );
     assign data           = 8'hFF;
     assign data_to_mapper = 8'hFF;
+    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule

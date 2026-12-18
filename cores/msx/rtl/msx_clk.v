@@ -25,6 +25,8 @@
 //                send a second request before the acknowledge: a commit in flight is merged there. Bits that are not the app's are forced here: 0 is
 //                CTRL b0, 27 the pause (our halt replaces it), 10 and 21 reset the machine directly (eject and reset are app actions), 38 starts the
 //                save of nvram (R2's); all but bit 0 read 0.
+//   step, act    WP19 (docs/specs/msx-savestate.md 5): msx_state's step toggle and the state-mode level cross onto msx_free (two flops); the toggle becomes `step_p`, one forced msx_clk edge of a held
+//                machine (run below), acknowledged by a toggle back; the level goes back to cpu_clk as act_ack and, on msx_free, to the machine as ss_act_m.
 //   RTC          as the status word: rt_x set a cpu_clk before rt_tgl moves, the pair onto msx_free, rtc[64] flips with the data (WP17).
 //   statistics   msx_free counts its own edges and those with the gate shut; msx_regs.v's window of FREQ_WIN cpu_clk (1 s) asks for a snapshot of both
 //                with a toggle; the snapshot goes back by a toggle: MSX_HZ = msx_free edges in that window (21,477,273 +- 1) and HELD = those with run low.
@@ -60,6 +62,11 @@ module msx_clk #(
     // ---- msx_free side
     input  wire         stall,                      // WP3b / WP7: lookup && miss, or the write queue full (combinational from the compare)
     input  wire         dev_win,                    // WP-R2: the device-RAM window
+    input  wire         step_tgl,                   // WP19: msx_state's step request (cpu_clk toggle)
+    input  wire         ss_act,                     // WP19: the state mode (cpu_clk level)
+    output wire         step_ack_tgl,               // back to cpu_clk (two flops there): the step has been taken
+    output wire         act_ack,                    // ss_act as msx_free sees it, on cpu_clk (two flops)
+    output wire         ss_act_m,                   // ss_act on msx_free: the machine's state mode (msx_free and msx_clk are one clock object)
     output wire         msx_free,
     output wire         msx_clk,
     output wire         rst_core,                   // msx_top's rst_core_async: the MMCM is not locked
@@ -100,7 +107,26 @@ module msx_clk #(
         hold_s <= {hold_s[0], reset_hold | load_hold};
         ack_f <= halt_f;
     end
-    wire run = lk_f[1] & ~stall & ~(halt_f & ~hold_f & ~dev_win);
+    // WP19: one machine edge on request (docs/specs/msx-savestate.md 5): the toggle of msx_state crosses by two flops and an edge detect; step_p (one msx_free clock) opens the gate
+    // for exactly one msx_clk edge, only for a held machine (halt seen, hold low); the acknowledge toggles one clock after step_p (a refused step is acknowledged too, so msx_state never waits).
+    // `stall` does not block it: under the state mode nothing requests memory.
+    (* ASYNC_REG = "TRUE" *) reg [2:0] stp_s = 3'b000;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] act_s = 2'b00;
+    reg  step_p = 1'b0, stp_a = 1'b0, stp_ack = 1'b0;
+    wire stp_edge = stp_s[2] != stp_s[1];
+    always @(posedge msx_free) begin
+        stp_s <= {stp_s[1:0], step_tgl};
+        act_s <= {act_s[0], ss_act};
+        step_p <= stp_edge & halt_f & ack_f & ~hold_f & lk_f[1];
+        stp_a <= stp_edge;
+        if (stp_a) stp_ack <= ~stp_ack;
+    end
+    assign step_ack_tgl = stp_ack;
+    assign ss_act_m = act_s[1];
+    (* ASYNC_REG = "TRUE" *) reg [1:0] actb_s = 2'b00;
+    always @(posedge cpu_clk) actb_s <= {actb_s[0], act_s[1]};
+    assign act_ack = actb_s[1];
+    wire run = (lk_f[1] & ~stall & ~(halt_f & ~hold_f & ~dev_win)) | step_p;
     BUFGCE bg_msx (.I(mmcm_o), .CE(run), .O(msx_clk));
     assign rst_core = ~lk_f[1];
 

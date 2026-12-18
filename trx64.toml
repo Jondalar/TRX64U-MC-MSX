@@ -5,7 +5,7 @@
 [fork]
 name = "TRX64U-MC-MSX"
 # the cores the pipeline builds, each cores/<id>/core.toml; a fork lists its own core and may drop "example" (keep its folder: it is upstream's)
-cores = ["msx"]
+cores = ["msx", "msx2"]
 
 [releases]
 # empty = this repository's own GitHub releases (D9); "owner/name" = a builds repository (the token BUILDS_TOKEN must reach it)

@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800); see tv80.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Wallner's licence): output DO declared logic (Vivado refuses a bare output driven in an always block); N1: TV80_Reg has no DOR / DIRSet / DIR, the M1 copy of BC, HL and IX/IY comes from its second RAM set (RegS0-2), REG carries no register pairs; IN r,(C), LD A,I and LD A,R set X and Y from the result as the Z80 does (not on the R800); WP19: state port (words 0x000 and 0x001, instruction boundary = T1 of an M1, the CPU holds through CEN = 0 while act is high); see tv80.sv.diff
 //
 // Z80 compatible microprocessor core
 //
@@ -121,8 +121,20 @@ module TV80#( parameter Mode      = 0,
     // Savestate (MiSTer T80 layout): IFF2, IFF1, IM, IY, HL', DE', BC', IX, HL, DE, BC, PC, SP, R, I, F', A', F, A
     output      [211:0] REG,
     input               DIRSet,         // load DIR (has priority over CEN, works with CEN = 0)
-    input       [211:0] DIR
+    input       [211:0] DIR,
+    // WP19 state port: word 0x000 {SP, R, I, Fp, Ap, F, ACC}, word 0x001 {OldNMI_n, NMI_s, Halt_FF, Alternate, IStatus, IntE_FF2, IntE_FF1, MEMPTR, PC}, words 0x008-0x00F the register RAM.
+    // Written at the boundary (T1 of an M1): word 0x001 puts the CPU at T1 of M1 as DIRSet does, with the new PC on A.
+    input        [63:0] SaveStateBus_Din,
+    input         [9:0] SaveStateBus_Adr,
+    input               SaveStateBus_wren,
+    input               SaveStateBus_act,
+    output       [63:0] SaveStateBus_Dout
 );
+    localparam [9:0] SS_IDX_A = 10'h000, SS_IDX_B = 10'h001;
+    wire SS_W0 = SaveStateBus_act && SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_A;
+    wire SS_W1 = SaveStateBus_act && SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_B;
+    wire [63:0] ss_reg_q;
+
 
     localparam          aNone = 3'b111;
     localparam          aBC   = 3'b000;
@@ -442,6 +454,19 @@ module TV80#( parameter Mode      = 0,
             IStatus       <= DIR[209:208];
             Alternate     <= '0;                // DIR is in logical order
             // drop a write-back still pending from the previous instruction (none after OUT)
+            Read_To_Reg_r <= '0;
+            Save_ALU_r    <= '0;
+            ALU_Op_r      <= '0;
+        end else if (SS_W0) begin
+            ACC <= SaveStateBus_Din[7:0];   F  <= SaveStateBus_Din[15:8];
+            Ap  <= SaveStateBus_Din[23:16]; Fp <= SaveStateBus_Din[31:24];
+            I   <= SaveStateBus_Din[39:32]; R  <= SaveStateBus_Din[47:40];
+            SP  <= SaveStateBus_Din[63:48];
+        end else if (SS_W1) begin
+            PC            <= SaveStateBus_Din[15:0];
+            A             <= SaveStateBus_Din[15:0];
+            IStatus       <= SaveStateBus_Din[35:34];
+            Alternate     <= SaveStateBus_Din[36];
             Read_To_Reg_r <= '0;
             Save_ALU_r    <= '0;
             ALU_Op_r      <= '0;
@@ -829,6 +854,12 @@ module TV80#( parameter Mode      = 0,
             jumped  <= '0;
             wr_seen <= '0;
             p_int   <= '0;
+        end else if (SS_W1) begin               // a restore: the same, and WZ
+            MEMPTR  <= SaveStateBus_Din[31:16];
+            n_rd    <= '0;
+            jumped  <= '0;
+            wr_seen <= '0;
+            p_int   <= '0;
         end else if (ClkEn) begin
             if (ins_start) begin
                 if (~R800_mode) MEMPTR <= mp_new;
@@ -1055,8 +1086,12 @@ module TV80#( parameter Mode      = 0,
         .AddrS2({XY_State[1], 2'b11}),      // IY (pair 7) or IX (pair 3); IX and IY do not swap with Alternate
         .DOS0(RegS0),
         .DOS1(RegS1),
-        .DOS2(RegS2)
+        .DOS2(RegS2),
+        .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr),
+        .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act),
+        .SaveStateBus_Dout(ss_reg_q)
     );
+
 
 // Buses
     always @(posedge CLK_n) begin
@@ -1129,6 +1164,9 @@ module TV80#( parameter Mode      = 0,
             INT_s <= '0;
             NMI_s <= '0;
             OldNMI_n <= '0;
+        end else if (SS_W1) begin
+            NMI_s    <= SaveStateBus_Din[38];
+            OldNMI_n <= SaveStateBus_Din[39];
         end else if (CEN) begin
             BusReq_s <= ~BUSRQ_n;
             INT_s <= ~INT_n;
@@ -1165,6 +1203,17 @@ module TV80#( parameter Mode      = 0,
             IntCycle <= '0;
             NMICycle <= '0;
             Halt_FF  <= '0;
+        end else if (SS_W1) begin               // the CPU is at the boundary again: T1 of an M1 of the restored PC
+            IntE_FF1 <= SaveStateBus_Din[32];
+            IntE_FF2 <= SaveStateBus_Din[33];
+            Halt_FF  <= SaveStateBus_Din[37];
+            IntCycle <= '0;
+            NMICycle <= '0;
+            MCycle   <= 3'd1;
+            TState   <= 3'd1;
+            M1_n     <= '0;
+            Auto_Wait_t1 <= '0;
+            No_BTR   <= '0;
         end else if (CEN) begin
             if (T_Res)
                 Auto_Wait_t1 <= '0;
@@ -1249,7 +1298,7 @@ module TV80#( parameter Mode      = 0,
     always_ff @(negedge RESET_n or posedge CLK_n) begin
         if (~RESET_n)
             IntWait <= 2'd2;
-        else if (DIRSet)
+        else if (DIRSet || SS_W1)
             IntWait <= 2'd2;
         else if (CEN) begin
             if (~(IntCycle && MCycle == 3'd1))
@@ -1262,5 +1311,10 @@ module TV80#( parameter Mode      = 0,
     always_comb
         Auto_Wait = IntCycle && MCycle == 3'd1 && TState == 3'd2 && IntWait != 2'd0;
 
+
+    assign SaveStateBus_Dout =
+        (SaveStateBus_Adr == SS_IDX_A ? {SP, R, I, Fp, Ap, F, ACC} : 64'd0) |
+        (SaveStateBus_Adr == SS_IDX_B ? {24'd0, OldNMI_n, NMI_s, Halt_FF, Alternate, IStatus, IntE_FF2, IntE_FF1, MEMPTR, PC} : 64'd0) |
+        ss_reg_q;
 
 endmodule

@@ -12,5 +12,9 @@
 #     reset and read after STATUS b3 (4,096 machine clocks later), never while the machine runs; the tables are LUT RAM with a write clock cpu_clk
 #     and an asynchronous read, so no path between them is meaningful;
 #   - CTRL b0 and b2, the halt and the LEDs: single bits through two flops, quasi-static.
+#   - the state bus (WP19, rtl/own/msx_state.sv, docs/specs/msx-savestate.md 2, 5): ss_din / ss_adr / ss_wren / ss_act from cpu_clk registers into every state-port module of the machine, and the machine's
+#     ss_dout into msx_state's q_r (cpu_clk): all quasi-static (the app touches the bus only while STATUS b1 `held` is 1, and ss_adr reads 0x3FF whenever it is not), and so inside this group: no
+#     path of the bus is timed, and none needs an exception of its own. The same holds for port B of msx_vram (cpu_clk) against port A (msx_clk): written only while held, never the same address.
+#     The step (step_tgl, step_ack_tgl) and the state mode (ss_act, act_ack) are toggles / levels through two flops (msx_clk.v); ss_act_m is a msx_free flop, timed like the machine's own.
 # The one group declares msx_free asynchronous to every other clock of the design; the host's own groups (blocks/host/pins.xdc) do the same for theirs.
 set_clock_groups -asynchronous -group [get_clocks -of_objects [get_pins -hier -filter {NAME =~ *mmcm_msx/CLKOUT0}]]

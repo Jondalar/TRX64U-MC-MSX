@@ -1,7 +1,7 @@
 --- a/msx/devices/fdc.sv
 +++ b/fdc.sv
 @@ -1,3 +1,4 @@
-+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's; see fdc.sv.diff
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): the WD2793 chain (dev_WD2793, wd279x, fdd, fdd_if_mux) is replaced by msx_wdface (rtl/own/msx_wdface.sv), which takes the drive, the timebase and the sector port from FDD_if (msx_secbuf), and at position 0 of the msx2 build msx_tcface the TC8566AF's; WP19: the faces' SaveStateBus ports to the devices bus; see fdc.sv.diff
  // virtual FDC device
  //
  // Copyright (c) 2025-2026 Molekula
@@ -14,13 +14,35 @@
  module dev_FDC #(parameter sysCLK)
  (
     cpu_bus_if.device_mp    cpu_bus,
-@@ -40,97 +43,132 @@
+@@ -27,11 +30,18 @@
+    input MSX::io_device_t  io_device[32][3],
+    FDD_if.FDC_mp           FDD_bus[MSX::N_FDC],
+    output            [7:0] data,
+-   output                  data_oe_rq
++   output                  data_oe_rq,
++   input  wire      [63:0] SaveStateBus_Din,        // WP19: the faces' state words (WD 0x300-0x302, TC 0x340-0x349 and 0x37F)
++   input  wire       [9:0] SaveStateBus_Adr,
++   input  wire             SaveStateBus_wren,
++   input  wire             SaveStateBus_act,
++   output wire      [63:0] SaveStateBus_Dout
+ );
+ 
+    logic [7:0] fdc_data[MSX::N_FDC];
+    logic       fdc_oe_rq[MSX::N_FDC];
++   wire [63:0] fdc_ss[MSX::N_FDC];
++   assign SaveStateBus_Dout = fdc_ss[0] | fdc_ss[MSX::N_FDC-1];
+ 
+    // N_FDC is 1 or 2
+    assign data       = fdc_data[0] & fdc_data[MSX::N_FDC-1];
+@@ -40,97 +50,135 @@
     genvar i;
     generate
        for (i = 0; i < MSX::N_FDC; i++) begin : FDC_INSTANCES
 -         FDD_if wd_bus();
 -         FDD_if tc_bus();
           wire [7:0] wd_data, tc_data;
++         wire [63:0] wd_ss, tc_ss;
++         assign fdc_ss[i] = wd_ss | tc_ss;
           wire       wd_oe_rq, tc_oe_rq, tc_enable;
 +         wire       wd_busy, wd_motor, tc_busy, tc_motor;
 +         // the sector port of each face; FDD_bus gets the one in use
@@ -77,11 +99,11 @@
 +               .sp_we(wd_sp_we),
 +               .sp_wa(wd_sp_wa),
 +               .sp_wd(wd_sp_wd),
-+               .SaveStateBus_Din(64'd0),
-+               .SaveStateBus_Adr(10'd0),
-+               .SaveStateBus_wren(1'b0),
-+               .SaveStateBus_act(1'b0),
-+               .SaveStateBus_Dout()
++               .SaveStateBus_Din(SaveStateBus_Din),
++               .SaveStateBus_Adr(SaveStateBus_Adr),
++               .SaveStateBus_wren(SaveStateBus_wren),
++               .SaveStateBus_act(SaveStateBus_act),
++               .SaveStateBus_Dout(wd_ss)
              );
           end
  
@@ -119,15 +141,16 @@
 +               .f_wd(tc_sp_wd),
 +               .busy(tc_busy),
 +               .motor_led(tc_motor),
-+               .SaveStateBus_Din(64'd0),
-+               .SaveStateBus_Adr(10'd0),
-+               .SaveStateBus_wren(1'b0),
-+               .SaveStateBus_act(1'b0),
-+               .SaveStateBus_Dout()
++               .SaveStateBus_Din(SaveStateBus_Din),
++               .SaveStateBus_Adr(SaveStateBus_Adr),
++               .SaveStateBus_wren(SaveStateBus_wren),
++               .SaveStateBus_act(SaveStateBus_act),
++               .SaveStateBus_Dout(tc_ss)
              );
              assign tc_enable = io_device[DEV_TC8566AF][i].enable;
           end else begin : no_tc
              assign tc_data   = 8'hFF;
++            assign tc_ss     = 64'd0;
              assign tc_oe_rq  = 1'b0;
              assign tc_enable = 1'b0;
 -            fdc_if_idle idle (.FDC_bus(tc_bus));

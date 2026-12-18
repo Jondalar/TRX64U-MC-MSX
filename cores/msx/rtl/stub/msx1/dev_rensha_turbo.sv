@@ -5,7 +5,13 @@ module dev_rensha_turbo #(parameter sysCLK) (
     input                   clk,
     input  MSX::io_device_t io_device[3],
     input             [2:0] speed,
-    output                  signal
+    output                  signal,
+    input  wire [63:0]      SaveStateBus_Din,
+    input  wire  [9:0]      SaveStateBus_Adr,
+    input  wire             SaveStateBus_wren,
+    input  wire             SaveStateBus_act,
+    output wire [63:0]      SaveStateBus_Dout
 );
     assign signal = 1'b0;
+    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule

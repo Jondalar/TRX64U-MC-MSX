@@ -12,9 +12,15 @@ module dev_rtc (
     input                   nv_we,
     input             [7:0] nv_din,
     output            [7:0] nv_q,
-    output                  nv_wr
+    output                  nv_wr,
+    input  wire [63:0]      SaveStateBus_Din,
+    input  wire  [9:0]      SaveStateBus_Adr,
+    input  wire             SaveStateBus_wren,
+    input  wire             SaveStateBus_act,
+    output wire [63:0]      SaveStateBus_Dout
 );
     assign data  = 8'hFF;
     assign nv_q  = 8'h00;
     assign nv_wr = 1'b0;
+    assign SaveStateBus_Dout = 64'd0;     // no state: the device is outside this bitstream (WP19)
 endmodule
