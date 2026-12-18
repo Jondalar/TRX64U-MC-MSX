@@ -166,22 +166,26 @@ module msx_devram (
     assign dirty_o = dirty;
 
     // ---- own space: marks, dirty bits, the flash table
-    logic [127:0] fl_map[2] = '{default: '0};
-    MSX::flash_area_t fa[4];
-    initial for (int n = 0; n < 4; n++) fa[n] = '0;
+    // FLASH: the table as fields in flip-flops (the hit logic below reads all four entries in every clock)
+    logic        fa_en[4];
+    logic [26:0] fa_addr[4];
+    logic [22:0] fa_lo[4];
+    logic [16:0] fa_size[4];
+    initial for (int n = 0; n < 4; n++) begin fa_en[n] = 1'b0; fa_addr[n] = 27'd0; fa_lo[n] = 23'd0; fa_size[n] = 17'd0; end
 
     // the flash engine's write against the cartridge's areas (nvram.sv:98-122): memory address -> chip block. Registered once, as there.
+    // fl_dif carries the borrow of fl_addr_q - addr in bit 27: that is the `fl_addr_q >= addr` of nvram.sv, from the subtraction the offset needs anyway.
     logic        fl_we_q = 1'b0;
     logic [26:0] fl_addr_q = 27'd0;
     logic  [3:0] fl_hit;
     logic  [6:0] fl_blk[4];
-    logic [26:0] fl_off[4];
+    logic [27:0] fl_dif[4];
     logic [22:0] fl_chip[4];
     always_comb
         for (int n = 0; n < 4; n++) begin
-            fl_off[n]  = fl_addr_q - fa[n].addr;
-            fl_chip[n] = fa[n].lo + fl_off[n][22:0];
-            fl_hit[n]  = fa[n].en && fl_addr_q >= fa[n].addr && {3'd0, fl_off[n]} < {fa[n].size, 13'd0};
+            fl_dif[n]  = {1'b0, fl_addr_q} - {1'b0, fa_addr[n]};
+            fl_chip[n] = fa_lo[n] + fl_dif[n][22:0];
+            fl_hit[n]  = fa_en[n] && !fl_dif[n][27] && {3'd0, fl_dif[n][26:0]} < {fa_size[n], 13'd0};
             fl_blk[n]  = fl_chip[n][22:16];
         end
 
@@ -192,32 +196,53 @@ module msx_devram (
     wire [1:0] a_n    = c_addr[5:4];
     wire [3:0] a_k    = c_addr[3:0];
     wire       wr_own = st == S_A0 && own && c_we;
-    // flash_area as bytes, for the read
-    logic [7:0] fa_byte;
-    always_comb begin
-        MSX::flash_area_t e;
-        e = fa[a_n];
+
+    // FLMAP: the 2 x 128 marks as eight banks of 32 x 1 distributed RAM; bank b at address {cartridge, k} is bit b of byte k, i.e. chip block 8k + b. The banks share one
+    // write address and have a write enable each: a window byte writes all eight, a mark one. A flash hit of entry n waits in mk_p[n] / mk_b[n] until the port takes it
+    // (the lowest entry first, one per clock, the clock after the hit); a window write of FLMAP waits in S_A0 while a mark waits, so the marks are written after it, as the
+    // marks won over a window write of the same clock before. A pending mark of an entry is replaced by the entry's next hit: with areas that do not overlap (at most one
+    // hit per flash write) the port takes every mark the clock after its hit, so none is replaced unwritten.
+    logic [3:0] mk_p = 4'd0;
+    logic [6:0] mk_b[4];
+    initial for (int n = 0; n < 4; n++) mk_b[n] = 7'd0;
+    wire  [1:0] mk_n   = mk_p[0] ? 2'd0 : mk_p[1] ? 2'd1 : mk_p[2] ? 2'd2 : 2'd3;
+    wire        mk_any = |mk_p;
+    wire  [6:0] mk_blk = mk_b[mk_n];
+    wire        map_wr = wr_own && a_map && !mk_any;
+    wire  [4:0] fm_wa  = mk_any ? {mk_n[1], mk_blk[6:3]} : c_addr[4:0];
+    logic [7:0] fm_q;
+    genvar gb;
+    generate
+        for (gb = 0; gb < 8; gb++) begin : g_fm
+            (* ram_style = "distributed" *) logic fm [32];
+            initial for (int k = 0; k < 32; k++) fm[k] = 1'b0;
+            wire fm_we = mk_any ? mk_blk[2:0] == 3'(gb) : map_wr;
+            always_ff @(posedge clk) if (fm_we) fm[fm_wa] <= mk_any | c_din[gb];
+            assign fm_q[gb] = fm[c_addr[4:0]];
+        end
+    endgenerate
+
+    // FLASH as bytes, for the read: a copy of every byte as the table keeps it (the bits a field does not have, and bytes 11-15 of an entry, read 0), so the read is a
+    // 64 x 8 distributed RAM at the window's address instead of a mux of 44 field bytes. The table changes only by these writes, so the copy is always what it holds.
+    (* ram_style = "distributed" *) logic [7:0] fa_sh [64];
+    initial for (int k = 0; k < 64; k++) fa_sh[k] = 8'd0;
+    logic [7:0] fa_wm;
+    always_comb
         case (a_k)
-            4'd0:  fa_byte = {7'd0, e.en};
-            4'd1:  fa_byte = e.addr[7:0];
-            4'd2:  fa_byte = e.addr[15:8];
-            4'd3:  fa_byte = e.addr[23:16];
-            4'd4:  fa_byte = {5'd0, e.addr[26:24]};
-            4'd5:  fa_byte = e.lo[7:0];
-            4'd6:  fa_byte = e.lo[15:8];
-            4'd7:  fa_byte = {1'b0, e.lo[22:16]};
-            4'd8:  fa_byte = e.size[7:0];
-            4'd9:  fa_byte = e.size[15:8];
-            4'd10: fa_byte = {7'd0, e.size[16]};
-            default: fa_byte = 8'd0;
+            4'd0, 4'd10:                                fa_wm = 8'h01;
+            4'd4:                                       fa_wm = 8'h07;
+            4'd7:                                       fa_wm = 8'h7F;
+            4'd1, 4'd2, 4'd3, 4'd5, 4'd6, 4'd8, 4'd9:  fa_wm = 8'hFF;
+            default:                                    fa_wm = 8'h00;
         endcase
-    end
+    always_ff @(posedge clk) if (wr_own && a_fa) fa_sh[c_addr[5:0]] <= c_din & fa_wm;
+
     always_comb begin
         own_q = 8'd0;
-        if (a_map)                         own_q = fl_map[c_addr[4]][{c_addr[3:0], 3'd0} +: 8];
+        if (a_map)                         own_q = fm_q;
         else if (a_ctl && c_addr[4:0] == 5'd0) own_q = {5'd0, dirty};
         else if (a_ctl && c_addr[4:0] == 5'd1) own_q = {7'd0, lost};
-        else if (a_fa)                     own_q = fa_byte;
+        else if (a_fa)                     own_q = fa_sh[c_addr[5:0]];
     end
 
     always_ff @(posedge clk) begin
@@ -234,29 +259,29 @@ module msx_devram (
         if (sram_wr[1])           dirty[1] <= 1'b1;
         if (sram_wr[2])           dirty[2] <= 1'b1;
 
-        // marks and the table: a window write first, the flash engine's marks after (they win)
-        if (wr_own && a_map) fl_map[c_addr[4]][{c_addr[3:0], 3'd0} +: 8] <= c_din;
-        if (wr_own && a_fa)
-            case (a_k)
-                4'd0:  fa[a_n].en <= c_din[0];
-                4'd1:  fa[a_n].addr[7:0]   <= c_din;
-                4'd2:  fa[a_n].addr[15:8]  <= c_din;
-                4'd3:  fa[a_n].addr[23:16] <= c_din;
-                4'd4:  fa[a_n].addr[26:24] <= c_din[2:0];
-                4'd5:  fa[a_n].lo[7:0]     <= c_din;
-                4'd6:  fa[a_n].lo[15:8]    <= c_din;
-                4'd7:  fa[a_n].lo[22:16]   <= c_din[6:0];
-                4'd8:  fa[a_n].size[7:0]   <= c_din;
-                4'd9:  fa[a_n].size[15:8]  <= c_din;
-                4'd10: fa[a_n].size[16]    <= c_din[0];
-                default: ;
-            endcase
-        if (fl_we_q)
-            for (int n = 0; n < 4; n++)
-                if (fl_hit[n]) begin
-                    fl_map[n / 2][fl_blk[n]] <= 1'b1;
-                    dirty[1 + n / 2]         <= 1'b1;
-                end
+        // the table (the window); the marks wait for the port of FLMAP (above): an entry's hit replaces its pending block, the entry the port takes in this clock leaves
+        for (int n = 0; n < 4; n++)
+            if (wr_own && a_fa && a_n == 2'(n))
+                case (a_k)
+                    4'd0:  fa_en[n]          <= c_din[0];
+                    4'd1:  fa_addr[n][7:0]   <= c_din;
+                    4'd2:  fa_addr[n][15:8]  <= c_din;
+                    4'd3:  fa_addr[n][23:16] <= c_din;
+                    4'd4:  fa_addr[n][26:24] <= c_din[2:0];
+                    4'd5:  fa_lo[n][7:0]     <= c_din;
+                    4'd6:  fa_lo[n][15:8]    <= c_din;
+                    4'd7:  fa_lo[n][22:16]   <= c_din[6:0];
+                    4'd8:  fa_size[n][7:0]   <= c_din;
+                    4'd9:  fa_size[n][15:8]  <= c_din;
+                    4'd10: fa_size[n][16]    <= c_din[0];
+                    default: ;
+                endcase
+        for (int n = 0; n < 4; n++)
+            if (fl_we_q && fl_hit[n]) begin
+                mk_p[n]          <= 1'b1;
+                mk_b[n]          <= fl_blk[n];
+                dirty[1 + n / 2] <= 1'b1;
+            end else if (mk_any && mk_n == 2'(n)) mk_p[n] <= 1'b0;
 
         // a write that reaches a RAM while sram_init runs is wiped by the fill
         if (st == S_A1 && c_we && !own && sram_init) lost <= 1'b1;
@@ -279,7 +304,7 @@ module msx_devram (
                     st <= S_A0;
                 end
             end
-            S_A0: begin                                              // the port gets its address
+            S_A0: if (!(wr_own && a_map && mk_any)) begin           // the port gets its address (a write of FLMAP waits for the pending marks)
                 nvram_dev.addr <= c_addr;
                 nvram_dev.sel  <= c_sel;
                 nvram_dev.din  <= c_din;

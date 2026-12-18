@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, nvram and nvram_hps are msx_devram (R2: no block_device_NV, no hps_ext_*, the nv bus and the dev_win term instead); the floppy drives are msx_secbuf's (FDD_bus gets the timebase, the drives and the sector port through fdd_* ports; no fdd, no block_device_FDD; N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi; 16: each 64K plane as two 32K banks, DRC REQP-1962); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -457,26 +457,31 @@ always_ff @(posedge clock_bus.clk) mem_phase <= mem_phase_next;
 assign cpu_phase      = cpu_bus_phase || mem_phase;
 assign cpu_phase_next = cpu_bus_phase_next || mem_phase_next;
 
-// VDP video RAM: MSX::VRAM_AW bits of address, 16 (vram_lo and vram_hi: the V99xx) or 14 (vram_lo alone: the TMS99xx, which writes we_lo and reads q_lo only)
-spram #(.addr_width(MSX::VRAM_AW),.mem_name("VRA2")) vram_lo
-(
-   .clock(clock_bus.clk),
-   .address(vram_bus.addr[MSX::VRAM_AW-1:0]),
-   .wren(vram_bus.we_lo),
-   .data(vram_bus.data),
-   .q(vram_bus.q_lo)
-);
+// VDP video RAM: MSX::VRAM_AW bits of address, 16 (planes lo and hi: the V99xx) or 14 (vram_lo alone: the TMS99xx, which writes we_lo and reads q_lo only).
+// A 64K plane is two 32K banks chosen by address bit 15: one 64K x 8 spram maps to cascaded RAMB36E1 pairs (64K x 1) whose ADDR15 pins the placer's DRC REQP-1962
+// rejects (run 50374832426, msx2: every pair of vram_lo and vram_hi); a 32K x 8 bank is eight RAMB36 of 32K x 1, no cascade, the same 16 tiles a plane. The bank select is
+// registered with the address, as spram registers it, so q is the byte of the address of the last clock (a write of that clock included) as before.
 generate
-if (MSX::VRAM_AW == 16) begin : g_vram_hi
-   spram #(.addr_width(16),.mem_name("VRA3")) vram_hi
+if (MSX::VRAM_AW == 16) begin : g_vram64
+   wire        a15 = vram_bus.addr[15];
+   logic       a15_q = 1'b0;
+   wire  [7:0] q_lo0, q_lo1, q_hi0, q_hi1;
+   always_ff @(posedge clock_bus.clk) a15_q <= a15;
+   spram #(.addr_width(15),.mem_name("VRA2")) vram_lo0 (.clock(clock_bus.clk), .address(vram_bus.addr[14:0]), .wren(vram_bus.we_lo && !a15), .data(vram_bus.data), .q(q_lo0));
+   spram #(.addr_width(15),.mem_name("VRA2")) vram_lo1 (.clock(clock_bus.clk), .address(vram_bus.addr[14:0]), .wren(vram_bus.we_lo &&  a15), .data(vram_bus.data), .q(q_lo1));
+   spram #(.addr_width(15),.mem_name("VRA3")) vram_hi0 (.clock(clock_bus.clk), .address(vram_bus.addr[14:0]), .wren(vram_bus.we_hi && !a15), .data(vram_bus.data), .q(q_hi0));
+   spram #(.addr_width(15),.mem_name("VRA3")) vram_hi1 (.clock(clock_bus.clk), .address(vram_bus.addr[14:0]), .wren(vram_bus.we_hi &&  a15), .data(vram_bus.data), .q(q_hi1));
+   assign vram_bus.q_lo = a15_q ? q_lo1 : q_lo0;
+   assign vram_bus.q_hi = a15_q ? q_hi1 : q_hi0;
+end else begin : g_vram16
+   spram #(.addr_width(MSX::VRAM_AW),.mem_name("VRA2")) vram_lo
    (
       .clock(clock_bus.clk),
-      .address(vram_bus.addr),
-      .wren(vram_bus.we_hi),
+      .address(vram_bus.addr[MSX::VRAM_AW-1:0]),
+      .wren(vram_bus.we_lo),
       .data(vram_bus.data),
-      .q(vram_bus.q_hi)
+      .q(vram_bus.q_lo)
    );
-end else begin : g_no_vram_hi
    assign vram_bus.q_hi = 8'h00;
 end
 endgenerate
