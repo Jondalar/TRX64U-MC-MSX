@@ -213,6 +213,9 @@ Background the answer rests on:
 - IN: ROM/flash, FDC, SCC, SCC+, FM-PAC, GM2, MegaSCC, MegaRAM.
 - OUT: MegaFlashROM SCC+ SD, Yamanooto, MoonSound, MSX-MIDI.
 
+**Licence conflict (decision 2, 2026-12-18).** Q1 was answered "A" without naming that the ESE terms forbid commercial use without permission while GPL-3.0 (section 10, section 12) forbids such further restrictions in a combined work; MiSTer distributes the same combination. Asked: a) distribute as MiSTer does, free and non-commercial, the conflict stated openly in `NOTICE`; b) as a, and ask the authors. Alex: "Ja, das machen wir mit den Cern Licence teile in MultiCore auch. Weiter. Wer was dagegen hat wird sich melden" [Yes, we do that with the CERN licence parts in MultiCore too. Go on. Whoever has something against it will speak up].
+- Decided: option a. No author is contacted; under D4 a part goes if its author objects. `NOTICE`, `LICENSING.md` and `PROVENANCE.md` state this.
+
 ## 4. Scenarios
 
 Test programs are ours, C-BIOS, or ones whose licence allows it (named per program, licence file beside it). Commercial software and
@@ -249,12 +252,11 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 ### Decisions open for Alex
 
 In the order the work needs them. None is decided.
-1. Before WP3a, ESE licence terms (no commercial use) against GPL-3.0 §10/§12 in one bitstream. Q1 was answered without this conflict being named.
-2. Before WP3a, how published bitstreams carry the licence notices.
-3. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A-F of design 6.5.4, then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
-4. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
-5. Before WP19, whether savestates (P14) stay in scope.
-6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
+1. Before WP3a, how published bitstreams carry the licence notices.
+2. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A-F of design 6.5.4, then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
+3. Before WP5, only if split: one core per bitstream in the host menu, and a core switch requested from MultiCore.
+4. Before WP19, whether savestates (P14) stay in scope.
+5. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 
 ### Progress
 

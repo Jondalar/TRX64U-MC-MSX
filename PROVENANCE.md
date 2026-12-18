@@ -41,3 +41,5 @@ The vendored tree is never edited. 14 files of it are built from changed copies 
 The ROM files: the 19 C-BIOS ROMs above and nothing else (decision Q3: no other ROM ever enters the tree; `vendor_msx_mister.py` and the host test refuse any other `.rom .bin .dsk .cas .mx1 .mx2 .rbf`).
 
 No ROM other than the C-BIOS set, no disk image and no firmware image is in this repository or in a `.cor` it publishes.
+
+The ESE terms against GPL-3.0 section 10 and 12 (decided 2026-12-18): the core is distributed as upstream (MiSTer) distributes the same combination, free and non-commercial, the conflict stated openly in `NOTICE` and `LICENSING.md`. No author is contacted; a part is removed if its author objects (D4).

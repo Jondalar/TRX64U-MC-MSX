@@ -32,9 +32,9 @@ The 14 changed copies of vendored files (`cores/msx/rtl/msx_package.sv`, `cores/
 | `vdp_access_slots.sv` | no header; Molekula's file, read as GPL-3.0-or-later; its slot tables come from measurements listed in openMSX (GPL-2.0-only); a header is asked of upstream (open), see `NOTICE` |
 | `ps2mouse.sv` | no header; a modified copy of Sorgelig's `ps2mouse.v`; read as GPL-2.0-or-later (his MSX-old_MiSTer `MSX.sv`), see `NOTICE` |
 
-**Open question, with the owner (2026-12-17).** The combination of these files in one bitstream is MSX_MiSTer's own. The ESE terms forbid commercial
+**Decided 2026-12-18.** The combination of these files in one bitstream is MSX_MiSTer's own. The ESE terms forbid commercial
 use; GPL-3.0 section 10 forbids further restrictions and section 12 says a work that cannot meet the GPL and another obligation at once may not be
-conveyed. Whether and how this core may be conveyed is not decided here.
+conveyed. The conflict is real and is named here. This core is distributed as upstream (MiSTer) distributes it: free and non-commercial, the conflict stated openly in `NOTICE`. No author is contacted; a part is removed if its author objects (D4).
 This is a statement of what the headers say, not legal advice.
 
 A `.cor` holds a bitstream made with AMD Vivado from these sources and an app linked from the SDK of TRX64U MultiCore.
