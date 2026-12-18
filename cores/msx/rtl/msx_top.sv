@@ -127,7 +127,14 @@ module msx_top #(
 
     output                         nv_busy,
     output                         upload_busy,
-    output                         nv_dirty
+    output                         nv_dirty,
+
+    // the bundle of the loader page (9.5): the write side on cpu_clk, the load hold on clk; msx_loader holds the tables
+    input                          cpu_clk,
+    input                          ld_we,
+    input                   [11:0] ld_addr,
+    input                    [7:0] ld_wdata,
+    input                          load_hold
 );
 
     // blockDevMux numbers 1 SD card, then the FDD drives (2 per FDC position: msx_system's block_device_FDD[2*N_FDC]), then NVNUM = 3 SRAM images
@@ -253,7 +260,12 @@ module msx_top #(
         .ddr3_ready(ddr3_ready),
         .nv_busy(nv_busy),
         .upload_busy(upload_busy),
-        .nv_dirty(nv_dirty)
+        .nv_dirty(nv_dirty),
+        .ld_clk(cpu_clk),
+        .ld_we(ld_we),
+        .ld_addr(ld_addr),
+        .ld_wdata(ld_wdata),
+        .load_hold(load_hold)
     );
 
     assign video_r         = video_bus.R;

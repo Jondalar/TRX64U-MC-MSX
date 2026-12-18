@@ -59,7 +59,7 @@ rtl          = [
   "rtl/patched/wd279x_modulator.sv",
   "rtl/patched/dev_latch_port.sv",
   "rtl/patched/dev_msx2_ram.sv",
-  "rtl/patched/memory_upload.sv",
+  "rtl/own/msx_loader.sv",
   "rtl/patched/tv80.sv",
   "rtl/patched/tv80_mcode.sv",
   "rtl/patched/tv80_reg.sv",
@@ -70,7 +70,6 @@ rtl          = [
   # the vendored RTL as compiled (vendor/msx_mister/rtl except the files replaced above (package.sv, msx_system.sv, nvram.sv, FDC/package.sv, receive.sv, transmit.sv, tc8566af.sv, wd279x_modulator.sv, wd279x_demodulator.sv, memory_upload.sv, msx/devices/latch_port.sv, msx/devices/msx2_ram.sv, CPU/tv80.sv, CPU/tv80_mcode.sv, CPU/tv80_reg.sv, msx_cpu.sv, msx/devices/fdc.sv, ikaopll IKAOPLL_op.v, jt49 jt49_exp.v), and cfg_report.sv, which `ifdef MSX_CFG_REPORT` leaves out; and the files whose modules nothing under msx_top instantiates: jt49/hdl/filter/*, vdp_spinforam.sv, reset_sync.sv: sim/lint.sh proves the list is the reachable set)
   "vendor/msx_mister/rtl/blockDevMux.sv",
   "vendor/msx_mister/rtl/clock.sv",
-  "vendor/msx_mister/rtl/lib/crc32.sv",
   "vendor/msx_mister/rtl/msx.sv",
   "vendor/msx_mister/rtl/msx/devices.sv",
   "vendor/msx_mister/rtl/msx/devices/dac.sv",

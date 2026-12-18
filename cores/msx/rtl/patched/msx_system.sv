@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -81,7 +81,14 @@ module msx_system (
     input                       ddr3_ready,
     output                      nv_busy,                // nvram holds the machine in reset or the CPU: a load or a save runs
     output                      upload_busy,            // memory_upload rebuilds the machine
-    output                      nv_dirty                // an SRAM / RTC / flash image has changes to save
+    output                      nv_dirty,               // an SRAM / RTC / flash image has changes to save
+
+    // the loader page (rtl/own/msx_loader.sv): the app's tables, written on ld_clk (cpu_clk) under the load hold, which resets the machine
+    input                       ld_clk,
+    input                       ld_we,
+    input              [11:0]   ld_addr,
+    input               [7:0]   ld_wdata,
+    input                       load_hold
 );
 
 localparam int sysCLK = MSX::CLK_CORE_HZ;
@@ -260,6 +267,7 @@ uart_rx #(.sysCLK(sysCLK)) uart_rx_i
 );
 
 /////////////////   CONFIGURATION UPLOAD   /////////////////
+`ifdef MSX_UPSTREAM_LOADER
 memory_upload memory_upload(
    .clk(clock_bus.clk),
    .upload(upload),
@@ -301,6 +309,61 @@ memory_upload memory_upload(
    .done(upload_done),
    .cart_report(cart_report)
 );
+
+`else
+// R1: the app walks the packs and writes the tables (msx_loader); what memory_upload drove beyond the tables is tied off (the app owns it, 9.5 of the architecture)
+msx_loader msx_loader(
+   .wclk(ld_clk),
+   .ld_we(ld_we),
+   .ld_addr(ld_addr),
+   .ld_wdata(ld_wdata),
+   .load_hold(load_hold),
+   .reset(upload_reset),
+   .layout_id(layout_id),
+   .firmware_sw(msx_user_config.firmware_sw),
+   .active_block(active_block),
+   .active_RAM(active_RAM),
+   .slot_expander(slot_expander),
+   .lookup_SRAM(lookup_SRAM),
+   .io_device(io_device),
+   .io_memory(io_memory),
+   .msx_config(msx_config)
+);
+assign upload                = 1'b0;
+assign upload_done           = 1'b1;
+assign upload_busy           = 1'b0;
+assign upload_pending        = 1'b0;
+assign load_sram             = 1'b0;
+assign fw_switch             = 1'b0;
+assign error                 = ERR_NONE;
+assign machine_id            = '0;
+assign rom_crc[0]            = '0;
+assign rom_crc[1]            = '0;
+assign main_RAM.addr         = '0;
+assign main_RAM.size         = '0;
+assign main_RAM.ro           = 1'b0;
+assign main_ram              = '0;
+assign ddr3_addr_download    = '0;
+assign ddr3_rd_download      = 1'b0;
+assign ddr3_request_download = 1'b0;
+assign flash_area[0]         = '0;
+assign flash_area[1]         = '0;
+assign flash_area[2]         = '0;
+assign flash_area[3]         = '0;
+assign cart_report[0]        = '0;
+assign cart_report[1]        = '0;
+assign kb_upload_memory.addr        = '0;
+assign kb_upload_memory.data        = '0;
+assign kb_upload_memory.we          = 1'b0;
+assign kb_upload_memory.rq          = 1'b0;
+assign kb_upload_memory.chars       = 1'b0;
+assign kb_upload_memory.chars_valid = 1'b0;
+assign memory_bus_upload.addr       = '0;
+assign memory_bus_upload.data       = '0;
+assign memory_bus_upload.rnw        = 1'b0;
+assign memory_bus_upload.ram_cs     = 1'b0;
+assign memory_bus_upload.sram_cs    = 1'b0;
+`endif
 
 // Result of each configuration run for the HPS (DDR3 at MSX::DDR3_INFO). Developer build only
 // (MSX.qsf: MSX_CFG_REPORT); without it the captures in memory_upload are unused and removed.

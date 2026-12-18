@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Replaces vendor rtl/memory_upload.sv (stays vendored unchanged, not compiled: only the benches and MSX_UPSTREAM_LOADER build it)
 // msx_loader: the tables of the machine, written by the app (docs/specs/msx-architecture.md 6.5.3 R1, 9.5). It replaces MSX_MiSTer's memory_upload (vendor/msx_mister/rtl/memory_upload.sv,
 // GPL-3.0-or-later, Copyright (c) 2023-2026 Molekula), which stays vendored unchanged and is built only behind MSX_UPSTREAM_LOADER. memory_upload walked the machine pack, the firmware pack and
 // vampier.db in DDR3 at load time and held the result in these tables; the app (app/lib/msxload.cc) does that walk now and writes the result through the loader page. This file holds the
