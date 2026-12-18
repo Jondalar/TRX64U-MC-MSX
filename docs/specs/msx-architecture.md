@@ -8,14 +8,15 @@ ranges, option G, the two-step path. **Re-planned 2026-12-18 for option B** (dec
 6.5.4, 7, 8, 9 (new: packages, order, two bitstreams), 12. Revised the same day after the review `docs/reviews/plan-b-review.md`
 (dispositions in section 10): the register map and the loader's contract (9.5), 2.1, 3.2-3.5, 4.5, 7, 8 (one question due now), 9;
 and after its fix check (F1-F6: section 10): the status word's handshake, RAWKEY and the USB keyboard by `[rawkeys]`, STATUS b3, worktrees
-and the shared files (9.3), section 12 with the searches behind each request.
+and the shared files (9.3), section 12 with the searches behind each request. **Re-planned 2026-12-18 for whole design first** (Alex;
+fpga-gateware skill §1a): 0, 3.4, 3.6, 6.1, 7, 8, 9 (9.1 milestone 1 and the turns, 9.3 who writes what).
 **Evidence:** file:line of code read. Upstream paths are MSX_MiSTer `0aac8a51d36db9fb8ea3cf8cafa68131946982bb` (`rtl/...`, `tools/...`,
 `MSX.sv` at its root), host paths this fork's (`blocks/host/...`, `tools/...`, `ci/...`), SDK paths the pinned 0.6.6 (`sdk.pin`, `source_commit`
 `5e6bd9df`; `.sdk/trx64-sdk-0.6.6/...`). The sections cited from 0.6.5 (4.14.8, 4.15.7, 4.15.11, 4.15.15) read the same in 0.6.6.
 The step-1 Vivado entry `bit-msx-47b268e228b57685` (`reports.tar.gz`) was read for the measured baseline. Comments are not evidence;
 section 11 lists those found wrong.
 
-## 0. The five choices that shape everything
+## 0. The six choices that shape everything
 
 1. **The boundary is `msx_system`** (`rtl/msx_system.sv:21`), held by a SystemVerilog shell `rtl/msx_top.sv` under `layer2_msx.v`.
    Upstream files are vendored unchanged; what we change are patched copies with a `.diff` each (1.3; each carries its modification
@@ -34,6 +35,9 @@ section 11 lists those found wrong.
 5. **Two bitstreams, decided 2026-12-18 (option B, section 8):** MSX1 (131 machines, core `msx`) and MSX2/2+ (121, core `msx2`: both
    FDCs, one OPLL), two core ids of this fork (9.4). Nothing fits as upstream wrote it (6.5.1); with the no-loss levers, R1-R4 and N6,
    MSX2/2+ lies at -0.7k [-1.6k..+0.3k] LUT against the 87 % line at the middle of the range, MSX1 at -4.1k (6.1).
+6. **Whole design first (Alex, 2026-12-18):** milestone 1 is the first full build of both bitstreams with every block of B in it, pushed
+   early; each Vivado turn then fixes every cause its reports name in one push. One integrator owns the top and the shared files, the
+   whole machine is simulated beside the builds, and reviews look at each turn, not at each block (9.1, 9.3).
 
 ---
 
@@ -365,8 +369,9 @@ port; neither is built.)
 
 ### 3.4 Cache and DDR2 hub
 
-The first picture runs on WP3b's uncached bridge; the cache is WP7. The app writes system memory itself (R1's ROM bytes, R2's images,
-P14's state) only while the machine is held, so the cache has an invalidate and STATUS b7 "no machine write in flight" (9.5).
+The cache is in milestone 1 (9.1); its bypass (CTRL b3, 9.5) is the uncached path on the board without a new build. The app writes
+system memory itself (R1's ROM bytes, R2's images, P14's state) only while the machine is held, so the cache has an invalidate and
+STATUS b7 "no machine write in flight" (9.5).
 
 - **Cache** (`msx_mem.v`, `msx_free`): 16 KiB, 2-way, 16-byte lines (one `c_*` word), 512 sets, LRU bit; data 512 x 256 (4 RAMB36), tags
   0.5 tile. Write-through, no allocate on a write miss, update on a hit; an invalidate the app triggers after it wrote system memory.
@@ -404,9 +409,10 @@ accepted and `:380` steps on `ready && ~rd`; the tape uses the same `ready` (`ms
 
 ### 3.6 Benches
 
-- `cores/msx/sim/ddr/` (WP3b): adapter + `ddram.sv` + hub against the latency model; control: `ready` of the adapter path delayed one clock
-  makes a sequential read return a stale byte and must fail.
-- **S4** `cores/msx/sim/mem/` (WP7): the machine with cache, hub, adapter against an ideal model and the DDR2 model (293-693 ns random;
+Both run in the whole-machine bench (`cores/msx/sim/machine/`, 9.3); `sim/ddr/` and `sim/mem/` are not built.
+- The adapter path (WP3b): a tape read through adapter + `ddram.sv` + hub against the latency model; control: `ready` of the adapter path
+  delayed one clock makes a sequential read return a stale byte and must fail.
+- **S4** (WP7): the machine with cache, hub, adapter against the first mode's ideal memory and the DDR2 model (293-693 ns random;
   T142/GameBoy, not a board figure). C-BIOS MSX1 and MSX2 to their logo, our Z80 test program. Compared at equal machine frame numbers:
   system memory, VRAM, frame hashes, CPU registers. Pass: identical; held share reported. Controls that must fail: a dropped write-through;
   a writer strobe on `msx_free` without the advance rule; `ext_wait` instead of the pacer; a merge across two lines in the write queue.
@@ -594,11 +600,11 @@ part of B. Figures in k LUT against the 87 % line, low / middle [the rewrites' o
   the 80 % line +0.2 / +1.7 / +3.2. Whole tiles 42, against 47 certain with N6 and 43 without (6.5.3).
 - **MSX1** with R1-R3: -5.5 / -4.1 / -2.7, below the 80 % line at the middle (-1.7); without N6 -4.5 / -3.1 / -1.7. B gives it R4's WD
   face too (one disk path in both bitstreams), worth 0.7k-1.1k more (estimate, 6.5.3). 28 tiles.
-- **First picture** (WP-M1: MSX1 as a dev build with the JTAG debug master, R1 and R3, the uncached bridge of WP3b instead of the
-  cache): "A, R1" as a dev build (-2.2 / -0.8 / +0.7, 6.5.4 "Debugging after N6") with R3 (-0.45k), -2.7 / -1.3 / +0.3, less the
-  cache (0.3k-0.55k). If its flat build does not route, the first picture waits for WP-R2 or WP-R4a, not for a lossy lever.
-- **Open, asked only when a measurement needs them** (section 8): N6 and then L3 and L1, all at WP-F2, the first flat build of MSX2/2+
-  with R1-R4. None of them changes a package: N6 and L3 are `core.toml` values, L1 a define.
+- **First picture** (`msx`, turn 1 of milestone 1, 9.1): the whole MSX1 design as a dev build with the JTAG debug master, R1-R3,
+  R4a's WD face and the cache: -4.5 / -3.1 / -1.7 (MSX1 without N6, above), the WD face's 0.7k-1.1k not counted. If it does not route,
+  the turn's reports name where it pinches; no lossy lever.
+- **Open, asked only when a measurement needs them** (section 8): N6 and then L3 and L1, all with `msx2`'s first measured turn (WP-F2, 9.1),
+  the first flat build of MSX2/2+ with R1-R4. None of them changes a block: N6 and L3 are `core.toml` values, L1 a define.
 
 The measured basis, as before the decision:
 
@@ -1045,7 +1051,7 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 
 | # | Risk | Resolved by |
 |---|---|---|
-| 1 | **Fit (measured, 6.5; B decided):** MSX2/2+ with R1-R4 lies at -0.7k [-1.6k..+0.3k] against the 87 % line at the middle and +0.9k at the high end, above the 80 % line everywhere (+0.2k / +1.7k / +3.2k). R1-R4 have no code yet; single estimates of this design missed by a factor of 2-3 (N1, L5, N6). MSX1 is not at risk (-4.1k at the middle) | each rewrite measured by its own OOC variant when its package ends (9.2), so the figure is known before WP-F2; WP-F2's flat build on a branch; N6, then L3 and L1, asked only with that measurement (8) |
+| 1 | **Fit (measured, 6.5; B decided):** MSX2/2+ with R1-R4 lies at -0.7k [-1.6k..+0.3k] against the 87 % line at the middle and +0.9k at the high end, above the 80 % line everywhere (+0.2k / +1.7k / +3.2k). R1-R4 have no code yet; single estimates of this design missed by a factor of 2-3 (N1, L5, N6). MSX1 is not at risk (-4.1k at the middle) | milestone 1's flat builds (9.1): each rewrite's LUT from the per-hierarchy report of its first turn; `msx2` on branch `m1`; N6, then L3 and L1, asked only with that measurement (8) |
 | 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy. **Found by Vivado in WP2:** `package FDC` collides with the unisim primitive (Synth 8-11475), a package may not name `$unit` (Synth 8-10854), a bare `output` driven in an `always` block is refused (five copies). **Open, not closed by synthesis:** 47 Synth 8-7137 warnings ("set and reset with same priority") in vendored files: `VDP/` (vdp_register 7, vdp_sprite 7, vdp_ssg 3, vdp_text12, vdp_command), `VDP18/vdp18_col_mux` 3, the FDC (seekcont 4, fmdem/mfmdem 2 each, ...), jt49 (3). Example `vdp_register.sv:463` loads `FF_SPVDPS0RESETREQ <= ~SPVDPS0RESETACK` in the asynchronous reset branch (not a constant: a flip-flop with PRE and CLR driven by logic); it can differ from Quartus only while reset is active, and the Verilator bench runs the source, not the netlist. A board fault in the VDP sprite collision, the FDC seek or the PSG envelope looks here first |
 | 3 | **Saves by the app (R2; the NV protocol and save window of 4.5 are not built):** the app reads system memory behind a write-through cache whose queue may still hold writes; the device RAMs run on the gated clock, so with the gate shut they cannot be read (3.3); a dirty image is found by comparison; the file formats must stay those of `nvram.sv` | WP7's invalidate and STATUS b7; the reserved gate term `dev_win` and WP-R2's choice of (a) window or (b) port B (4.5); WP-R2's bench: byte-equal images against the vendored `nvram`, a control that reads before the queue is empty and must fail; S6/S12/S15 on the board |
 | 4 | Block RAM: measured 59 RAMB36 + 33 RAMB18 with host and shell = at least 76 tiles of 75 (2.4); MSX2/2+ 49 tiles against 43 certain (6.5.1); with N3 47, against 47 certain with N6 (no tile spare) | under B: `N_OPLL = 1` (L2), N3 as the rtl attribute (WP5), R2-R4 take `pc_rom`, `chr_ram`, `kbd_ram`, `nvram`'s buffer and the track buffer: 42 tiles against 43 certain without N6, 47 with it (6.5.3); MSX1 28 |
@@ -1057,7 +1063,7 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 | 10 | Pack drift from `createComp.py` | S5 |
 | 11 | P14 touches ~40 vendored modules and our own (R3's matrix, R4's faces) | patched copies with diffs, one XL package last; N1 takes away the CPU registers' all-pairs read (P14 reads them through the RAMs' read ports while the CPU is stopped); under B the app reads and writes system memory directly (no copy engine) and the device RAMs through R2's path (4.5); R3's matrix needs no port: its writers are the app's events and the base's USB events, and a savestate is taken from the menu, where the base has released every USB key (`rawkeys.cc:272-281`) and ignores keys held across the close (`:284-303`), so the app's copy of its own keys is the whole state; R4's faces get a state port from the start if Q-P14 keeps P14 (section 8, due now). The LUT of P14's state ports is in no fit figure of 6.5 |
 | 12 | Audio pitch and RTC drift under stalls | held share < 1 % expected; RTC set from the wall clock |
-| 13 | **Host timing at a fuller part:** the published flat build (`timing.rpt` of `bit-msx-a52f6a4a052852f6`) has `cpu_mmcm` (100 MHz) at WNS +0.084 ns with 40.6 % LUT, `pix_mmcm` +0.532 ns. Every option's largest bitstream ends at 82-90 % of the part at the middle (6.5.4); the only precedent at 87 % closed with +0.039 ns. The MSX clock (21.477 MHz, 46.6 ns) is not the issue | the flat build per bitstream (WP-M1, WP-F2: S3, WNS >= 0); if the 100 MHz domain fails, a floorplan for it or host changes asked of MultiCore (12), not LUT levers. With N6 the release build cannot be inspected over JTAG (6.5.4) |
+| 13 | **Host timing at a fuller part:** the published flat build (`timing.rpt` of `bit-msx-a52f6a4a052852f6`) has `cpu_mmcm` (100 MHz) at WNS +0.084 ns with 40.6 % LUT, `pix_mmcm` +0.532 ns. Every option's largest bitstream ends at 82-90 % of the part at the middle (6.5.4); the only precedent at 87 % closed with +0.039 ns. The MSX clock (21.477 MHz, 46.6 ns) is not the issue | the flat build per bitstream (milestone 1, 9.1: S3, WNS >= 0); if the 100 MHz domain fails, a floorplan for it or host changes asked of MultiCore (12), not LUT levers. With N6 the release build cannot be inspected over JTAG (6.5.4) |
 | 14 | **The rewrites must reproduce upstream:** the loader's behaviour (firmware switch, reload, eject, cartridge configuration, flash areas, error codes), the save images, the key matrix, the disk ROMs' status polling and DRQ/INT timing. Upstream fixes to the replaced modules no longer flow in (the pack format pinned at `0aac8a5`) | an equivalence bench per rewrite with the vendored module as the reference and controls (WP-R1 to WP-R4b); S15 with the Philips and Panasonic disk ROMs on the board |
 | 15 | **A pre-release needs every core green:** the matrix builds both lanes and the pre-release of each core follows a green matrix (`docs/upstream/releases.md`), so a red `msx2` stops `msx`'s pre-release too | `msx2` enters `trx64.toml` `[fork] cores` on `main` only with WP-F2's green flat build. `cores/msx2/` itself lives on `main` from WP-V on, outside `[fork] cores` (as `cores/example/` does today; `ci/dispatch.py:48` and `ci/lint.sh:48` read only the listed cores), kept in step by `--check`; only the `trx64.toml` line goes on a branch for builder runs (the builder builds a maintainer push on any branch: trust rule a, `pull/trust.py`; `pipeline.yml` runs on every branch) |
 
@@ -1077,18 +1083,16 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
    command with "no data"; under B N4 TC and N5 are rules of R4's TC face, 6.1). L2 (one OPLL in MSX2/2+) is part of B. G first is not
    required. Two bitstreams reach the user as two cores in the host menu, the only way the SDK has today (9.4).
 
-**Due now** (the plan-b review, I8: the packages it shapes can start now). One question for Alex. (Q-USB is gone: the USB keyboard
+**Due now** (milestone 1 builds every block at once, 9.1). One question for Alex. (Q-USB is gone: the USB keyboard
 reaches a core already, fix check F2, risk 6.)
 
 - **Q-P14: are savestates part of the MSX cores?** *What:* save the running machine at any moment and continue it later, as a file
-  (WP19, the largest package, last). *Why now:* packages that start now and soon are built differently with it. With savestates, the
-  disk controller faces (WP-R4a, WP-R4b) get a port to read and restore their state from the start, and the save path for the machine's
-  small memories (WP-R2) must take savestates into account; the keyboard (WP-R3) does not wait: a savestate is taken from the menu, where
-  every USB key is up, so the app's copy of its own keys is the keyboard's whole state either way. Savestates also cost FPGA space that
-  no fit figure contains yet: about 40 upstream modules need such a port, and MSX2/2+ at the middle estimate is 0.7k LUT under the 87 %
-  ceiling only with N6, and 1.7k over the 80 % line below which routing is expected (6.1). *Options:* (1) yes, last: the state ports are built in as the packages pass, and
-  WP19 comes after everything else; if MSX2/2+ then does not fit with them, that is asked again with the measured figure. (2) no: WP19
-  goes, nothing built is wasted, the faces stay smaller. I recommend (1).
+  (WP19). *Why now:* milestone 1 builds every block at once (9.1). With savestates about 40 upstream modules and R4's faces get a port
+  to read and restore their state, block 11 of milestone 1, so its FPGA space shows in the first build; no fit figure contains it yet
+  (MSX2/2+ at the middle estimate is 0.7k LUT under the 87 % ceiling only with N6, and 1.7k over the 80 % line below which routing is
+  expected, 6.1). The keyboard needs no port either way: a savestate is taken from the menu, where every USB key is up. The app's save
+  and load come after the first picture. *Options:* (1) yes: the ports are built in milestone 1; if MSX2/2+ then does not fit with them,
+  that is asked again with the measured figure. (2) no: block 11 and WP19 go, the faces stay smaller. I recommend (1).
 
 **Open, one question at a time, each by the point named** (earlier is fine; section 9 is planned so that no answer causes rework):
 4. **Notices with the bitstream entries** (the rest of the old decision 2). Alex: every release carries GitHub's source archive of its
@@ -1096,7 +1100,7 @@ reaches a core already, fix check F2, risk 6.)
    (`pull/publish.py:208`, `target_commitish` = the default branch, `:325-327`), and on the other hosts by `ci/bits.py` through
    `ci/ghrel.py:166-167` (the built commit in its own repository, else the default branch); so on our builder host the tag points at `main`
    at upload time, not at the built commit, and its archive may show a later tree. And the core-example request for a `notices` list (12).
-   **By WP-M1's push**, the first flat design with TV80a and the VDPs inside (WP3a keeps `msx_top` out of the flat flow).
+   **By push 1 of milestone 1** (9.1), the first flat design with TV80a and the VDPs inside.
 5. **Savestates (P14) in scope:** Q-P14 above (was "by WP-R4a"; due now).
 6. **The core switch request to MultiCore** (12; was decision 4): a call from one core's app that starts the other MSX core with the
    chosen machine. Until it exists both apps list all 252 machines and point to the other core (9.4); with it the same entry calls the
@@ -1106,10 +1110,10 @@ reaches a core already, fix check F2, risk 6.)
    (4.1); the review proposes refusing that cartridge type and naming the file. It is the app's policy above R1 (R1 reproduces
    `memory_upload` either way). **By WP11.**
 8. **N6, the JTAG debug master off in release builds.** Every fit figure of 6.5 assumes it; MSX1 fits without it (6.1); dev builds
-   keep it either way (6.5.4 "Debugging after N6"). **At WP-F2**, with its measured flat build of MSX2/2+, before any lossy lever. A
+   keep it either way (6.5.4 "Debugging after N6"). **With `msx2`'s first measured turn** (WP-F2, 9.1), before any lossy lever. A
    `core.toml` value (`features = "none"`).
 9. **The lossy levers at the high end: L3 (`NO_NET`: no wired network while an MSX core runs), then L1 (`N_SCC = 1`: no two SCC-class
-   cartridges sounding at once).** **Only if WP-F2's flat build with N6 does not route or misses timing**, one at a time, L3 first. A
+   cartridges sounding at once).** **Only if `msx2`'s flat build with N6 does not route or misses timing**, one at a time, L3 first. A
    `defs` value and a define.
 
 Outward requests that need Alex's OK (12), not design decisions: the licence of
@@ -1117,123 +1121,143 @@ Outward requests that need Alex's OK (12), not design decisions: the licence of
 
 Decided here (technical defaults): cartridge images up to 8 MiB a slot; a ROM found by name with a differing SHA1 is used and marked; cache
 16 KiB 2-way; frame buffer 576 x 576; "Autosave SRAM" on by default; save names of 4.5; R800 paths and `eseRam` removed; the no-loss levers
-of 6.1 (N1 in its fixed form); benches local under `nice -n 15` with timeouts. Under B: system memory at `0x02000000` (3.2); R4's WD face
+of 6.1 (N1 in its fixed form); local runs under the load rule of 9.3, with timeouts. Under B: system memory at `0x02000000` (3.2); R4's WD face
 in both bitstreams (one disk path); `cores/msx/` builds MSX1 and is the only folder edited, `cores/msx2/` is generated and lives on
-`main` outside `[fork] cores` until WP-F2 (9.4); both apps list all 252 machines; the first picture on the uncached bridge. After the
+`main` outside `[fork] cores` until WP-F2 (9.4); both apps list all 252 machines; the cache in milestone 1 with a bypass (CTRL b3). After the
 plan-b review: the register map of 9.5 (loader page, load hold CTRL b2, STATUS bits, status word with commit, KEY event); R1 enters the
 `rtl` list at WP-R1's end, the vendored loader stays for the benches behind `MSX_UPSTREAM_LOADER`; R1's memory limit is the hole below
 the hand-over page; the gate term `dev_win` reserved for WP-R2; R3's matrix without a read port (savestates from the menu, every USB key up); the USB keyboard by `[rawkeys]`; `msx2`'s own ID "MSX2".
 
 ---
 
-## 9. Work breakdown (option B, re-planned 2026-12-18)
+## 9. Work breakdown (option B, whole design first: re-planned 2026-12-18)
 
-Done: step 1 (fork path), WP1 (vendor), WP2 (trim, RAMs, shell), WP4 (measurement: variants, lever run, host switches), WP8 (machine
-table and pack writer). S = one agent session, M = one to two, L = two to four, XL = more. Every package ends with `ci/lint.sh core:msx`
-(and `core:msx2` once it exists) green, `msx.md` progress updated, own paths committed (context rule: past ~250k tokens finish, commit,
-hand over). A package of a function is done when the function works on the board (WP-M1, WP-F2, WP20), not when its bench is green.
+**Method (Alex, 2026-12-18; fpga-gateware skill §1a).** No path of small packages to a picture: milestone 1 is the **first full build of
+both bitstreams**, every gateware block of B in it and wired to the top, pushed early; from then on each Vivado turn fixes every cause its
+reports name, in one push. The whole machine is simulated beside it (9.3). On main: step 1, WP1, WP2, WP4, WP8, WP6's first mode, WP5's
+levers (N1 fixed, N2, N3, N4 WD in `core.toml`). The packages of 9.2 stay as block descriptions; **WP-M1 and WP-F2 now name turn 1 of `msx`
+and of `msx2`**, and "WP-M1's push" elsewhere in this document is push 1.
 
-### 9.1 What B does to the packages of the earlier plan
+### 9.1 Milestone 1: the blocks, push 1, the turns, the board
 
-| Before B | Under B |
-|---|---|
-| WP3a | stays without the EXT port, the save window FSM, the STATUS bits `nv_busy`/`nv_dirty`, the `info` latch and menumask (R1 and R2: the app knows them); gains B's register map (9.5: loader page, load hold, status word, KEY, VARIANT, STATUS b1 as an acknowledge, reserved offsets); keeps `msx_top` out of the flat flow until WP-M1 |
-| WP3b | stays, on B's DDR2 map (3.2); the staging adapter serves the tape only (3.5); no P14 copy engine |
-| WP3c | writer, audio, input; the sector service goes to WP-R4a (no `blockDevMux` path is built) |
-| WP4 | done |
-| WP5 | the no-loss levers N1 (fixed), N2, N3, N4 WD; N7 goes to WP-M1 (it patches `msx_system.sv` after R1); N4 TC and N5 become rules of WP-R4b's face (R4 replaces the TC chain); the fit half becomes WP-M1 (MSX1) and WP-F2 (MSX2/2+) |
-| WP6 | stays; the vendored loader on WP8's packs first, R1's tables when WP-R1 lands, S2 in both (one tree: the vendored loader behind `MSX_UPSTREAM_LOADER`, 9.5) |
-| WP7 | without ch3 (R2); gains the invalidate (R1 wrote behind the cache) and STATUS "write queue empty" (R2, P14) |
-| WP9 | split: WP9a (what the first picture needs), WP9b (ROM scan, SHA1 index, the other core's `roms/`, `--files-old`); the load sequence is WP-R1's |
-| WP10 | **gone** into WP-R2 |
-| WP11 | stays, on R1 (CRC search in the app), R2 (saves), R4a (the FDC cartridge VY0010 on the WD face) |
-| WP12 | **gone** into WP-R4a (sector buffer, `.DSK` service, `mkdsk.py`, S7) and WP-R4b (TC) |
-| WP16 | the keyboard goes to WP-R3; joysticks, pad, mouse stay |
-| WP17 | RTC RAM saved by R2; the wall clock stays |
-| WP19 | no copy engine (the app reaches system memory, 3.2); CPU registers through N1's RAMs (both sets written on a restore); device RAMs through R2's path (4.5); R1's tables re-written by the app; R3's matrix saved from the app's copy and restored by key events; R4's faces with state ports (Q-P14) |
-| WP-R1 to WP-R4 | built; R4 split into WP-R4a (buffer, service, WD face, both bitstreams) and WP-R4b (TC face) |
-| new | WP-M1 (first picture), WP-V (second core id), WP-F2 (MSX2/2+ on the board) |
+Paths under `cores/msx/`. Searched for every "to write" (2026-12-18): none of these files exists on any ref of this repository (`git ls-tree -r`
+over `git for-each-ref`) or in the worktrees; the MultiCore files named are where to start, not code to take unread.
 
-### 9.2 The packages
+| # | Block (packages of 9.2) | Own paths | Source | Writer | In milestone 1 |
+|---|---|---|---|---|---|
+| 1 | Clock, gate, register map, top (WP3a) | `layer2_msx.v`, `rtl/msx_clk.v`, `rtl/msx_regs.v`, `msx.xdc` | branch `wp3a`, lands first | WP3a coder, then the integrator | complete; `MSX_V_MEASURE` out, `msx_top` in; each reserved range of 9.5 forwarded to the block that owns it, as page 1 is; the RTC vector (WP17) |
+| 2 | Machine: shell, trim, levers, MSX1 set (WP2, WP5, N7) | `rtl/msx_top.sv`, `rtl/msx_package.sv`, the copies in `rtl/patched/` on main, `rtl/stub/` | main; `rtl/stub/msx1/` (from `measure/stub/`), `rtl/stub/msx2/dev_tms.sv` and N7 to write (S) | integrator | complete |
+| 3 | Loader R1 (WP-R1) | `rtl/own/msx_loader.sv` | branch `wp-r1` (RTL written, bench in work) | R1 coder | complete |
+| 4 | Keyboard R3 (WP-R3) | `rtl/own/keyboard.sv` | branch `wp-r3`, done | R3 coder | complete |
+| 5 | Memory: hub, cache, tape adapter (WP3b + WP7, one block) | `rtl/msx_ddr.v`, `rtl/msx_mem.v`, `rtl/msx_avl.sv` | to write; start from MultiCore `cores/snes/trx/snes_mem.v`, `snes_cch.v` (line caches, write queue, the `ui_clk` engine) | coder M | complete datapath: 16 KiB 2-way, queue with combining, ch2, invalidate, STATUS b7, `stall` into the gate, the CTRL b3 bypass (9.5: every access misses, the uncached path); TAPE registers; statistics first-cut |
+| 6 | Picture, sound, input (WP3c; RTL of WP14-WP16) | `rtl/msx_fbw.v`, `rtl/msx_audio.v`, `rtl/msx_input.v` | to write; from `rtl/msx_pixw.v` (main) and MultiCore `cores/coleco/rtl/trx/coleco_pixw.v` (TMS9918), `cores/snes/trx/snes_audio.v` | coder V | the writer complete at 576 x 576 on `e_*`; interlace, PAL/NTSC, the decimator, mouse modes first-cut; MOUSE registers |
+| 7 | Device RAMs R2 (WP-R2) | `rtl/own/msx_devram.sv`, form (b)'s device copies | to write | coder R2 | form (a) or (b) chosen first (4.5), the path complete; `nvram`, `nvram_hps` out; NV registers |
+| 8 | Sector buffer, WD face R4a (WP-R4a) | `rtl/own/msx_secbuf.sv`, `rtl/own/msx_wdface.sv` | to write; weigh MultiCore `cores/cpc/trx/cpc_fdc.v` first (the sector service from DDR2 behind MiSTer's `sd_*`, T92, T233) | coder R4a | every command, both drives, every `model` style; WD2793, `fdd`, `blockDevMux` out; command timing first-cut; DISK registers; both bitstreams |
+| 9 | TC face R4b (WP-R4b), `msx2` only | `rtl/own/msx_tcface.sv` | to write; weigh MultiCore `cores/cpc/rtl/u765/u765.sv` (GPL-2.0+) first | coder R4b | every command with its three phases, N4 TC, N5; the TC chain out; timing first-cut |
+| 10 | Second core id (WP-V) | `app/tools/make_variant.py`, `cores/msx2/**` | to write | coder G | complete: `msx2` cannot build without it |
+| 11 | State ports (WP19) | new patched copies of ~40 modules (one another block changes: through the integrator) | only if Q-P14 is yes (8) | coder S | every module with state has its port; the restore sequence first-cut |
+
+**Complete, or the reports mean nothing:** everything that holds block RAM (VRAM with N7, cache data and tags, the writer's lines, the
+sector buffer, R2's RAMs); every clock and crossing with its constraint (`msx_free`, the BUFGCE, `ui_clk`, `cpu_clk`); the paths at the edge
+(tag compare -> `run` -> CE, 3.3; R1's asynchronous table reads in the slot path, 9.5; `c_*`, `e_*`); the datapath of each rewrite at full
+width, since their LUT is the open range of 6.1. **First-cut allowed:** timing of commands, error corners, statistics, modes beyond the
+first picture. **Never:** a block of the bitstream left out, put behind a define, or replaced by a stub with constant outputs (the idle
+stubs of devices outside a bitstream's set, 9.4, are not that): Vivado sweeps the logic behind such a stub (L5's showed 1,567 LUT where ~600
+were meant, 6.5.2).
+
+**Push 1** when every block of a bitstream has its cut and `sim/lint.sh` elaborates the integrated top; `msx` does not wait for the TC face.
+Expected two coder sessions in parallel after WP3a lands (the memory block and the TC face are the longest cuts). On branch `m1` with
+`trx64.toml` `[fork] cores = ["msx", "msx2"]`; `main` takes it once `msx` is green, `msx2` in `[fork] cores` only with its own green build
+(risk 15). Decision 4 is due by push 1.
+
+**Turns.** After each run the integrator reads the reports (utilization per hierarchy, failing paths to their cells, congestion, DRC,
+methodology and CDC), writes every cause with its file and owner into `msx.md`, the owners fix in their paths, and the next push carries
+every fix at once (skill §1a.3; read first, no lotto, skill §1). `build.tcl`'s OOC variant loop and host-switch passes are off for turns
+(they measured before a flat design existed); a lever question turns them on for one run. Decisions 8 and 9 are asked with `msx2`'s measured
+turn.
+
+**The board.** The first picture is `msx` at its first turn with WNS >= 0, **expected turn 1** (MSX1 as a dev build: -3.1k at the middle
+[-4.5..-1.7], 6.1, the WD face's saving not counted). Its app (9.3) is written in parallel and lies outside the key (`app/`, 9.4), so it
+never costs a turn. Alex then tests: C-BIOS MSX1 (EU, JP, BR) to its logo on HDMI; an MSX1 from his own ROMs (found by name, 4.4) to BASIC,
+typing on the C64 keys and a USB keyboard, the PSG. `msx2` at its first turn with WNS >= 0 (at the middle -0.7k with N6, +0.3k without, both
+above the 80 % line, so likely after decision 8, perhaps 9): C-BIOS MSX2 and MSX2+ to their logos, his own ROMs. Disk, tape, saves,
+cartridges and the menu have their gateware from turn 1; each goes to the board when its app part lands, and a fault found there is a cause
+for the next turn.
+
+### 9.2 The blocks, package by package
 
 Paths under `cores/msx/` unless named. Every own module of R1-R4 lives in `rtl/own/` with its own header (6.5.3 "The vendored pristine
-rule"); `make_notice.py` is extended to list each in `NOTICE` as "replaced by" (part of the package that adds the file).
+rule"); `make_notice.py` lists each in `NOTICE` as "replaced by". The order is 9.1's, not a column. What a row changes in a file of the
+integrator's (`core.toml`, `measure/`, `msx_top.sv`, `msx_system.sv`, `sim/lint.sh`, the licence files, ...) the integrator changes, and
+what a row proves in `sim/ddr/` or `sim/mem/` is proven in the whole-machine bench (9.3). S = one agent session, M = one to two, L = two
+to four, XL = more. A block is done when its function works on the board (WP-M1, WP-F2, WP20), not when its bench is green.
 
-| # | Package | Depends on | Outputs | Proven by | Size |
-|---|---|---|---|---|---|
-| WP3a | Clock, gate, registers, layer2 | WP2 | The register map of 9.5, built: `rtl/msx_regs.v` (every offset of page 0 that 9.5 gives WP3a; page 1 forwarded as the loader bus, write only; reserved offsets read 0), `rtl/msx_clk.v` (MMCM, BUFGCE, `run` of 3.3 with `dev_win` tied 0, the halt acknowledge, the load counter, the crossings of CTRL, KEY and the status word into `msx_clk`, the `msx_free` frequency counter that keeps the MMCM loaded until WP-M1), `layer2_msx.v` (the `msx_top` instance and the bundle of 9.5, `msx_top` out of the flat flow behind `MSX_V_MEASURE` until WP-M1), `rtl/msx_top.sv` (the bundle's ports only, unconnected inside: WP-R1 connects them), `rtl/msx_jrd.v`, `msx.xdc` (the `msx_free` group asynchronous; the loader bus named as quasi-static), `app/gateware.toml` (every block WP3a builds, the loader page and RAWKEY as blocks of their own), `core.toml` (`rtl/msx_clk.v`; `defs` `MSX_V_MEASURE`), `build.tcl` (F3: `:194` appends the host switch's defines to `TRX_DEFS` instead of replacing them, so the three host-switch passes keep `MSX_V_MEASURE`; a fourth pass with `NO_C64VIDEO`, option F), `sim/l2/l2.sh` (passes `core.toml`'s `defs` as `-D`) | `layer2_ports.py check msx`; `sim/l2/l2.sh` with controls: the halt rule; STATUS b1 (3.3, both cases and its control); the gate open under halt only with CTRL b0 or b2; a loader-bus write outside the load hold is not forwarded; two status-word commits while the gate is shut, the second word arrives (control: a bare toggle loses it); STATUS b3 only after 4,096 advanced clocks of the load hold (control: 2,047 leaves it 0) and falls only after advanced clocks with the hold low; 9 RAWKEY writes with the gate shut, b0 falls at 9 and all arrive in order when it opens; the frequency counter reads 21,477,27x | M |
-| WP3b | DDR2 hub, uncached bridge, tape adapter | WP3a | `rtl/msx_ddr.v` (hub on `c_*`: bridge or cache, adapter, sector buffer; combining, `c_en` gap), `rtl/msx_mem.v` (uncached bridge to `0x02000000 + sysaddr`), `rtl/msx_avl.sv` (tape only; index-5 size and strobe), `sim/ddr/` | `sim/ddr`: order, combining, the map of 3.2, a tape read; control: `ready` one clock late fails | M |
-| WP3c | Writer, audio, input | WP3a | `rtl/msx_fbw.v` (576 x 576 RGB565, TMS doubling), `rtl/msx_audio.v`, `rtl/msx_input.v` (joysticks, mouse), `app/desc.toml` `[video]`; in shared files: `GEOM_LINES`/`PIX_W` in `rtl/msx_regs.v` (WP3a's file) and `W`/`H` in `app/lib/msx.cc` (WP9a's file) | `l2.sh` writer checks at 576 x 576; audio silent under halt | M |
-| WP5 | No-loss levers | WP4 | `rtl/patched/` copies with `.diff` and dated first line: `tv80_reg.sv` (N1 fixed: a second RAM32M set for the M1 copy), `msx_cpu.sv` (N2), `IKAOPLL_op.v`, `jt49_exp.v` (N3 attribute, the XDC dropped), `fdc.sv` (N4 WD, until R4a replaces it), the changed `tv80.sv`; `sim/cpu/`; `measure/lever/` (the copies leave it); each lever's OOC variant; `app/tests/test_vendor.cc`: no `measure/` file in the `rtl` list; in its end commit `app/data/NOTICE` (`make_notice.py`), `sim/lint.sh`, `PROVENANCE.md`/`LICENSING.md` (the count of changed copies), `core.toml` `rtl` (the copies for the vendored entries) and `measure/variants.tcl` in step (every lever variant whose dropped entry the copy replaces: `build.tcl:143` turns a variant whose dropped entry is not in `rtl` red) | CPU bench: an OUTI / JR NZ loop ends, INI/IND/OUTI/OUTD flags and repeats against openMSX's `CPUCore`, control with the M1 copy tied to 0 fails; OOC figures against the `_nl` bases | M |
-| WP6 | Machine bench (P2) | WP2, WP8; WP-R1 for its second mode | `sim/machine/` (`msx_top` with ideal memory, Verilator), our Z80 test program and its generator. The first mode builds with `MSX_UPSTREAM_LOADER` now and adds `rtl/patched/memory_upload.sv` and `lib/crc32.sv` to its own list (harmless before WP-R1; its list is `core.toml`'s, `tb_machine.cpp:2`, and WP-R1 takes both files out of that, so WP-R1 never touches `sim/machine/`); the second mode drives the loader bus from `msxload` compiled for the host. From WP-M1 on, the file list is per variant (MSX1 from `core.toml`, MSX2/2+ from the generator's table, I6/I7) | S2: C-BIOS MSX1, MSX2, MSX2+ logo frame hashes (the golden hash from a rendered frame checked once by eye and committed) and the test program's signature, in both modes (equal); the reset contract of 9.5 (Matsushita SRAM all FFh after a load; control: a hold of 2,047 clocks fails); control: one opcode wrong fails | L |
-| WP-R1 | Loader by the app (R1) | WP2, WP8; WP3a's commit to `msx_top.sv` before WP-R1's | The contract of 9.5 ("WP-R1"): `rtl/own/msx_loader.sv` (behind the loader bus: the tables, the live firmware-switch gate, `upload_reset` from the load hold, the tie-offs of every other `memory_upload` output), `rtl/patched/msx_system.sv` + `.diff` (the loader in `memory_upload`'s place, the vendored loader kept behind `MSX_UPSTREAM_LOADER`, the bundle's ports), `rtl/msx_top.sv` (the bundle connected), `core.toml` `rtl` (`rtl/own/msx_loader.sv` in; `rtl/patched/memory_upload.sv`, `lib/crc32.sv` out), `measure/variants.tcl` and `sim/lint.sh` in step (lint also elaborates the `MSX_UPSTREAM_LOADER` list), `app/lib/msxload.{h,cc}` (the tables from the packs, the ROM bytes into system memory by `ddr_write`, the CRC search in `vampier.db` with the menu override, the error codes, the sequence of 4.2 under B; static buffers, 9.5), `app/sdk.toml` (its source), `app/tests/` (host tests), `sim/loader/`, `app/tools/make_notice.py` ("replaced by") | The equivalence bench of 9.5 (per bitstream package, outputs compared, all cases, the controls); R1's figure: the OOC tables of WP-R1's push against the push before it (R1 is in every variant then) | L |
-| WP-R3 | Keys by the app (R3) | WP2, WP8 | `rtl/own/keyboard.sv` (module `keyboard` with the vendored ports, `peripheral/keyboard.sv:23-36`: a 16 x 8 matrix set and cleared by the events on `ps2_key` (the app's KEY events and the base's RAWKEY events through one crossing, 9.5), `pause` toggled by one of them, `upload_memory` unused; so `ppi.sv` and `msx_system.sv` stay as they are. No read port, whatever Q-P14 answers: a savestate is taken from the menu, where every USB key is up, so the app's copy of its own keys is the state), `app/desc.toml` `[rawkeys]` (the USB keyboard by position: HID usage -> row * 8 + column for 128 codes, `mod`, `caps_usage`, as the Amiga core's `desc.toml:459-475`; event mode, no code), `app/lib/msxkbd.{h,cc}` (the meaning of the KEY register's 10 bits and of the RAWKEY codes, the copy of the app's own keys, C64 keys by position per layout, typing by character from the tables of 4.1, kana by the KANA LED in STATUS b5, the options [87:90], [93:94] of 9.5 as app settings), `sim/kbd/`; in its end commit `core.toml` `rtl` (`rtl/own/keyboard.sv` for `peripheral/keyboard.sv`), `measure/variants.tcl` (`msx2_wd_kbd` retired: the entry it drops is gone) with `measure/stub/keyboard.sv` (lint step 6 turns an unused stub red, `sim/lint.sh:180`), `app/desc.toml`, `app/sdk.toml`, `app/tools/make_notice.py`; R3's figure from the OOC tables of its push | Equivalence: vendored `keyboard.sv` fed PS/2 events against ours fed the app's events: the same matrix for every key of both layouts and every character of every table; the `[rawkeys]` table: every HID usage of a full USB keyboard lands on its MSX position (host test); control: one table entry changed fails | M |
-| WP9a | App core for the first picture | WP-R1 (app part), WP3a, WP8 | `app/lib/msx.cc` (hooks, F5 list of all 252 with the split of 9.4, load through `msxload`, errors as messages), ROM lookup by name (4.4), `mkmachines.py` + `machines.inc` (each machine's bitstream), `app/desc.toml`, `app/sdk.toml`, record 8 of 4.3; the status word written at every start with upstream's defaults (MiSTer's status bits start at 0) and committed (9.5) | app host tests: load order, lookup by name, every machine's devices inside its bitstream's set, the answer for the other bitstream's machines (9.4); `core_round` in the emulator | M |
-| WP-M1 | **First picture: C-BIOS MSX1 on the board** | WP3a, WP3b, WP3c, WP5, WP6, WP-R1, WP-R3, WP9a; decision 4 (by its push) | `core.toml` of `msx` as MSX1 (`rtl`, `defs` without `MSX_V_MEASURE`), `rtl/stub/msx1/` (V99, TC8566AF, RTC, S1985, Matsushita, Kanji12, rensha, MSX2 mapper RAM: the idle versions WP4 measured, now built), N7 in `rtl/patched/msx_system.sv`, `layer2_msx.v` with `msx_top` in; `measure/variants.tcl` rewritten for the MSX1 base (`full` is then MSX1; every MSX2/2+ variant drops `rtl/stub/msx1/*` and adds the vendored devices back, so MSX2/2+'s figures for risk 1 and decisions 8 and 9 keep a source until WP-F2), `sim/lint.sh` step 6 in step, the variant-parametric file list of `sim/machine/` (with WP6); pre-release `msx-<sha8>` | S2 with this `rtl` list; S3 on the builder (LUT, tiles, WNS >= 0, the 100 MHz domain); Alex boots C-BIOS MSX1 (EU, JP, BR) to its logo on HDMI, photo in `msx.md`. R3 is on WP-M1's path for fit and because R1 writes no keyboard tables, but C-BIOS has no BASIC, so nothing is typed here: the key path is proven in WP20/S15 with a cartridge that reads keys | M (+ builder, Alex) |
-| WP7 | Cache (P4) | WP-M1, WP6 | `rtl/msx_mem.v` cache (3.4), write queue with combining, ch2 (flash), invalidate (INVAL at `0A6`, 9.5), STATUS b7 "no machine write in flight", statistics; `sim/mem/` | S4 with its four controls; held share on the board | L |
-| WP-R2 | Saves by the app (R2) | WP-R1, WP7, WP9a | `rtl/own/msx_devram.sv` (RTC, S1985, Matsushita RAMs: loaded under the reset hold after STATUS b3 has fallen (4.5), saved in form (a) or (b) of 4.5, chosen in its spec before coding; (a) fills the reserved term `dev_win` of `rtl/msx_clk.v`, (b) adds the patched device copies; the registers at the reserved NV offsets and page 2 of 9.5; `osd_status`, `status[28]`, `status[38]` then mean nothing: the options are the app's), `rtl/patched/msx_system.sv` (`nvram`, `nvram_hps` out), `rtl/msx_top.sv` (`blockDevMux`'s NV side out), `app/lib/msxnv.{h,cc}` (load before the release; save on menu open with "Autosave SRAM", the task "Save SRAM", `media_flush`/`media_pending`; the names of 4.5; flash images of 8 MiB + 1 sector), `sim/nv/` (new), OOC variant | Equivalence: the vendored `nvram` + `nvram_hps` with a scripted Main_MiSTer against the app on the same machine run: byte-equal files for SRAM, RTC, S1985, Matsushita, flash; a load restores the same memory; controls: a dirty image not saved, a read before the queue is empty, a changed byte; app host test of names and triggers | L |
-| WP-R4a | Disk: sector buffer, `.DSK` service, WD279x face (R4) | WP-R1, WP3b, WP9a; Q-P14 | `rtl/own/msx_secbuf.sv` (the buffer of 3.2, the link to the app), `rtl/own/msx_wdface.sv` (registers, commands, status, DRQ/INTRQ in machine clocks; every `model` style of `fdc.sv`, the Philips cartridge VY0010 included), patched `devices.sv`/`msx_system.sv`/`msx_top.sv` (the WD half of `dev_FDC`, `fdd`, `blockDevMux` out), `app/lib/msxdisk.{h,cc}` (Disk A/B, read, write, write-back; before coding it weighs the base's `[sector_media]`, 4.5, against its own `.DSK` service; the DISK offsets can hold either mailbox), `app/tools/mkdsk.py`, `sim/fdc/`, OOC variants; in both bitstreams | Equivalence at register level: vendored WD2793 + `fdd` on a `.DSK` against face + buffer + the app's service model, every command, each style, both drives, timing within a stated tolerance; S7 in `sim/machine/`: C-BIOS with `cbios_disk.rom` boots, reads, writes a `.DSK`, the write-back equal; control | L |
-| WP-R4b | TC8566AF face (R4) | WP-R4a | `rtl/own/msx_tcface.sv` (GPL-3.0-only where derived from the TC code): µPD765 commands, MFM only (an FM command ends after two index holes with IC = 01 and MA: N4 TC), units 0 and 1 (2 and 3 end in a seek error: N5); MSX2/2+ only | Equivalence with the vendored TC chain for MFM commands; the FM and unit-2/3 answers against their rule (a recorded difference to upstream); our Z80 program in `sim/machine/` (read ID, read and write a sector); S15 with a Panasonic ROM on the board | L-XL |
-| WP-V | Second core id `msx2` | WP-M1 | `app/tools/make_variant.py`, `cores/msx2/**` (generated, committed on `main`, outside `[fork] cores`: 9.4), its identity (`msx2`, name "MSX2", `short` `MSX2`; the ID register "MSX2" = `32'h3258534D` in `layer2_msx2.v` where `layer2_msx.v:295` has "MSXC", the same four characters in `desc.toml [core] id` and `gateware.toml [identity] id`: the base refuses to release a core whose ID block differs, `coreapp/src/run.cc:860-868`; the alternative MultiCore's A500/A1200 use, one ID with `id_shared` and `[id_feature]` reading VARIANT (`core-app-guide.md:311,318,431`), is WP-V's to weigh; VARIANT = 2; `desc.toml` name, title, folder, store), its record 8 list; `build.tcl` runs the `full` OOC, the variant loop and the three host-switch passes only where `measure/variants.tcl` exists (`build.tcl:102,135,190` run them unconditionally today), so `msx2`'s builder run is the flat flow alone; the variant table read by `sim/lint.sh` and `sim/machine/` too (nothing elaborates `cores/msx2/` locally otherwise); README, BUILD, PROVENANCE and LICENSING name both cores (`docs/upstream/fork.md`, "A second core") | `make_variant.py --check` from `app/tests/test_vendor.cc` (CI): every file of `cores/msx2/` equals its source or the generator's output, nothing else there; control: a byte changed in the copy fails; `ci/lint.sh core:msx2`, `tools/build_core.sh msx2 --stage-only` | M |
-| WP-F2 | **MSX2/2+ on the board** | WP-V, WP-R1, WP-R2, WP-R3, WP-R4a, WP-R4b, WP7 | the MSX2/2+ variant in the generator (`N_OPLL = 1`, both faces, `rtl/stub/msx2/dev_tms.sv`), `cores/msx2/` regenerated, `trx64.toml` `cores = ["msx", "msx2"]` on a branch for its builder runs, on `main` once its flat build is green (risk 15) | S2 for MSX2 and MSX2+; S3 on the builder; Alex boots C-BIOS MSX2 and MSX2+ on the board. Decisions 8 and 9 asked here with the measured build | M (+ builder, Alex) |
-| WP9b | ROM scan and SHA1 index | WP9a | task "Scan ROM folder", `roms/.sha1index`, "SHA1 differs", the other core's `roms/` (4.4), `--files-old` for record 8 | app host tests (lookup by SHA1, the other folder) | S-M |
-| WP11 | Cartridges (P6) | WP-R1, WP-R2, WP7, WP-R4a; decision 7 | slots A/B, mapper by CRC with the menu override, firmware cartridges (FM-PAC, GM2, SCC, SCC+, MegaSCC, MegaRAM, FDC VY0010), flash images | S6: generated banked ROMs per mapper on the machine bench; ASCII8-SRAM saved only after a change; a flash case; FM-PAC beside a built-in MSX-MUSIC refused with a message (L2) | L |
-| WP13 | Cassette (P8) | WP3b, WP9a | CAS into the cassette area (3.2), size and strobe at the reserved TAPE offsets (9.5), tape controls; the options [9], [40], [42] of 9.5 (the ADC source only if the host's `adc_*` input of `layer2` can carry a cassette signal: WP13 reads it; otherwise that option goes to Alex as a drop) | S8: our `.CAS` with C-BIOS | S-M |
-| WP14 | Picture (P9) | WP-M1 | geometry, interlace, PAL/NTSC, `video_set_system` | S9: TMS screen 2, V9938 screens 5/7/8 hashes | M |
-| WP15 | Sound (P10) | WP3c | decimator, silence under halt | S10: PSG, SCC, OPLL tones | S-M |
-| WP16 | Joysticks, pad, mouse (P11; keys are WP-R3) | WP3c, WP9a | joystick and pad mapping, mouse (the reserved MOUSE offsets, 9.5); before it builds input of its own it weighs the base's `[mouse]` sink (`coreapp/src/mousesink.h`, the USB mouse) and `[pad]` (`pad.h`, USB pads); the options [13], [84:86], [95:96] of 9.5 | S11: joystick and mouse bits | S-M |
-| WP17 | Clock (P12) | WP-R2 | RTC vector from `wall_time` (MSX2/2+) at the reserved RTC offsets (9.5) | S12: time after start; RTC RAM across a restart (board) | S |
-| WP18 | Menu and media (P13) | WP9b-WP17, WP-F2 | icons of both cores, slots, persist, progress, Reset, power cycle; the other bitstream's machines (pointer, or the switch if MultiCore gives it: decision 6); the options [26], [41], [57:83] of 9.5 and every option no earlier package took | S13 on the board | M |
-| WP19 | Savestates (P14) | all; Q-P14 | patched copies with diffs (~40 vendored modules), the state ports of R4 (R3 needs none, 9.2), a VRAM port, save and load in both apps (the app reads system memory after "queue empty", writes it and invalidates on a restore; CPU registers through N1's RAMs, both sets written) | S14: RAM, VRAM, registers, device state equal after a restore; control | XL |
-| WP20 | Board sessions | WP-M1 (first), WP-F2, WP18 | photos, notes into `msx.md` | S15 per bitstream (with Alex's ROMs) | S (Alex) |
+| # | Package | Outputs | Proven by | Size |
+|---|---|---|---|---|
+| WP3a | Clock, gate, registers, layer2 | The register map of 9.5, built: `rtl/msx_regs.v` (every offset of page 0 that 9.5 gives WP3a; page 1 forwarded as the loader bus, write only; reserved offsets read 0), `rtl/msx_clk.v` (MMCM, BUFGCE, `run` of 3.3 with `dev_win` tied 0, the halt acknowledge, the load counter, the crossings of CTRL, KEY and the status word into `msx_clk`, the `msx_free` frequency counter that keeps the MMCM loaded until WP-M1), `layer2_msx.v` (the `msx_top` instance and the bundle of 9.5, `msx_top` out of the flat flow behind `MSX_V_MEASURE` until WP-M1), `rtl/msx_top.sv` (the bundle's ports only, unconnected inside: WP-R1 connects them), `rtl/msx_jrd.v`, `msx.xdc` (the `msx_free` group asynchronous; the loader bus named as quasi-static), `app/gateware.toml` (every block WP3a builds, the loader page and RAWKEY as blocks of their own), `core.toml` (`rtl/msx_clk.v`; `defs` `MSX_V_MEASURE`), `build.tcl` (F3: `:194` appends the host switch's defines to `TRX_DEFS` instead of replacing them, so the three host-switch passes keep `MSX_V_MEASURE`; a fourth pass with `NO_C64VIDEO`, option F), `sim/l2/l2.sh` (passes `core.toml`'s `defs` as `-D`) | `layer2_ports.py check msx`; `sim/l2/l2.sh` with controls: the halt rule; STATUS b1 (3.3, both cases and its control); the gate open under halt only with CTRL b0 or b2; a loader-bus write outside the load hold is not forwarded; two status-word commits while the gate is shut, the second word arrives (control: a bare toggle loses it); STATUS b3 only after 4,096 advanced clocks of the load hold (control: 2,047 leaves it 0) and falls only after advanced clocks with the hold low; 9 RAWKEY writes with the gate shut, b0 falls at 9 and all arrive in order when it opens; the frequency counter reads 21,477,27x | M |
+| WP3b | DDR2 hub, tape adapter (with WP7: block 5 of 9.1) | `rtl/msx_ddr.v` (hub on `c_*`: cache, adapter, sector buffer; combining, `c_en` gap), `rtl/msx_mem.v` (WP7's cache; its bypass, CTRL b3, is the uncached path to `0x02000000 + sysaddr`), `rtl/msx_avl.sv` (tape only; index-5 size and strobe) | in the whole-machine bench (9.3): order, combining, the map of 3.2, a tape read; control: `ready` one clock late fails | M |
+| WP3c | Writer, audio, input | `rtl/msx_fbw.v` (576 x 576 RGB565, TMS doubling), `rtl/msx_audio.v`, `rtl/msx_input.v` (joysticks, mouse), `app/desc.toml` `[video]`; in shared files: `GEOM_LINES`/`PIX_W` in `rtl/msx_regs.v` (WP3a's file) and `W`/`H` in `app/lib/msx.cc` (WP9a's file) | `l2.sh` writer checks at 576 x 576; audio silent under halt | M |
+| WP5 | No-loss levers | `rtl/patched/` copies with `.diff` and dated first line: `tv80_reg.sv` (N1 fixed: a second RAM32M set for the M1 copy), `msx_cpu.sv` (N2), `IKAOPLL_op.v`, `jt49_exp.v` (N3 attribute, the XDC dropped), `fdc.sv` (N4 WD, until R4a replaces it), the changed `tv80.sv`; `sim/cpu/`; `measure/lever/` (the copies leave it); each lever's OOC variant; `app/tests/test_vendor.cc`: no `measure/` file in the `rtl` list; in its end commit `app/data/NOTICE` (`make_notice.py`), `sim/lint.sh`, `PROVENANCE.md`/`LICENSING.md` (the count of changed copies), `core.toml` `rtl` (the copies for the vendored entries) and `measure/variants.tcl` in step (every lever variant whose dropped entry the copy replaces: `build.tcl:143` turns a variant whose dropped entry is not in `rtl` red) | CPU bench: an OUTI / JR NZ loop ends, INI/IND/OUTI/OUTD flags and repeats against openMSX's `CPUCore`, control with the M1 copy tied to 0 fails; OOC figures against the `_nl` bases | M |
+| WP6 | Machine bench (P2) | `sim/machine/` (`msx_top` with ideal memory, Verilator), our Z80 test program and its generator. The first mode builds with `MSX_UPSTREAM_LOADER` now and adds `rtl/patched/memory_upload.sv` and `lib/crc32.sv` to its own list (harmless before WP-R1; its list is `core.toml`'s, `tb_machine.cpp:2`, and WP-R1 takes both files out of that, so WP-R1 never touches `sim/machine/`); the second mode drives the loader bus from `msxload` compiled for the host. In milestone 1 it grows into the whole-machine bench of 9.3, its file list per variant (MSX1 from `core.toml`, MSX2/2+ from the generator's table, I6/I7) | S2: C-BIOS MSX1, MSX2, MSX2+ logo frame hashes (the golden hash from a rendered frame checked once by eye and committed) and the test program's signature, in both modes (equal); the reset contract of 9.5 (Matsushita SRAM all FFh after a load; control: a hold of 2,047 clocks fails); control: one opcode wrong fails | L |
+| WP-R1 | Loader by the app (R1) | The contract of 9.5 ("WP-R1"): `rtl/own/msx_loader.sv` (behind the loader bus: the tables, the live firmware-switch gate, `upload_reset` from the load hold, the tie-offs of every other `memory_upload` output), `rtl/patched/msx_system.sv` + `.diff` (the loader in `memory_upload`'s place, the vendored loader kept behind `MSX_UPSTREAM_LOADER`, the bundle's ports), `rtl/msx_top.sv` (the bundle connected), `core.toml` `rtl` (`rtl/own/msx_loader.sv` in; `rtl/patched/memory_upload.sv`, `lib/crc32.sv` out), `measure/variants.tcl` and `sim/lint.sh` in step (lint also elaborates the `MSX_UPSTREAM_LOADER` list), `app/lib/msxload.{h,cc}` (the tables from the packs, the ROM bytes into system memory by `ddr_write`, the CRC search in `vampier.db` with the menu override, the error codes, the sequence of 4.2 under B; static buffers, 9.5), `app/sdk.toml` (its source), `app/tests/` (host tests), `sim/loader/`, `app/tools/make_notice.py` ("replaced by") | The equivalence bench of 9.5 (per bitstream package, outputs compared, all cases, the controls); R1's figure: the OOC tables of WP-R1's push against the push before it (R1 is in every variant then) | L |
+| WP-R3 | Keys by the app (R3) | `rtl/own/keyboard.sv` (module `keyboard` with the vendored ports, `peripheral/keyboard.sv:23-36`: a 16 x 8 matrix set and cleared by the events on `ps2_key` (the app's KEY events and the base's RAWKEY events through one crossing, 9.5), `pause` toggled by one of them, `upload_memory` unused; so `ppi.sv` and `msx_system.sv` stay as they are. No read port, whatever Q-P14 answers: a savestate is taken from the menu, where every USB key is up, so the app's copy of its own keys is the state), `app/desc.toml` `[rawkeys]` (the USB keyboard by position: HID usage -> row * 8 + column for 128 codes, `mod`, `caps_usage`, as the Amiga core's `desc.toml:459-475`; event mode, no code), `app/lib/msxkbd.{h,cc}` (the meaning of the KEY register's 10 bits and of the RAWKEY codes, the copy of the app's own keys, C64 keys by position per layout, typing by character from the tables of 4.1, kana by the KANA LED in STATUS b5, the options [87:90], [93:94] of 9.5 as app settings), `sim/kbd/`; in its end commit `core.toml` `rtl` (`rtl/own/keyboard.sv` for `peripheral/keyboard.sv`), `measure/variants.tcl` (`msx2_wd_kbd` retired: the entry it drops is gone) with `measure/stub/keyboard.sv` (lint step 6 turns an unused stub red, `sim/lint.sh:180`), `app/desc.toml`, `app/sdk.toml`, `app/tools/make_notice.py`; R3's figure from the OOC tables of its push | Equivalence: vendored `keyboard.sv` fed PS/2 events against ours fed the app's events: the same matrix for every key of both layouts and every character of every table; the `[rawkeys]` table: every HID usage of a full USB keyboard lands on its MSX position (host test); control: one table entry changed fails | M |
+| WP9a | App core for the first picture | `app/lib/msx.cc` (hooks, F5 list of all 252 with the split of 9.4, load through `msxload`, errors as messages), ROM lookup by name (4.4), `mkmachines.py` + `machines.inc` (each machine's bitstream), `app/desc.toml`, `app/sdk.toml`, record 8 of 4.3; the status word written at every start with upstream's defaults (MiSTer's status bits start at 0) and committed (9.5) | app host tests: load order, lookup by name, every machine's devices inside its bitstream's set, the answer for the other bitstream's machines (9.4); `core_round` in the emulator | M |
+| WP-M1 | **Turn 1 of `msx` (9.1): MSX1 on the board** | `core.toml` of `msx` as MSX1 (`rtl`, `defs` without `MSX_V_MEASURE`), `rtl/stub/msx1/` (V99, TC8566AF, RTC, S1985, Matsushita, Kanji12, rensha, MSX2 mapper RAM: the idle versions WP4 measured, now built), N7 in `rtl/patched/msx_system.sv`, `layer2_msx.v` with `msx_top` and every block of 9.1 wired; `build.tcl`'s OOC loop and host-switch passes off for turns (`measure/variants.tcl` brought in step with the MSX1 list when a lever question runs it); `sim/lint.sh` step 6 in step; pre-release `msx-<sha8>` once green | S2 in the whole-machine bench with this `rtl` list; S3 on the builder (LUT, tiles, WNS >= 0, the 100 MHz domain); Alex boots C-BIOS MSX1 (EU, JP, BR) to its logo on HDMI, photo in `msx.md`, and an MSX1 of his own ROMs to BASIC with both keyboards (9.1) | M (integrator, + builder, Alex) |
+| WP7 | Cache (P4; with WP3b: block 5 of 9.1) | `rtl/msx_mem.v` cache (3.4), write queue with combining, ch2 (flash), invalidate (INVAL at `0A6`, 9.5), STATUS b7 "no machine write in flight", the bypass (CTRL b3, 9.5), statistics | S4 in the whole-machine bench with the four controls of 3.6; held share on the board | L |
+| WP-R2 | Saves by the app (R2) | `rtl/own/msx_devram.sv` (RTC, S1985, Matsushita RAMs: loaded under the reset hold after STATUS b3 has fallen (4.5), saved in form (a) or (b) of 4.5, chosen in its spec before coding; (a) fills the reserved term `dev_win` of `rtl/msx_clk.v`, (b) adds the patched device copies; the registers at the reserved NV offsets and page 2 of 9.5; `osd_status`, `status[28]`, `status[38]` then mean nothing: the options are the app's), `rtl/patched/msx_system.sv` (`nvram`, `nvram_hps` out), `rtl/msx_top.sv` (`blockDevMux`'s NV side out), `app/lib/msxnv.{h,cc}` (load before the release; save on menu open with "Autosave SRAM", the task "Save SRAM", `media_flush`/`media_pending`; the names of 4.5; flash images of 8 MiB + 1 sector), `sim/nv/` (new), OOC variant | Equivalence: the vendored `nvram` + `nvram_hps` with a scripted Main_MiSTer against the app on the same machine run: byte-equal files for SRAM, RTC, S1985, Matsushita, flash; a load restores the same memory; controls: a dirty image not saved, a read before the queue is empty, a changed byte; app host test of names and triggers | L |
+| WP-R4a | Disk: sector buffer, `.DSK` service, WD279x face (R4) | `rtl/own/msx_secbuf.sv` (the buffer of 3.2, the link to the app), `rtl/own/msx_wdface.sv` (registers, commands, status, DRQ/INTRQ in machine clocks; every `model` style of `fdc.sv`, the Philips cartridge VY0010 included), patched `devices.sv`/`msx_system.sv`/`msx_top.sv` (the WD half of `dev_FDC`, `fdd`, `blockDevMux` out), `app/lib/msxdisk.{h,cc}` (Disk A/B, read, write, write-back; before coding it weighs the base's `[sector_media]`, 4.5, against its own `.DSK` service; the DISK offsets can hold either mailbox), `app/tools/mkdsk.py`, `sim/fdc/`, OOC variants; in both bitstreams | Equivalence at register level: vendored WD2793 + `fdd` on a `.DSK` against face + buffer + the app's service model, every command, each style, both drives, timing within a stated tolerance; S7 in `sim/machine/`: C-BIOS with `cbios_disk.rom` boots, reads, writes a `.DSK`, the write-back equal; control | L |
+| WP-R4b | TC8566AF face (R4) | `rtl/own/msx_tcface.sv` (GPL-3.0-only where derived from the TC code): µPD765 commands, MFM only (an FM command ends after two index holes with IC = 01 and MA: N4 TC), units 0 and 1 (2 and 3 end in a seek error: N5); MSX2/2+ only | Equivalence with the vendored TC chain for MFM commands; the FM and unit-2/3 answers against their rule (a recorded difference to upstream); our Z80 program in `sim/machine/` (read ID, read and write a sector); S15 with a Panasonic ROM on the board | L-XL |
+| WP-V | Second core id `msx2` | `app/tools/make_variant.py`, `cores/msx2/**` (generated, committed on `main`, outside `[fork] cores`: 9.4), its identity (`msx2`, name "MSX2", `short` `MSX2`; the ID register "MSX2" = `32'h3258534D` in `layer2_msx2.v` where `layer2_msx.v:295` has "MSXC", the same four characters in `desc.toml [core] id` and `gateware.toml [identity] id`: the base refuses to release a core whose ID block differs, `coreapp/src/run.cc:860-868`; the alternative MultiCore's A500/A1200 use, one ID with `id_shared` and `[id_feature]` reading VARIANT (`core-app-guide.md:311,318,431`), is WP-V's to weigh; VARIANT = 2; `desc.toml` name, title, folder, store), its record 8 list; `build.tcl` runs the `full` OOC, the variant loop and the three host-switch passes only where `measure/variants.tcl` exists (`build.tcl:102,135,190` run them unconditionally today), so `msx2`'s builder run is the flat flow alone; the variant table read by `sim/lint.sh` and `sim/machine/` too (nothing elaborates `cores/msx2/` locally otherwise); README, BUILD, PROVENANCE and LICENSING name both cores (`docs/upstream/fork.md`, "A second core") | `make_variant.py --check` from `app/tests/test_vendor.cc` (CI): every file of `cores/msx2/` equals its source or the generator's output, nothing else there; control: a byte changed in the copy fails; `ci/lint.sh core:msx2`, `tools/build_core.sh msx2 --stage-only` | M |
+| WP-F2 | **Turn 1 of `msx2` (9.1): MSX2/2+ on the board** | the MSX2/2+ variant in the generator (`N_OPLL = 1`, both faces, `rtl/stub/msx2/dev_tms.sv`), `cores/msx2/` regenerated, `trx64.toml` `cores = ["msx", "msx2"]` on branch `m1` for its builder runs, on `main` once its flat build is green (risk 15) | S2 for MSX2 and MSX2+ in the whole-machine bench; S3 on the builder; Alex boots C-BIOS MSX2 and MSX2+ on the board. Decisions 8 and 9 asked here with the measured build | M (integrator, + builder, Alex) |
+| WP9b | ROM scan and SHA1 index | task "Scan ROM folder", `roms/.sha1index`, "SHA1 differs", the other core's `roms/` (4.4), `--files-old` for record 8 | app host tests (lookup by SHA1, the other folder) | S-M |
+| WP11 | Cartridges (P6) | slots A/B, mapper by CRC with the menu override, firmware cartridges (FM-PAC, GM2, SCC, SCC+, MegaSCC, MegaRAM, FDC VY0010), flash images | S6: generated banked ROMs per mapper on the machine bench; ASCII8-SRAM saved only after a change; a flash case; FM-PAC beside a built-in MSX-MUSIC refused with a message (L2) | L |
+| WP13 | Cassette (P8) | CAS into the cassette area (3.2), size and strobe at the reserved TAPE offsets (9.5), tape controls; the options [9], [40], [42] of 9.5 (the ADC source only if the host's `adc_*` input of `layer2` can carry a cassette signal: WP13 reads it; otherwise that option goes to Alex as a drop) | S8: our `.CAS` with C-BIOS | S-M |
+| WP14 | Picture (P9) | geometry, interlace, PAL/NTSC, `video_set_system` | S9: TMS screen 2, V9938 screens 5/7/8 hashes | M |
+| WP15 | Sound (P10) | decimator, silence under halt | S10: PSG, SCC, OPLL tones | S-M |
+| WP16 | Joysticks, pad, mouse (P11; keys are WP-R3) | joystick and pad mapping, mouse (the reserved MOUSE offsets, 9.5); before it builds input of its own it weighs the base's `[mouse]` sink (`coreapp/src/mousesink.h`, the USB mouse) and `[pad]` (`pad.h`, USB pads); the options [13], [84:86], [95:96] of 9.5 | S11: joystick and mouse bits | S-M |
+| WP17 | Clock (P12) | RTC vector from `wall_time` (MSX2/2+) at the reserved RTC offsets (9.5) | S12: time after start; RTC RAM across a restart (board) | S |
+| WP18 | Menu and media (P13) | icons of both cores, slots, persist, progress, Reset, power cycle; the other bitstream's machines (pointer, or the switch if MultiCore gives it: decision 6); the options [26], [41], [57:83] of 9.5 and every option no earlier package took | S13 on the board | M |
+| WP19 | Savestates (P14) | with Q-P14 yes, the state ports are block 11 of milestone 1 (9.1): patched copies with diffs (~40 vendored modules), the state ports of R4 (R3 needs none, 9.2), a VRAM port, save and load in both apps (the app reads system memory after "queue empty", writes it and invalidates on a restore; CPU registers through N1's RAMs, both sets written) | S14: RAM, VRAM, registers, device state equal after a restore; control | XL |
+| WP20 | Board sessions | photos, notes into `msx.md` | S15 per bitstream (with Alex's ROMs) | S (Alex) |
 
-**25 open packages.** Size by option B's own work: R1 L, R2 L, R3 M, R4a L, R4b L-XL, WP-V M, WP-M1 and WP-F2 M each.
+**After milestone 1** the open work is the app parts (WP9b, WP11, WP13-WP18, the app halves of R2 and R4, P14's save and load), the
+equivalence benches and the board sessions (WP20); their gateware is in milestone 1. Size by option B's own work: R1 L, R2 L, R3 M,
+R4a L, R4b L-XL, WP-V M, WP-M1 and WP-F2 M each.
 
-### 9.3 Order and parallel work
+### 9.3 Who writes what, simulation, reviews, local load
 
-- **How the coders share the tree** (fix check F6: one checkout and `git add <file>` taking a whole file would mix packages' hunks):
-  1. This document and `docs/reviews/plan-b-review.md` are committed to `main` before any worktree is cut.
-  2. **WP3a, WP-R1 and WP-R3 each work in a git worktree of their own**, cut from `main`. **WP5 and WP6 work in the main checkout.**
-  3. A shared file (list below) changes only in the package's end commit.
-  4. End commits land on `main` one at a time; the orchestrator holds the turn. Each: rebased on `main`; `app/tools/make_notice.py` run
-     again; `sim/lint.sh` and `ci/lint.sh core:msx` green on the rebased tree; only its own paths and the shared files it names staged.
-  5. **WP3a lands first, then WP-R1 and WP-R3** (`msx_top.sv`, and the `DRV_` names of WP3a's blocks their libraries use). WP5 may
-     land at any time; WP6 when its bench is done.
-- **Running:** **WP6** (`sim/machine/`, first mode, with `MSX_UPSTREAM_LOADER` from now on: 9.2). **WP5** (its uncommitted copies in the
-  main checkout).
-- **Start now** (inputs complete with 9.5; on the way to the first picture):
-
-| Package | Own paths (no one else writes them) | Shared files, in its end commit only |
-|---|---|---|
-| **WP3a** | `rtl/msx_regs.v`, `rtl/msx_clk.v` (new), `rtl/msx_jrd.v`, `layer2_msx.v`, `msx.xdc` (new), `app/gateware.toml`, `sim/l2/`, `build.tcl` (only WP3a until WP-V) | `rtl/msx_top.sv` (the bundle's ports only), `core.toml` (`rtl/msx_clk.v`; `defs` `MSX_V_MEASURE`) |
-| **WP-R1** | `rtl/own/msx_loader.sv`, `app/lib/msxload.{h,cc}`, `app/tests/test_msxload.cc`, `sim/loader/` | `rtl/patched/msx_system.sv` + `.diff`, `rtl/msx_top.sv` (connects the bundle), `core.toml` `rtl`, `measure/variants.tcl`, `sim/lint.sh`, `app/sdk.toml`, `app/tools/make_notice.py`, `app/data/NOTICE`, `PROVENANCE.md`, `LICENSING.md`, `app/tests/test_vendor.cc` (only if `rtl/own/` needs a rule) |
-| **WP-R3** | `rtl/own/keyboard.sv`, `app/lib/msxkbd.{h,cc}`, `app/tests/test_msxkbd.cc`, `sim/kbd/` | `app/desc.toml` (`[rawkeys]`), `core.toml` `rtl`, `measure/variants.tcl` with `measure/stub/keyboard.sv`, `app/sdk.toml`, `app/tools/make_notice.py`, `app/data/NOTICE`, `PROVENANCE.md`, `LICENSING.md` |
-| **WP5** | the new copies `rtl/patched/{tv80_reg.sv,msx_cpu.sv,IKAOPLL_op.v,jt49_exp.v,fdc.sv}` + `.diff`, `rtl/patched/tv80.sv` + `.diff`, `measure/lever/`, `sim/cpu/` | `core.toml` `rtl`, `measure/variants.tcl`, `sim/lint.sh`, `app/tests/test_vendor.cc`, `app/tools/make_notice.py`, `app/data/NOTICE`, `PROVENANCE.md`, `LICENSING.md` |
-| **WP6** | `sim/machine/` | none |
-
-  `app/lib/` is one link unit: `ci/lint.sh:147` links every `lib/*.cc` into every app test. So a library names only `DRV_` registers of
-  blocks already on `main` (WP-R1 and WP-R3 land after WP3a), and every non-static symbol carries its library's prefix (`msxload_`,
-  `msxkbd_`).
-- After WP3a: WP3b and WP3c side by side. After WP-R1's app part: WP9a.
-- **First picture: WP-M1**, after WP-R1, WP-R3 (R1 writes no keyboard tables), WP3a-c, WP5, WP6, WP9a. Not earlier: without R1,
-  MSX1 at the middle fits only with lossy levers (the disk, L7, plus L5 or L3, in a dev build), and the staging loader built for that
-  would be thrown away. The longest chain to it is WP-R1 (L) -> WP9a (M), not WP3a -> WP3b/WP3c (M + M), so **the first picture waits
-  for R1**; the earlier "costs about nothing" was wrong. The picture runs on the uncached bridge, slower than real time until WP7.
-- After WP-M1, side by side: WP7, WP-R4a (it may start once WP-R1, WP3b, WP9a and Q-P14 are there; it joins the build after
-  WP-M1), WP-V, WP9b, WP13, WP14, WP15, WP16.
-- Then WP-R2 (after WP7), WP-R4b (after WP-R4a), WP11 and WP17 (after WP-R2).
-- **MSX2/2+ picture: WP-F2**, after WP-R1 to WP-R4b, WP-V and WP7. Then WP18, WP19 last, WP20 per bitstream.
-- Longest chain: WP-R1 -> WP-R4a -> WP-R4b (L-XL) -> WP-F2 -> WP18 -> WP19 (XL).
-
-**Shared files** (the earlier "paths disjoint" was not true: the loader's write path needs four files of WP3a's, 9.5). Several packages
-change `core.toml` (`rtl`, `defs`), `measure/variants.tcl` (every package that changes `rtl`, in the same commit), `rtl/patched/msx_system.sv`
-+ `.diff` (WP-R1, WP-M1's N7, WP-R2, WP-R4a), `rtl/msx_top.sv` (WP3a, WP-R1, WP3b, WP3c, WP-R2, WP-R4a), `layer2_msx.v` (WP3a, WP3b, WP3c,
-WP-M1), `rtl/msx_regs.v` (WP3a; then WP3c's `GEOM_LINES`/`PIX_W` and each package that fills a reserved offset of 9.5), `app/gateware.toml`
-(WP3a; then the same packages), `sim/lint.sh`, `app/tests/test_vendor.cc`, `app/sdk.toml`, `app/tools/make_notice.py`, `app/lib/msx.cc`
-(WP9a; WP3c's `W`/`H`), `app/desc.toml` (WP9a, WP-R3), `app/data/NOTICE` (generated; `test_vendor.cc:369` checks it), `PROVENANCE.md`,
-`LICENSING.md`, `docs/specs/msx.md` (every package), `build.tcl` (WP3a, then WP-V). A package works in its own paths and changes a shared file in one commit at its end; the
-orchestrator lets one package at a time do that (never `git add -A`). `msx_system.sv` in this order: WP-R1, WP-M1, then WP-R2 and
-WP-R4a one after the other.
+- **The integrator** (one agent) owns `layer2_msx.v`, `rtl/msx_regs.v`, `rtl/msx_clk.v`, `rtl/msx_top.sv`, `rtl/msx_package.sv`,
+  `rtl/patched/msx_system.sv` + `.diff` and every vendored copy two blocks change (`devices.sv`, `msx.sv`), `rtl/stub/`, `msx.xdc`,
+  `core.toml`, `build.tcl`, `measure/`, `app/gateware.toml`, `sim/lint.sh`, `sim/l2/`, the licence files (`app/data/NOTICE`,
+  `app/tools/make_notice.py`, `app/tests/test_vendor.cc`, `PROVENANCE.md`, `LICENSING.md`), `trx64.toml` on `m1`, the progress in `msx.md`.
+  It merges the coders' branches in the order they are ready, wires each block, pushes every turn and holds the landing order. A coder who
+  needs a change in these files hands it over (a hunk or its spec) and never edits them. Its first act after WP3a lands: every register
+  range of 9.5 declared in `gateware.toml`, so each library's `DRV_` names exist before its block does.
+- **Coders**, each in a worktree of its own cut from `main`, write only their paths of 9.1 and their own: R1 `app/lib/msxload.{h,cc}`,
+  `app/tests/test_msxload.cc`, `sim/loader/`; R2 `app/lib/msxnv.{h,cc}`, `sim/nv/`; R4a `app/lib/msxdisk.{h,cc}`, `app/tools/mkdsk.py`,
+  `sim/fdc/`; R4b `sim/fdc/tc/`. They commit in their worktree and push no branch that changes files outside `app/` and `sim/` (each such
+  push orders a builder run). **The app coder** (the first picture: WP9a, R3's open points: held mode, WP3a's `DRV_` names) owns
+  `app/lib/msx.cc`, `app/lib/msxkbd.{h,cc}`, `app/desc.toml`, `app/sdk.toml`, `app/tools/mkmachines.py`, `app/lib/machines.inc`; the others
+  hand their `desc.toml`/`sdk.toml` lines to it. **The bench coder** owns `sim/machine/`. `app/lib/` stays one link unit (`ci/lint.sh:147`):
+  every non-static symbol carries its library's prefix.
+- **Whole-machine simulation** (skill §1a.2): `sim/machine/` grows into the whole core: `sim/l2`'s layer2 harness as its top, the DDR2
+  latency model of 3.6 on `c_*` and `e_*`, the app's libraries compiled for the host on `cw_*` (`msxload`'s tables and ROM bytes, the status
+  word, KEY), frames hashed from the frame buffer; per bitstream (MSX1 from `core.toml`, MSX2/2+ from the generator's table). It takes on
+  S2, S4 (against the first mode's ideal memory, with the four controls of 3.6), S7, S8, S10, S11, R2's device-RAM round trip and the reset
+  contract of 9.5 as the blocks can run them. It runs beside the turns and never holds a push; its failures are causes like the reports'.
+  Before a push only: `sim/lint.sh` (both lists), the yosys implicit-net check (skill §3), `ci/lint.sh core:msx`.
+- **Unit benches:** *stay*, beside, never holding a push: the equivalence benches `sim/loader/`, `sim/kbd/`, `sim/nv/`, `sim/fdc/` (their
+  reference is the upstream module the design no longer holds, so the whole cannot check them) and `sim/cpu/` (the changed CPU, a
+  proven-risky part). *Frozen as landed* (no new checks): `sim/l2/` (later registers are checked in `sim/machine/`), `sim/kbd/`, `sim/cpu/`.
+  *Dropped:* `sim/ddr/` and `sim/mem/` (hub, adapter and cache are checked in the whole, S4).
+- **Reviews** (skill §1a.4): one per turn, of the integrated design, none per block. It reads push N's diff as one design (each new port's
+  consumer, its clock and reset, each crossing and its constraint), turn N's reports (LUT per hierarchy against 6.1, failing paths to their
+  cells, congestion, DRC, CDC), whether every cause of turn N-1 is fixed and nothing was changed on a guess, the whole-machine bench on the
+  same commit, and the docs in step. Its findings join turn N+1's causes; it never holds the builder.
+- **Every agent:** past ~250k tokens of context it finishes the step, commits its own paths (never `git add -A`) and writes a hand-over.
+- **Local load** (Alex, 2026-12-18): by day every local build and bench runs under `nice -n 20`, at most two jobs, one heavy bench at a
+  time, quick forms only; full runs (the whole-machine bench, the equivalence benches, full lint) at night; Vivado on the builder at any
+  time.
 
 ### 9.4 Two bitstreams
 
@@ -1248,8 +1272,8 @@ WP-R4a one after the other.
 - So B is **two core ids, `msx` and `msx2`**.
 
 **Which is which.** `cores/msx/` stays the one folder that is edited (the vendored tree, `rtl/own/`, `rtl/patched/`, `measure/`, every
-bench) and builds **MSX1**; `cores/msx2/` is generated from it and builds **MSX2/2+**. Why: the first picture is MSX1 and then needs no
-generator; `msx2` appears only when it has something to show (WP-F2); `msx` keeps its entries and pre-releases. The cost (risk 8): every
+bench) and builds **MSX1**; `cores/msx2/` is generated from it and builds **MSX2/2+**. Why: MSX1 is the smaller design and the likelier first
+picture (9.1); `msx` keeps its entries and pre-releases; `msx2` is the generated one (WP-V, in milestone 1). The cost (risk 8): every
 change under `cores/msx/` outside `app/`, `sim/`, `logo/` moves `msx`'s key, also for MSX2/2+-only files (WP-R4b, the TMS stub), so the
 builder builds MSX1 once more; `msx2`'s key moves only for the files it holds.
 
@@ -1294,15 +1318,15 @@ changes. The ROM lookup also searches the other core's `roms/` (4.4), so one ROM
 ### 9.5 The register map under B and the loader's contract (WP3a, WP-R1)
 
 The app's only register path is the window `cw_*` (17 address bits, `blocks/contract/layer2_ports.txt`); `msx_regs.v` decodes page 0 and
-forwards page 6 today (`msx_regs.v:94-100,122,142`). WP3a builds this map whole before any package needs it; a reserved offset reads 0
-and is filled by its package (in `msx_regs.v` and `gateware.toml`, shared files of 9.3).
+forwards page 6 today (`msx_regs.v:94-100,122,142`). WP3a builds this map whole; in milestone 1 `msx_regs` forwards each reserved range
+to the block of 9.1 that owns its registers, as it forwards page 1, and the integrator declares it in `gateware.toml` (9.3).
 
 **Page 0** (offsets from `0x101A0000`):
 
 | Offset | Register | Dir | Content | Built by |
 |---|---|---|---|---|
 | 000-03F | ident, IRQ, DDR_CAL, GEOM | | as today (the decode, `msx_regs.v:122-160`); ID "MSXC", `msx2` "MSX2" (WP-V) | kept |
-| 0A0 | CTRL | RW | b0 reset hold -> `status[0]`; b1 halt; **b2 load hold** -> `upload_reset` (9.5 below). b0 or b2 opens the gate under halt (3.3). The app changes its own bits only (read-modify-write, as `msx.cc` `ctrl_hold` does) | WP3a |
+| 0A0 | CTRL | RW | b0 reset hold -> `status[0]`; b1 halt; **b2 load hold** -> `upload_reset` (9.5 below). b0 or b2 opens the gate under halt (3.3); **b3 cache bypass**: every access misses, the uncached path (WP7; for a board fault without a new build). The app changes its own bits only (read-modify-write, as `msx.cc` `ctrl_hold` does) | WP3a; b3 WP7 |
 | 0A1, 0A2 | VMODE, PICTURE | RW | as today (PICTURE until the test picture goes at WP-M1) | kept |
 | 0A4 | STATUS | R | b0 in reset (CTRL b0 or b2, or no lock); b1 held (3.3); b2 MMCM locked; b3 load done: a machine-side flag synchronised back, set after >= 4,096 advanced machine clocks with `load_hold` high (twice the 2,048 Matsushita needs) and cleared only after two advanced clocks with `load_hold` low, so `sram_init` has fallen (`msx_system.sv:189`; fix check F4); b4 key busy: a KEY event not yet taken on `msx_clk`, or RAWKEY's queue not empty; b5 KANA LED; b6 CAPS LED (`led_kana`, `led_caps` of `msx_top`); b7 no machine write in flight (WP3b's bridge, then WP7's queue; reads 1 until WP3b) | WP3a; b7 WP3b, WP7 |
 | 0A5 | VARIANT | R | 1 MSX1 (`msx`), 2 MSX2/2+ (`msx2`): a parameter of the layer2, set by the generator; the app learns its bitstream here (9.4) | WP3a |
