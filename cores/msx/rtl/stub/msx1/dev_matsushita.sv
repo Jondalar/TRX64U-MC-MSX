@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Measurement stub (cores/msx/measure/variants.tcl): NOT part of the core, never in the `rtl` list of core.toml, only swapped in for an OOC variant of msx_top.
-// Same module name and ports as the vendored module it replaces; outputs at the value the vendored module gives when it is not enabled.
+// Stub of dev_matsushita for the MSX1 bitstream (core msx, docs/specs/msx-architecture.md 1.3, 9.4): idle: this device is outside MSX1's set (docs/specs/msx-architecture.md 9.4); the machines that name it are the other bitstream's.
+// Same module name and ports as the vendored module it replaces; outputs at the value the vendored module gives when it is not enabled (WP4 measured these idle versions).
 // vendor/msx_mister/rtl/msx/devices/matsushita.sv holds dev_ciel_turbo as well: it is stubbed here too (idle, no CIEL turbo).
 module dev_matsushita (
     cpu_bus_if.device_mp    cpu_bus,

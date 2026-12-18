@@ -3,10 +3,10 @@
 # Made from the example core's file (cores/example/sim/l2/l2.sh). Owned by this core, yours to change; it is not part of the host contract.
 #
 # The layer2 bench of this core (tb_l2.cpp): its board top and RTL as tools/build_core.sh stages them for Vivado (overrides applied), against the
-# host's side as blocks/host/top.v gives it, with core.toml's `defs` (MSX_V_MEASURE: msx_top out of the flat flow, as the bitstream has it). The sections
+# host's side as blocks/host/top.v gives it, with core.toml's `defs` (the MSX1 package parameters; msx_top is in the flat flow, as the bitstream has it). The sections
 # of tb_l2.cpp: base (the picture, the frame buffers, JTAG, Freeze: the example's), regs (STATUS, VARIANT, INVAL, LEDs, reserved offsets), gate (the gate
 # under the halt, STATUS b1), loader (the loader bus), load (STATUS b3), sw (the status word's commit), key (KEY, RAWKEY), freq (the machine clock's
-# frequency, a second of simulated time). Then the layer2 without the define must elaborate (msx_top connected), and the controls that must fail,
+# frequency, a second of simulated time). Then the layer2 must elaborate with no port or width warning (msx_top connected), and the controls that must fail,
 # each a copy of one staged file with one change, run on the sections that see it:
 #   halt     app_pause in the machine's halt line (the line is the host's: c64_halt_req carries the app's stop): the machine is held, black and silent
 #   cols     the frame writer's COLS no longer the descriptor's w: the rows are not the rows the host reads (noise on HDMI, a right picture in the DDR2)
@@ -23,7 +23,7 @@
 #   order    RAWKEY's queue repeats an event instead of taking the next
 #   mmcm     the MMCM's multiplier 47.00, not 47.25 (the machine clock off by half a percent)
 #   held     HELD counts the clocks the gate passed, not those it shut
-#   pins     the msx_top instance without one of the bundle's ports (the lint of layer2 without the define)
+#   pins     the msx_top instance without one of the bundle's ports (the lint of layer2)
 # What it compiles: layer2_<id>.v (as staged), the files of the core's `rtl` list in core.toml, and unisim.v; nothing of blocks/. A core whose RTL
 # instantiates a module of a block (or any other file) names the extra source files in L2_EXTRA_SRC (space separated), e.g.
 # L2_EXTRA_SRC="build/<id>/stage/host/some_module.v" cores/<id>/sim/l2/l2.sh. The controls and the checks take the picture's width and the buffers
@@ -49,7 +49,7 @@ while IFS= read -r f; do rtl+=("$stage/cores/$id/$f"); done < <(python3 -I -c '
 import sys, tomllib
 for f in tomllib.load(open(sys.argv[1], "rb"))["rtl"]: print(f)' "$stage/cores/$id/core.toml")
 
-# the defines of core.toml (the flat build's TRX_DEFS: MSX_V_MEASURE leaves msx_top out of layer2, as the bitstream has it), as -D flags
+# the defines of core.toml (the flat build's TRX_DEFS: the package parameters of MSX1), as -D flags
 defs=()
 while IFS= read -r d; do [ -n "$d" ] && defs+=("-D$d"); done < <(python3 -I -c '
 import sys, tomllib
@@ -105,17 +105,17 @@ else
   sed 's/^/  /' "$cache/run.log"; echo "FAIL l2 $id"; fails=1
 fi
 
-# the layer2 with core.toml's defines left out (WP-M1's flat flow): msx_top connected, every port of the bundle and of msx_top matched in name and width
+# the layer2 lint (WP-M1's flat flow): msx_top connected, every port of the bundle and of msx_top matched in name and width
 l2lint() {   # l2lint <layer2 file>: 0 when no port and width warning is in it
   verilator --lint-only -sv -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-UNDRIVEN -Wno-PINCONNECTEMPTY -Wno-PROCASSINIT \
-    --top-module "layer2_$id" "$1" "${rtl[@]}" "$HERE/unisim.v" > "$cache/l2lint.log" 2>&1 || return 2
+    ${defs[@]+"${defs[@]}"} --top-module "layer2_$id" "$1" "${rtl[@]}" "$HERE/unisim.v" > "$cache/l2lint.log" 2>&1 || return 2
   ! grep -E "^%Warning-(PINMISSING|PINNOCONNECT|WIDTH[A-Z]*):.*layer2_$id\.v:" "$cache/l2lint.log"
 }
-if l2lint "$stage/cores/$id/layer2_$id.v"; then echo "pass l2 $id: layer2 without core.toml's defines elaborates, msx_top connected with no port or width warning"
-else tail -10 "$cache/l2lint.log"; echo "FAIL l2 $id: layer2 without the defines (msx_top connected)"; fails=1; fi
+if l2lint "$stage/cores/$id/layer2_$id.v"; then echo "pass l2 $id: layer2 elaborates, msx_top connected with no port or width warning"
+else tail -10 "$cache/l2lint.log"; echo "FAIL l2 $id: layer2 lint (msx_top connected)"; fails=1; fi
 
 # a control: one staged file with one change (sed expression); `run` must fail the bench on the sections named, `build` must fail the elaboration,
-# `lint` must fail the lint of the layer2 without the defines
+# `lint` must fail the lint of the layer2
 control() {   # control <name> <file under the staged core folder> <run|build|lint> <sections or -> <sed expression> <what it is>
   if [ -n "${L2_CONTROLS:-}" ] && ! [[ " $L2_CONTROLS " == *" $1 "* ]]; then return; fi
   local d="$cache/mut_$1" src="$stage/cores/$id/$2" base onlyarg=()

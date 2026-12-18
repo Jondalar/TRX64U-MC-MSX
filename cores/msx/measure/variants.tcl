@@ -1,6 +1,6 @@
 # The OOC measurement variants of msx_top (docs/specs/msx-architecture.md 6.2, WP4's OOC half). Read by cores/msx/build.tcl (Tcl) and by sim/lint.sh (one line per variant).
 # Everything under cores/msx/ outside app/, sim/, logo/ is a key field (ci/keys.py): a change here moves the bitstream key, so the builder runs it (review S3).
-# The main flow (the published bitstream) does not read this file: it builds the `rtl` list of core.toml as it stands.
+# The main flow (the published bitstream) does not read this file: it builds the `rtl` list of core.toml as it stands. build.tcl runs these variants only when its `msx_measure` is 1 (a lever question, one run).
 #
 #   variant <name> {<verilog defines>} {<`rtl` entries of core.toml left out>} {<files of cores/msx added>} [{<XDC files of cores/msx>}]
 #
@@ -10,14 +10,35 @@
 # reaches the published bitstream.
 #
 # Defines (rtl/msx_package.sv, a patched copy: its .diff carries them): MSX_V_OPLL1 N_OPLL = 1, MSX_V_NO_TC N_TC8566AF = 0, MSX_V_SCC1 N_SCC = 1.
-# An added file replaces the module of the same name that the entry left out; measure/stub/*.sv are idle versions of the vendored devices, with the ports and the
-# not-enabled output values of the original. Glue that a removed device leaves in `devices` and `msx` stays (it is not subtracted by hand).
-# `full` (everything as built, N_OPLL = 2) is not here: build.tcl measures it first, as the reference.
+# An added file replaces the module of the same name that the entry left out (rtl/stub/msx1/ and rtl/stub/msx2/ are the idle versions of the devices outside a bitstream's
+# set, in the `rtl` list of the bitstream that needs them). Glue that a removed device leaves in `devices` and `msx` stays (it is not subtracted by hand).
+# The base of every variant is the `rtl` list of core.toml as built: MSX1 (core msx; WP-M1). The measuring is off for turns (build.tcl `msx_measure`).
 proc variant {name defs drop add {xdc {}}} { lappend ::msx_variants [list $name $defs $drop $add $xdc] }
 set ::msx_variants {}
 
-# (a) MSX1: TMS99xx, no V99xx, no RTC, no S1985, no Matsushita (and the CIEL turbo in its file), no Kanji12, no rensha, no MSX2 mapper RAM device; WD2793, no TC8566AF
-variant msx1 {MSX_V_OPLL1 MSX_V_NO_TC} {
+# (a) MSX2/2+ as core msx2 builds it (WP-F2): both faces, one OPLL; the V99xx, RTC, S1985, Matsushita, Kanji12, rensha, mapper RAM and the TC8566AF in, the TMS99xx out
+# (its idle stub in). This is the list `cores/msx2/` is generated from (WP-V) and the second list of sim/lint.sh.
+variant msx2 {MSX_V_OPLL1} {
+  rtl/stub/msx1/dev_kanji12.sv
+  rtl/stub/msx1/dev_matsushita.sv
+  rtl/stub/msx1/dev_msx2_ram.sv
+  rtl/stub/msx1/dev_rensha_turbo.sv
+  rtl/stub/msx1/dev_rtc.sv
+  rtl/stub/msx1/dev_s1985.sv
+  rtl/stub/msx1/dev_v99.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_pack-p.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv
+  vendor/msx_mister/rtl/msx/devices/tms.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_addr_mux.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_mux.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_core.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_cpuio.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_ctrl.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_hor_vert.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pattern.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_sprite.sv
+} {
   vendor/msx_mister/rtl/msx/devices/v99.sv
   vendor/msx_mister/rtl/msx/devices/rtc.sv
   vendor/msx_mister/rtl/msx/devices/s1985.sv
@@ -25,83 +46,85 @@ variant msx1 {MSX_V_OPLL1 MSX_V_NO_TC} {
   vendor/msx_mister/rtl/msx/devices/kanji12.sv
   vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv
   rtl/patched/dev_msx2_ram.sv
-} {
-  measure/stub/dev_v99.sv
-  measure/stub/dev_rtc.sv
-  measure/stub/dev_s1985.sv
-  measure/stub/dev_matsushita.sv
-  measure/stub/dev_kanji12.sv
-  measure/stub/dev_rensha_turbo.sv
-  measure/stub/dev_msx2_ram.sv
-}
-
-# (b) MSX2/2+ with a WD2793 (or no disk: the drive model stays in): no TMS99xx, no TC8566AF
-variant msx2_wd {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-} {
-  measure/stub/dev_tms.sv
-}
-
-# (c) MSX2/2+ with a TC8566AF: no TMS99xx, no WD2793
-variant msx2_tc {MSX_V_OPLL1} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx/devices/wd2793.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/dev_WD2793.sv
-}
-
-# ---- the lever run (design 6.5.2). The no-loss levers N1 (fixed form), N2, N3 (rom_style attribute) and N4 WD are in the base now: rtl/patched/{tv80_reg,msx_cpu,fdc,IKAOPLL_op,jt49_exp}.sv|.v
-# are in the `rtl` list, so `msx1`, `msx2_wd`, `msx2_tc` and `full` are the former `_nl` bases (the lever variants of that run, with the measured broken N1, are gone; their figures stay in the design's table).
-# What is not in the base: N4 TC + N5 (the lever copy measure/lever/tc8566af.sv: MF forced to MFM, units 2 and 3 without a head-seek unit). It is WP-R4b's rule, not a patched copy of the build,
-# so `msx2_tc_nl` and `full_nl` are the base with that lever: the figure the bases reach once R4's TC face answers an FM command with "no data" and has two units.
-# L1 N_SCC = 1, L4 no cassette, L5 no flash, L6 (keyboard characters out: R3 took it, the variant is retired and measure/stub/keyboard.sv is gone), L7 no disk (WD2793 and drive model stubbed)
-
-variant msx2_tc_nl {MSX_V_OPLL1} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx/devices/wd2793.sv
   rtl/patched/tc8566af.sv
+  vendor/msx_mister/rtl/msx/devices/tc8566af.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/digifilter.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/headseek.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/nrdet.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/seekcont.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftdiv.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftfrac.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/signext.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_command.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic123m.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic4567.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_hvcounter.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_interrupt.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ntsc_pal.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ram.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_register.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_sprite.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ssg.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_text12.sv
+  vendor/msx_mister/rtl/peripheral/rtc.sv
+  rtl/stub/msx2/dev_tms.sv
+}
+
+# (b) the lever N4 TC + N5 (WP-R4b's rule: MF forced to MFM, units 2 and 3 without a head-seek unit): the patched TC copy replaced by measure/lever/tc8566af.sv
+variant msx2_nl {MSX_V_OPLL1} {
+  rtl/stub/msx1/dev_kanji12.sv
+  rtl/stub/msx1/dev_matsushita.sv
+  rtl/stub/msx1/dev_msx2_ram.sv
+  rtl/stub/msx1/dev_rensha_turbo.sv
+  rtl/stub/msx1/dev_rtc.sv
+  rtl/stub/msx1/dev_s1985.sv
+  rtl/stub/msx1/dev_v99.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_pack-p.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pack-p.sv
+  vendor/msx_mister/rtl/msx/devices/tms.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_addr_mux.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_mux.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_core.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_cpuio.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_ctrl.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_hor_vert.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_pattern.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_sprite.sv
 } {
-  measure/stub/dev_tms.sv
-  measure/stub/dev_WD2793.sv
+  vendor/msx_mister/rtl/msx/devices/v99.sv
+  vendor/msx_mister/rtl/msx/devices/rtc.sv
+  vendor/msx_mister/rtl/msx/devices/s1985.sv
+  vendor/msx_mister/rtl/msx/devices/matsushita.sv
+  vendor/msx_mister/rtl/msx/devices/kanji12.sv
+  vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv
+  rtl/patched/dev_msx2_ram.sv
+  vendor/msx_mister/rtl/msx/devices/tc8566af.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/digifilter.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/headseek.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/nrdet.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/seekcont.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftdiv.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftfrac.sv
+  vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/signext.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_command.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic123m.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic4567.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_hvcounter.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_interrupt.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ntsc_pal.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ram.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_register.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_sprite.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ssg.sv
+  vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_text12.sv
+  vendor/msx_mister/rtl/peripheral/rtc.sv
+  rtl/stub/msx2/dev_tms.sv
   measure/lever/tc8566af.sv
-}
-
-variant full_nl {} {
-  rtl/patched/tc8566af.sv
-} {
-  measure/lever/tc8566af.sv
-}
-
-# the levers that lose something, on msx2_wd
-variant msx2_wd_scc1 {MSX_V_OPLL1 MSX_V_NO_TC MSX_V_SCC1} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-} {
-  measure/stub/dev_tms.sv
-}
-
-variant msx2_wd_notape {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/tape.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/tape.sv
-}
-
-variant msx2_wd_noflash {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/peripheral/flash.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/flash.sv
-}
-
-variant msx2_wd_nodisk {MSX_V_OPLL1 MSX_V_NO_TC} {
-  vendor/msx_mister/rtl/msx/devices/tms.sv
-  vendor/msx_mister/rtl/msx/devices/wd2793.sv
-  vendor/msx_mister/rtl/peripheral/FDD/fdd.sv
-} {
-  measure/stub/dev_tms.sv
-  measure/stub/dev_WD2793.sv
-  measure/stub/fdd.sv
 }

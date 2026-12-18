@@ -104,7 +104,7 @@ The key covers all of `cores/msx/` except `app/**`, `sim/**`, `logo/**`, `core.t
   `mapper_mfrsd`, `mapper_yamanooto`, `mapper_ocm_ipl`, `mapper_turbor_fdc`, `mapper_dram`, `mapper_eseRam` (`mappers.sv:111,173,276,294,308,329`).
 - `cores/msx/rtl/msx_ram.sv`: `spram`, `dpram` with `bram.vhd`'s names and generics, inferred, one write port each (`dpram` as two processes: the one-process form is
   dissolved to registers by Vivado). `dpram_dif` is not built: no vendored file instantiates it. `cores/msx/app/tools/mif2mem.py` makes `rtl/gen/kbd.mem`, `kbd_pc.mem`; committed, regenerated and compared by S1.
-- `cores/msx/measure/`: `variants.tcl` and `stub/*.sv`, idle versions of vendored devices for the OOC variants only (6.2); in no `rtl` list, so `sim/lint.sh` step 5 does not ask for them.
+- `cores/msx/rtl/stub/msx1/*.sv` (V99, RTC, S1985, Matsushita, Kanji12, rensha, mapper RAM) and `rtl/stub/msx2/dev_tms.sv`: the idle versions of the devices outside a bitstream's set (9.4), in the `rtl` list of the bitstream that needs them (WP-M1; they were `measure/stub/*.sv` for the OOC variants). `cores/msx/measure/`: `variants.tcl` (`msx2`, the MSX2/2+ list, and the lever variants) and `lever/`; `build.tcl` runs the variants only with `msx_measure` 1.
 - P14 later adds patched copies the same way. The vendored tree itself never changes.
 
 ### 1.4 NOTICE, PROVENANCE, LICENSING

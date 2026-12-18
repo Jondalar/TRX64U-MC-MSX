@@ -1,7 +1,7 @@
 --- a/package.sv
 +++ b/msx_package.sv
 @@ -1,3 +1,4 @@
-+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, sdram_sz; N_OPLL, N_SCC and N_TC8566AF follow the MSX_V_* defines of the measurement variants); see msx_package.sv.diff
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): enum types moved into package MSX_TYPES; the package values of this core (N_*, BRAM_WIDTH, VRAM_AW, sdram_sz; N_OPLL, N_SCC, N_TC8566AF and VRAM_AW follow the MSX_V_* defines of core.toml and of the measurement variants); see msx_package.sv.diff
  // package
  //
  // Copyright (c) 2023-2026 Molekula
@@ -25,16 +25,16 @@
  
  interface clock_bus_if(
      input     clk,
-@@ -377,6 +384,8 @@
- endinterface
+@@ -378,6 +385,8 @@
  
  package MSX;
-+
-+    import MSX_TYPES::*;
  
++    import MSX_TYPES::*;
++
      // One-directional bundles (driver -> readers) between slots, mappers and devices.
      // Inactive values are neutral for the wired-AND / OR merge (*_merge below).
-@@ -611,29 +620,42 @@
+     typedef struct packed {
+@@ -611,29 +620,50 @@
      localparam logic [27:0] DDR3_INFO     = 28'h4000000;   //  4 kB  configuration report, read by the HPS
      localparam logic [26:0] ROM_MAX       = 27'h1000000;   // larger ROM: ERR_ROM_TOO_BIG
  
@@ -44,20 +44,28 @@
 +    // (system_memory: in_bram is false, no system_ram is built); this core serves those channels from the DDR2.
 +    localparam int BRAM_WIDTH = 0;
  
++    // Video RAM: 16 address bits (64 KiB: vram_lo and vram_hi, the V99xx) or 14 (16 KiB: vram_lo only, the TMS99xx, N7). MSX_V_VRAM16 is the MSX1 bitstream's (core.toml
++    // `defs` of core msx); the TMS writes we_lo and reads q_lo only, with an address of 14 bits (tms.sv:51-54).
++`ifdef MSX_V_VRAM16
++    localparam int VRAM_AW        = 14;
++`else
++    localparam int VRAM_AW        = 16;
++`endif
++
      // ---------------------------------------------------------------- synthesized copies
      // The one place to set how many copies of a device are built (io_device keeps 3 slots
      // per type). Values = what the machine XMLs and the OSD cartridges need, see
      // doc/pocty-zarizeni.md. memory_upload stops a configuration needing more copies with
      // ERR_DEVICE_MISSING, one needing a device type with no copy with ERR_MISSING_SOURCE.
 +`ifdef MSX_V_OPLL1
-+    localparam int N_OPLL         = 1;      // measurement variants (cores/msx/measure/variants.tcl): one OPLL
++    localparam int N_OPLL         = 1;      // MSX_V_OPLL1 (core.toml `defs` of both cores): one OPLL
 +`else
      localparam int N_OPLL         = 2;      // 0..3  machine + FM-PAC, or FM-PAC in A and B
 -    localparam int N_OPM          = 1;      // 0..3
 +`endif
 +    localparam int N_OPM          = 0;      // 0..3  none: dev_opm is a stub (cores/msx/rtl/stub)
 +`ifdef MSX_V_SCC1
-+    localparam int N_SCC          = 1;      // measurement variants: one SCC
++    localparam int N_SCC          = 1;      // MSX_V_SCC1 (a measurement variant of measure/variants.tcl): one SCC
 +`else
      localparam int N_SCC          = 2;      // 0..2
 -    localparam int N_PSG          = 2;      // 0..3  system + Yamanooto
@@ -76,7 +84,7 @@
      // cartridges go to slot A only. N_FDC = 2 also needs the S3/S4 drive items in CONF_STR.
      localparam int N_FDC          = 1;      // 1..2
 +`ifdef MSX_V_NO_TC
-+    localparam int N_TC8566AF     = 0;      // measurement variants: no TC8566AF
++    localparam int N_TC8566AF     = 0;      // MSX_V_NO_TC (core msx, MSX1): no TC8566AF
 +`else
      localparam int N_TC8566AF     = 1;      // 0..1, position 0 only
 +`endif

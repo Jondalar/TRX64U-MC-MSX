@@ -32,7 +32,7 @@
 //   0B2 RAWKEY   RW   W: one event {release, code} of the base's [rawkeys] into a queue of 16 on cpu_clk; R b0: room for 8 more (count <= 8), the
 //                     base writes up to 8 only then (MultiCore coreapp/src/rawkeys.cc flush). The queue drains one event at a time into KEY's crossing as
 //                     ps2_key[9:0] = {~release, 00, code[6:0]} (the vendored keyboard's {pressed, 00, code}), a pending KEY event first; the event in flight counts until the machine has taken it.
-//   0B4-0B7 MOUSE reserved (WP16)
+//   0B4-0B7 MOUSE W   forwarded to msx_input (coder V, WP16) on the mouse bus below
 //   0C0 FB_LATEST R   b7 valid, b1:0 the buffer of the newest complete frame
 //   0C1 FRAME_SEQ R   8 bit counter that changes with every complete frame
 //   0C2-0C3 FB_OVERRUNS R   lines that could not be handed to the DDR2 side in time
@@ -41,13 +41,24 @@
 //   0D0-0DF STATUS_WORD RW  status[127:0], byte i = bits 8i+7..8i, a shadow on cpu_clk until SW_COMMIT
 //   0E0 SW_COMMIT  RW W: any write = request: the 16 bytes are copied and taken by a request/acknowledge handshake into msx_free (msx_clk.v); a request
 //                     while one is in flight is merged: when the acknowledge returns, the newest word goes out. R b0: in flight or pending.
-//   0E4-0EC RTC (WP17), 0F0-0F7 TAPE (WP13), 100-13F DISK (WP-R4a), 140-17F NV (WP-R2): reserved
+//   0E4-0EB RTC  RW   rtc[63:0] (BCD, as hps_io's), a shadow on cpu_clk until 0EC: W any write = request (the shadow goes out by a request/acknowledge
+//                     handshake into msx_free (msx_clk.v) and rtc[64] flips with it); a request while one is in flight is merged. R b0: in flight or pending.
+//   0F0-0F7 TAPE (WP13) and 188-1BF STATS, the rest: forwarded to msx_mem (block 5, coder M) on the `mm` bus; 100-13F DISK: to msx_secbuf (WP-R4a), the
+//                     `dk` bus; 140-17F NV and page 2: to msx_devram (WP-R2), the `nv` bus
 //   180-183 MSX_HZ R   msx_free edges in the last second of cpu_clk (21,477,273 +- 1; 0 until two windows after the lock)   184-187 HELD R  those of
-//                     them with the gate shut; 188-1BF reserved (WP3b, WP7: fills, writes, queue high water)
+//                     them with the gate shut; 188-1BF forwarded to msx_mem (fills, writes, queue high water)
 //   page 1 (0x1000-0x1FFF)   the loader page, write only: a write is forwarded as ld_we, ld_addr[11:0], ld_wdata[7:0] (cpu_clk, one clock after it) while
 //                     CTRL b2 is set and dropped otherwise, so a stray write cannot reach a running machine (the byte map is WP-R1's)
-//   page 2 reserved (WP-R2), page 6 (0x6000-0x6FFF) forwarded to the host's pixel layer (px_we, px_re, px_rdata)
+//   page 2 (0x2000-0x2FFF) forwarded to msx_devram (WP-R2, the `nv` bus), page 6 (0x6000-0x6FFF) forwarded to the host's pixel layer (px_we, px_re, px_rdata)
 //   everything else reads 0 and is acknowledged.
+//
+// The forwarded ranges (mouse, mm, dk, nv): a block outside this file owns the registers. Each bus is on cpu_clk and registered here: `x_we` and `x_re` are
+// one-clock pulses, `x_addr` and `fw_wdata` hold the access (x_addr is the offset inside page 0, with bit 12 set for page 2, and `x_re` / `x_we` of
+// one bus never rise in the same clock as another's). A write is taken at the clock `x_we` is high. A read: the owner registers `x_rdata` at the clock
+// `x_re` is high (it is valid the clock after; a read with a side effect, a FIFO pop, happens at that clock), and this file acknowledges the read one clock
+// later than its own registers (two clocks after `re`). A block whose data lives on another clock keeps a cpu_clk copy of it (a snapshot, as MSX_HZ
+// is) and reads that. The JTAG read of the window (msx_jrd.v) reads no forwarded range (it would change the block: `jtag_rd`), and waits while a
+// forwarded read is in flight (`fw_pend`).
 `timescale 1ns / 1ps
 module msx_regs #(
     parameter [31:0] ID = 32'h4358534D,         // "MSXC", byte 0 first
@@ -95,7 +106,28 @@ module msx_regs #(
     input  wire        sw_ack_tgl,
     // the statistics (msx_clk.v)
     input  wire [31:0] msx_hz,
-    input  wire [31:0] held_clks
+    input  wire [31:0] held_clks,
+    // the RTC (msx_clk.v crosses it)
+    output reg  [63:0] rt_x = 64'd0,
+    output reg         rt_tgl = 1'b0,
+    input  wire        rt_ack_tgl,
+    // the forwarded ranges
+    input  wire        jtag_rd,                     // `re` is the JTAG read's: a forwarded range answers 0 and is not read
+    output wire        fw_pend,                     // a forwarded read is in flight: the JTAG read waits
+    output reg  [12:0] fw_addr = 13'd0,             // offset inside page 0 (bit 12 clear) or page 2 (bit 12 set)
+    output reg  [7:0]  fw_wdata = 8'd0,
+    output reg         ms_we = 1'b0,
+    output reg         ms_re = 1'b0,  // MOUSE 0B4-0B7 (msx_input)
+    input  wire [7:0]  ms_rdata,
+    output reg         mm_we = 1'b0,
+    output reg         mm_re = 1'b0,  // TAPE 0F0-0F7, STATS 188-1BF (msx_mem)
+    input  wire [7:0]  mm_rdata,
+    output reg         dk_we = 1'b0,
+    output reg         dk_re = 1'b0,  // DISK 100-13F (msx_secbuf)
+    input  wire [7:0]  dk_rdata,
+    output reg         nv_we = 1'b0,
+    output reg         nv_re = 1'b0,  // NV 140-17F and page 2 (msx_devram)
+    input  wire [7:0]  nv_rdata
 );
     // the offsets of app/gateware.toml (TOML A), copied here by hand: a register moved there moves here
     localparam [11:0] R_IDENT_ID = 12'h000;
@@ -126,6 +158,8 @@ module msx_regs #(
     localparam [11:0] R_VIDEO_FB_STRIDE = 12'h0C8;
     localparam [11:0] R_STATUS_WORD_W0 = 12'h0D0;
     localparam [11:0] R_STATUS_WORD_COMMIT = 12'h0E0;
+    localparam [11:0] R_RTC_LO = 12'h0E4;
+    localparam [11:0] R_RTC_COMMIT = 12'h0EC;
     localparam [11:0] R_STATS_MSX_HZ = 12'h180;
     localparam [11:0] R_STATS_HELD = 12'h184;
     reg [7:0]  ctrl_r = 8'h00, vmode_r = 8'h00, picture_r = 8'h00;
@@ -167,6 +201,24 @@ module msx_regs #(
     (* ASYNC_REG = "TRUE" *) reg [1:0] sa_s = 2'b00;
     wire       sw_commit = wr0 && off == R_STATUS_WORD_COMMIT;
 
+    // ---------------------------------------------------------------- the RTC: a shadow, committed by request / acknowledge (as the status word)
+    reg [63:0] rt_sh = 64'd0;
+    reg        rt_pend = 1'b0, rt_busy = 1'b0, rt_st = 1'b0;
+    (* ASYNC_REG = "TRUE" *) reg [1:0] ra_s = 2'b00;
+    wire       rt_commit = wr0 && off == R_RTC_COMMIT;
+
+    // ---------------------------------------------------------------- the forwarded ranges
+    wire       in_p0 = !win && page == 4'h0;
+    wire       in_p2 = !win && page == 4'h2;
+    wire       sel_ms = in_p0 && off[11:2] == 10'h02D;                                  // 0B4-0B7
+    wire       sel_mm = in_p0 && (off[11:3] == 9'h01E || (off >= 12'h188 && off < 12'h1C0));   // 0F0-0F7, 188-1BF
+    wire       sel_dk = in_p0 && off[11:6] == 6'h04;                                    // 100-13F
+    wire       sel_nv = (in_p0 && off[11:6] == 6'h05) || in_p2;                         // 140-17F, page 2
+    wire       sel_fw = sel_ms | sel_mm | sel_dk | sel_nv;
+    reg  [3:0] fw_sel = 4'd0;                         // which bus the read in flight is on
+    reg        fw_rq = 1'b0, q_fw = 1'b0, ack_fw = 1'b0;
+    assign fw_pend = fw_rq;
+
     assign px_we = we & ~win & (page == 4'h6);
     assign px_re = re & ~win & (page == 4'h6);
     assign ctrl = ctrl_r;
@@ -174,9 +226,9 @@ module msx_regs #(
     assign picture = picture_r;
     assign fb_base = fbb_r;
     assign fb_stride = fbs_r;
-    assign ack = ack_r;
+    assign ack = ack_r | ack_fw;
     assign irq = |(irq_en & cause);
-    assign rdata = q_p6 ? px_rdata : q;
+    assign rdata = q_p6 ? px_rdata : q_fw ? (fw_sel[0] ? ms_rdata : fw_sel[1] ? mm_rdata : fw_sel[2] ? dk_rdata : nv_rdata) : q;
 
     integer k;
     always @(posedge clk) begin
@@ -187,7 +239,20 @@ module msx_regs #(
         s_a <= status;    s_b <= s_a; if (s_a == s_b) s_q <= s_b;
         cause <= cause | ev;
         ack_r <= 1'b0;
-        if (re | we) ack_r <= 1'b1;
+        if ((re | we) && !(re && sel_fw && !jtag_rd)) ack_r <= 1'b1;          // a forwarded read is acknowledged two clocks later
+        // ---- the forwarded ranges: the access one clock later, on the owner's bus
+        ms_we <= 1'b0; ms_re <= 1'b0; mm_we <= 1'b0; mm_re <= 1'b0; dk_we <= 1'b0; dk_re <= 1'b0; nv_we <= 1'b0; nv_re <= 1'b0;
+        fw_rq <= 1'b0; q_fw <= fw_rq; ack_fw <= fw_rq;
+        if (we && sel_fw) begin
+            fw_addr <= {in_p2, off}; fw_wdata <= wdata;
+            ms_we <= sel_ms; mm_we <= sel_mm; dk_we <= sel_dk; nv_we <= sel_nv;
+        end
+        if (re && sel_fw && !jtag_rd) begin
+            fw_addr <= {in_p2, off};
+            ms_re <= sel_ms; mm_re <= sel_mm; dk_re <= sel_dk; nv_re <= sel_nv;
+            fw_sel <= {sel_nv, sel_dk, sel_mm, sel_ms};
+            fw_rq <= 1'b1;
+        end
         q_p6 <= 1'b0;
         if (re && !win && page == 4'h6) q_p6 <= 1'b1;
         inval <= 1'b0;
@@ -220,6 +285,8 @@ module msx_regs #(
             endcase
             for (k = 0; k < 16; k = k + 1)
                 if (off == R_STATUS_WORD_W0 + k) sw_sh[8*k +: 8] <= wdata;
+            for (k = 0; k < 8; k = k + 1)
+                if (off == R_RTC_LO + k) rt_sh[8*k +: 8] <= wdata;
         end
 
         // ---- RAWKEY's queue and the event in flight
@@ -250,6 +317,15 @@ module msx_regs #(
         end else if (sw_st) begin
             sw_tgl <= ~sw_tgl; sw_st <= 1'b0;                          // one clock after the data
         end else if (sw_busy && sa_s[1] == sw_tgl) sw_busy <= 1'b0;
+
+        // ---- the RTC: request / acknowledge, a commit in flight is merged
+        ra_s <= {ra_s[0], rt_ack_tgl};
+        if (rt_commit) rt_pend <= 1'b1;
+        if (rt_pend && !rt_busy) begin
+            rt_x <= rt_sh; rt_pend <= 1'b0; rt_busy <= 1'b1; rt_st <= 1'b1;
+        end else if (rt_st) begin
+            rt_tgl <= ~rt_tgl; rt_st <= 1'b0;                          // one clock after the data
+        end else if (rt_busy && ra_s[1] == rt_tgl) rt_busy <= 1'b0;
 
         q <= 8'h00;
         if (!win && page == 4'h0) begin
@@ -302,6 +378,7 @@ module msx_regs #(
                 R_VIDEO_FB_STRIDE + 12'd2: q <= fbs_r[23:16];
                 R_VIDEO_FB_STRIDE + 12'd3: q <= fbs_r[31:24];
                 R_STATUS_WORD_COMMIT: q <= {7'd0, sw_pend | sw_busy};
+                R_RTC_COMMIT: q <= {7'd0, rt_pend | rt_busy};
                 R_STATS_MSX_HZ: q <= msx_hz[7:0];
                 R_STATS_MSX_HZ + 12'd1: q <= msx_hz[15:8];
                 R_STATS_MSX_HZ + 12'd2: q <= msx_hz[23:16];
@@ -310,7 +387,10 @@ module msx_regs #(
                 R_STATS_HELD + 12'd1: q <= held_clks[15:8];
                 R_STATS_HELD + 12'd2: q <= held_clks[23:16];
                 R_STATS_HELD + 12'd3: q <= held_clks[31:24];
-                default: if (off[11:4] == R_STATUS_WORD_W0[11:4]) q <= sw_sh[{off[3:0], 3'b000} +: 8];
+                default: begin
+                    if (off[11:4] == R_STATUS_WORD_W0[11:4]) q <= sw_sh[{off[3:0], 3'b000} +: 8];
+                    if (off >= R_RTC_LO && off < R_RTC_COMMIT) q <= rt_sh[{off[2:0] - R_RTC_LO[2:0], 3'b000} +: 8];
+                end
             endcase
         end
     end

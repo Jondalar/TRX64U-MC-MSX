@@ -5,9 +5,10 @@
 # register's offset is its address minus 0x101A0000. Taken from MultiCore's cores/ddt_novic/app/gateware.toml (the same register block) with the registers
 # machine.vmode (the 60 Hz raster) and machine.picture (the test picture, cores/msx/rtl/msx_video.v) added, and the registers of the machine (9.5 of
 # docs/specs/msx-architecture.md: load hold, key, rawkey, status word, statistics, the loader page).
-# Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer; and the offsets that
-# docs/specs/msx-architecture.md 9.5 reserves for a later package (mouse 0B4, RTC 0E4, tape 0F0, disk 100, NV 140, the rest of STATS, page 2): each package
-# declares its block when it fills them.
+# Not described: page 6 (0x101A6000-0x101A6FFF), which msx_regs forwards to the host's pixel layer; the host's TOML A owns that layer.
+# Every other range of 9.5 is declared, so each library's DRV_ names exist before its block does: the integrator declares the range as one block with one byte
+# property (`data`, the base of the range), and the owner of the block replaces that property with its fields when it hands them over (docs/handover/m1-<block>.md):
+# mouse 0B4 (coder V), rtc 0E4 (the integrator), tape 0F0 and stats_ext 188 (coder M), disk 100 (R4a), nv 140 and nv_page2 (R2).
 # desc.toml names a register of this file as "block.property" (the SDK's tools/descrec.py), so each number stands once.
 [io]
 iobase = 0x10000000
@@ -348,3 +349,104 @@ size = 0xC
     [[block.property.state]]
     name = "reset"
     value = 0x00100000
+
+# 0B4-0B7 MOUSE: ps2_mouse[23:0] in 0B4-0B6, the write of 0B6 flips ps2_mouse[24] (WP16, coder V): forwarded to msx_input on cpu_clk
+[[block]]
+name = "mouse"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00B4
+size = 0x4
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "w"
+
+# 0E4-0EC RTC (WP17): lo = rtc[31:0], hi = rtc[63:32] (BCD, as hps_io's), the write of commit (0EC) flips rtc[64] and sends the word (msx_clk.v crosses it like KEY)
+[[block]]
+name = "rtc"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00E4
+size = 0x9
+  [[block.property]]
+  name = "lo"
+  offset = 0x0
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "hi"
+  offset = 0x4
+  width = 32
+  dir = "rw"
+  [[block.property]]
+  name = "commit"
+  offset = 0x8
+  width = 8
+  dir = "w"
+
+# 0F0-0F7 TAPE: SIZE and the index-5 strobe of the tape adapter (WP13; block 5, coder M): forwarded to msx_mem
+[[block]]
+name = "tape"
+module = "msx_regs"
+owner = "core"
+address = 0x101A00F0
+size = 0x8
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+
+# 100-13F DISK: the sector service's commands and status (WP-R4a): forwarded to msx_secbuf
+[[block]]
+name = "disk"
+module = "msx_regs"
+owner = "core"
+address = 0x101A0100
+size = 0x40
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+
+# 140-17F NV: the device-RAM path of 4.5 (WP-R2): forwarded to msx_devram
+[[block]]
+name = "nv"
+module = "msx_regs"
+owner = "core"
+address = 0x101A0140
+size = 0x40
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "rw"
+
+# 188-1BF STATS, the rest: fills, writes, queue high water (WP3b, WP7; block 5, coder M): forwarded to msx_mem
+[[block]]
+name = "stats_ext"
+module = "msx_regs"
+owner = "core"
+address = 0x101A0188
+size = 0x38
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "r"
+
+# 0x101A2000-0x101A2FFF page 2: WP-R2's form (b), forwarded to msx_devram with the NV range (reads 0 until R2 fills it)
+[[block]]
+name = "nv_page2"
+module = "msx_regs"
+owner = "core"
+address = 0x101A2000
+size = 0x1000
+  [[block.property]]
+  name = "data"
+  offset = 0x0
+  width = 8
+  dir = "rw"

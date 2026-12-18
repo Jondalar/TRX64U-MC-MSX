@@ -3,24 +3,25 @@
 # Vivado runs in the stage's host/ (so ../cores/msx/ is this folder), with the same environment as tools/build_core.tcl: TRX_CORE, TRX_BUILD,
 # TRX_RTL (the core's `rtl` list), TRX_DEFS, TRX_STOP.
 #
-#  1. Before the flat flow, msx_top (rtl/msx_top.sv, the MSX machine) is synthesized out of context, alone, in its own in-memory project: its
-#     per-module utilization goes to vivado.log as `=== OOC msx_top ...` lines and to $bdir/utilization_ooc_msx_top.rpt. The flat design (host + layer2_msx) does
-#     not instantiate msx_top yet (WP3a), so it is the only place Vivado elaborates the MSX tree and the only place its numbers come from.
-#     The files are read one by one in the order of `rtl`, as tools/build_core.tcl reads them (the interfaces and typedefs of package.sv sit in the
-#     compilation unit). If that fails, the same files are read once more with one read_verilog command, and both outcomes are printed: which of
-#     the two reads works says whether the compilation unit is the problem. If both fail, 23 parts of the machine are then each elaborated alone
-#     (`=== PROBE <module>` lines), so one run names every part Vivado refuses, not only the first.
-#     Then the variants of measure/variants.tcl (docs/specs/msx-architecture.md 6.2): the same OOC synthesis with defines, with entries of `rtl` left out and idle
-#     stubs added. Each prints `=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP ..` and its per-module tables, and all go into utilization.rpt. A variant
+#  0. `msx_measure` (below) is 0 for the turns of milestone 1: the flat design (host + layer2_msx with msx_top inside it) is the only thing built, plus the
+#     post-route hierarchical utilization of it (item 4, first part) in utilization.rpt. A lever question sets it to 1 for one run: items 1 and 4 then run as
+#     they did before the flat design held the machine. Without cores/<id>/measure/variants.tcl (core msx2 has none) it is 0 whatever it says.
+#  1. (msx_measure 1) Before the flat flow, msx_top (rtl/msx_top.sv, the MSX machine) is synthesized out of context, alone, in its own in-memory project: its
+#     per-module utilization goes to vivado.log as `=== OOC msx_top ...` lines and to $bdir/utilization_ooc_msx_top.rpt. The files are read one by one in the
+#     order of `rtl`, as tools/build_core.tcl reads them (the interfaces and typedefs of package.sv sit in the compilation unit). If that fails, the same files
+#     are read once more with one read_verilog command, and both outcomes are printed: which of the two reads works says whether the compilation unit is the
+#     problem. If both fail, 23 parts of the machine are then each elaborated alone (`=== PROBE <module>` lines), so one run names every part Vivado refuses.
+#     Then the variants of measure/variants.tcl (docs/specs/msx-architecture.md 6.2): the same OOC synthesis with defines, with entries of `rtl` left out and
+#     files added. Each prints `=== VARIANT <name>: LUT .. FF .. RAMB36 .. RAMB18 .. DSP ..` and its per-module tables, and all go into utilization.rpt. A variant
 #     that fails makes the run red at the end (after the flat flow, so the bitstream log is there); the others still run.
 #  2. Then tools/build_core.tcl, unchanged, sourced at global level (it sets `bdir`, `stop` as globals that impl_pass reads, and `return`s at TRX_STOP synth).
 #  3. After it, the OOC table is appended to $bdir/utilization.rpt (which the entry bit-<id>-<key> publishes), and an OOC failure makes the run red.
 #     The lever run (docs/specs/msx-architecture.md 6.5.2): variants may name XDC files (5th field of variants.tcl, read before synth_design) and patched copies
 #     under measure/lever/ (never in the `rtl` list: nothing of measure/ is in the bitstream).
-#  4. Host switches (6.5.2): after the flat flow, with its numbers taken (post-route `report_utilization -hierarchical -hierarchical_depth 4`), the flat flow's
-#     own file tools/build_core.tcl is sourced again, four times, with TRX_STOP=synth, another TRX_BUILD and TRX_FEATURES changed (no JTAG debug master;
-#     NO_NET; both; NO_C64VIDEO, option F: the host without the C64 video path) and the pass's defines appended to the core's own (core.toml `defs`, so the
-#     passes keep MSX_V_MEASURE): the host top with the example's layer2, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
+#  4. After the flat flow, with its numbers taken: the post-route `report_utilization -hierarchical -hierarchical_depth 4` (always). With msx_measure 1 also the host
+#     switches (6.5.2): the flat flow's own file tools/build_core.tcl is sourced again, four times, with TRX_STOP=synth, another TRX_BUILD and TRX_FEATURES changed (no
+#     JTAG debug master; NO_NET; both; NO_C64VIDEO, option F: the host without the C64 video path) and the pass's defines appended to the core's own (core.toml `defs`):
+#     the host top with the machine in it, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
 #     The synthesis summaries and hierarchical reports of those and of the base are appended to utilization.rpt, a `=== HOSTSWITCH` line each.
 # Nothing here changes what the flat flow builds, so the bitstream is the example's picture path as before; this file is not a key field of
 # ci/keys.py but it is part of cores/msx/ outside app/, sim/, logo/, so a change here moves the key.
@@ -29,6 +30,9 @@ set msx_id    $::env(TRX_CORE)
 set msx_bdir  $::env(TRX_BUILD)
 set msx_cdir  ../cores/$msx_id
 file mkdir $msx_bdir
+# 1 only for a lever question, for one run (item 0)
+set msx_measure 0
+if {![file exists $msx_cdir/measure/variants.tcl]} { set msx_measure 0 }
 
 # the files of msx_top: the `rtl` list without the layer2's own plain-Verilog files (rtl/msx_regs.v ...)
 set msx_rel {}
@@ -99,6 +103,9 @@ proc msx_probe {top files} {
 set msx_ooc_text ""
 set msx_ooc_failed 0
 set msx_ooc_errors {}
+set msx_variant_text ""
+set msx_variant_failed {}
+if {$msx_measure} {
 puts "=== OOC msx_top: [llength $msx_files] files, one read_verilog per file, in `rtl` order"
 foreach {ok res} [msx_ooc full one_by_one $msx_files] {}
 if {!$ok} {
@@ -128,8 +135,6 @@ if {$ok} {
 }
 
 # the variants of measure/variants.tcl
-set msx_variant_text ""
-set msx_variant_failed {}
 if {$msx_ooc_failed} {
   puts "=== VARIANTS: skipped, the full msx_top did not synthesize"
 } else {
@@ -164,6 +169,7 @@ if {$msx_ooc_failed} {
   puts $tab
   append msx_variant_text "\n\n$tab"
 }
+}
 
 # the flat flow, unchanged
 set msx_flat_rc [catch {source ../tools/build_core.tcl} msx_flat_msg msx_flat_opts]
@@ -181,35 +187,37 @@ if {$msx_flat_rc == 0 && [file exists $msx_bdir/utilization.rpt]} {
     set h [report_utilization -hierarchical -hierarchical_depth 4 -return_string]
     append msx_host_text "\n\n=== FLAT post-route hierarchical (depth 4), features [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}] defs [expr {[info exists ::env(TRX_DEFS)] ? $::env(TRX_DEFS) : {}}]\n$h"
   }
-  set base_syn [msx_synth_numbers $msx_bdir/utilization_synth.rpt]
-  puts "=== HOSTSWITCH base (as published, synthesis): $base_syn"
-  append msx_host_text "\n=== HOSTSWITCH base (as published, synthesis): $base_syn\n"
-  if {[file exists $msx_bdir/utilization_hier_synth.rpt]} {
-    set fh [open $msx_bdir/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH base: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
-  }
-  foreach k {STOP FEATURES DEFS BUILD} { set msx_env_saved($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
-  foreach {hname hfeat hdefs} {nojtag none {} nonet jtag NO_NET nojtag_nonet none NO_NET novideo jtag NO_C64VIDEO} {
-    catch {close_design}; catch {close_project}
-    set ::env(TRX_STOP) synth
-    set ::env(TRX_FEATURES) $hfeat
-    set ::env(TRX_DEFS) [concat $msx_env_saved(DEFS) $hdefs]
-    set ::env(TRX_BUILD) build_msx_hostsw_$hname
-    puts "=== HOSTSWITCH $hname: features {$hfeat} defs {$hdefs}: host top synthesis only"
-    set hrc [catch {source ../tools/build_core.tcl} hmsg]
-    if {$hrc == 0 || $hrc == 2} {
-      set nums [msx_synth_numbers build_msx_hostsw_$hname/utilization_synth.rpt]
-      puts "=== HOSTSWITCH $hname (synthesis): $nums"
-      append msx_host_text "\n=== HOSTSWITCH $hname (features {$hfeat} defs {$hdefs}; synthesis): $nums\n"
-      if {[file exists build_msx_hostsw_$hname/utilization_hier_synth.rpt]} {
-        set fh [open build_msx_hostsw_$hname/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH $hname: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
-      }
-    } else {
-      puts "=== HOSTSWITCH $hname FAILED: $hmsg"
-      lappend msx_host_failed "$hname: $hmsg"
+  if {$msx_measure} {
+    set base_syn [msx_synth_numbers $msx_bdir/utilization_synth.rpt]
+    puts "=== HOSTSWITCH base (as published, synthesis): $base_syn"
+    append msx_host_text "\n=== HOSTSWITCH base (as published, synthesis): $base_syn\n"
+    if {[file exists $msx_bdir/utilization_hier_synth.rpt]} {
+      set fh [open $msx_bdir/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH base: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
     }
+    foreach k {STOP FEATURES DEFS BUILD} { set msx_env_saved($k) [expr {[info exists ::env(TRX_$k)] ? $::env(TRX_$k) : {}}] }
+    foreach {hname hfeat hdefs} {nojtag none {} nonet jtag NO_NET nojtag_nonet none NO_NET novideo jtag NO_C64VIDEO} {
+      catch {close_design}; catch {close_project}
+      set ::env(TRX_STOP) synth
+      set ::env(TRX_FEATURES) $hfeat
+      set ::env(TRX_DEFS) [concat $msx_env_saved(DEFS) $hdefs]
+      set ::env(TRX_BUILD) build_msx_hostsw_$hname
+      puts "=== HOSTSWITCH $hname: features {$hfeat} defs {$hdefs}: host top synthesis only"
+      set hrc [catch {source ../tools/build_core.tcl} hmsg]
+      if {$hrc == 0 || $hrc == 2} {
+        set nums [msx_synth_numbers build_msx_hostsw_$hname/utilization_synth.rpt]
+        puts "=== HOSTSWITCH $hname (synthesis): $nums"
+        append msx_host_text "\n=== HOSTSWITCH $hname (features {$hfeat} defs {$hdefs}; synthesis): $nums\n"
+        if {[file exists build_msx_hostsw_$hname/utilization_hier_synth.rpt]} {
+          set fh [open build_msx_hostsw_$hname/utilization_hier_synth.rpt r]; append msx_host_text "=== HOSTSWITCH $hname: hierarchical (synthesis, depth 8)\n[read $fh]\n"; close $fh
+        }
+      } else {
+        puts "=== HOSTSWITCH $hname FAILED: $hmsg"
+        lappend msx_host_failed "$hname: $hmsg"
+      }
+    }
+    foreach k {STOP FEATURES DEFS BUILD} { set ::env(TRX_$k) $msx_env_saved($k) }
+    catch {close_design}; catch {close_project}
   }
-  foreach k {STOP FEATURES DEFS BUILD} { set ::env(TRX_$k) $msx_env_saved($k) }
-  catch {close_design}; catch {close_project}
 }
 
 # the OOC table into the report the entry publishes

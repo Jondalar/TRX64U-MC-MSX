@@ -181,7 +181,7 @@ static uint64_t now = 0;
 static const uint64_t H_CPU = 5000, H_UI = 6667, H_SYS = 15859, H_MCLK = 40687;
 static uint64_t n_cpu = H_CPU, n_ui = H_UI, n_sys = H_SYS, n_mclk = H_MCLK;
 // ---------------------------------------------------------------- what the bench watches of the machine's clock and its crossings (public signals)
-// The machine side of layer2 is out of the flat build (core.toml defs MSX_V_MEASURE), so what msx_clk.v hands it is watched here, per step: the edges of
+// The machine (msx_top) is in layer2 now, but what msx_clk.v hands it is watched here as before, per step: the edges of
 // msx_free and of msx_clk (the gate's output), the edges of msx_free the gate did not pass, the advanced msx_clk edges with the load hold high, the key
 // events the machine takes (ps2_key[10] flips), the pulses of the loader bus and of INVAL, the commits of the status word.
 static uint64_t n_free = 0, n_mc = 0, n_shut = 0, n_lh = 0;
@@ -377,12 +377,8 @@ static void sec_regs()
     const uint8_t st = status();
     check((st & 0x04) && (st & 0x80) && !(st & 0x01) && !(st & 0x02) && !(st & 0x08) && !(st & 0x10), "STATUS: locked (b2), no machine write in flight (b7), not in reset, not held, no load done, no key busy");
     check(rd8(R_MACHINE_VARIANT) == 1, "VARIANT = 1 (MSX1)");
-    ROOT(led_kana) = 1; run_us(1);
-    check((status() & 0x20) && !(status() & 0x40), "STATUS b5 follows the KANA LED");
-    ROOT(led_kana) = 0; ROOT(led_caps) = 1; run_us(1);
-    check((status() & 0x40) && !(status() & 0x20), "STATUS b6 follows the CAPS LED");
-    ROOT(led_caps) = 0; run_us(1);
-    check(!(status() & 0x60), "both LEDs off: b5 and b6 read 0");
+    // the LEDs are msx_top's now (a wire the bench cannot drive): STATUS b5 and b6 following them is the machine bench's (a Z80 program sets PPI port C)
+    check(!(status() & 0x60), "both LEDs off after the reset: b5 and b6 read 0");
     const int ip = inval_pulses;
     wr8(R_MACHINE_INVAL, 0x5A);
     run_us(1);
@@ -392,8 +388,8 @@ static void sec_regs()
     check(rd8(R_MACHINE_CTRL) == 0x07, "CTRL b2:0 read back");
     wr8(R_MACHINE_CTRL, 0x00);
     run_us(2);
-    // the reserved offsets read 0 and take no write: MOUSE 0B4, RTC 0E4, TAPE 0F0, DISK 100, NV 140, STATS 188, page 2, a stray offset
-    const uint32_t resv[] = { 0x0B4, 0x0B6, 0x0E4, 0x0EC, 0x0F0, 0x0F7, 0x100, 0x13F, 0x140, 0x17F, 0x188, 0x1BF, 0x1C0, 0x0E1, 0x0A3, 0x0A7, 0x0AC, 0x2123, 0x3000 };
+    // the reserved offsets read 0 and take no write: MOUSE 0B4, TAPE 0F0, DISK 100, NV 140, STATS 188, page 2, a stray offset (RTC 0E4-0EC is the integrator's register now: the machine bench). Their blocks answer 0 until merged; the check goes when a block does (its registers are the machine bench's)
+    const uint32_t resv[] = { 0x0B4, 0x0B6, 0x0F0, 0x0F7, 0x100, 0x13F, 0x140, 0x17F, 0x188, 0x1BF, 0x1C0, 0x0E1, 0x0A3, 0x0A7, 0x0AC, 0x2123, 0x3000 };
     bool zero = true;
     for (uint32_t r : resv) { wr8(r, 0xFF); zero &= rd8(r) == 0; }
     check((jt_read(R_MACHINE_STATUS) >> 8 & 0xFF) == 1, "JTAG reads the new registers as the app does (VARIANT)");

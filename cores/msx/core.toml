@@ -14,9 +14,8 @@ blocks       = ["host", "common", "gideon", "icepi", "tools"]
 # the host's build switches (MultiCore's mono_env): TRX_FEATURES = the host blocks besides the core (uci, jtag, streams), TRX_DEFS = Verilog
 # defines for the whole design. The network stays in (no NO_NET).
 features     = "jtag"
-# MSX_V_MEASURE: layer2_msx.v leaves msx_top out of the flat flow until WP-M1 (build.tcl measures it out of context; the host-switch passes and
-# sim/l2/l2.sh take these defines too)
-defs         = "MSX_V_MEASURE"
+# MSX1 (WP-M1, 9.4): MSX_V_OPLL1 one OPLL, MSX_V_NO_TC no TC8566AF (the WD face only), MSX_V_VRAM16 the VRAM of 16 KiB (N7). msx_top is in the flat flow; the sim benches take these defines too
+defs         = "MSX_V_OPLL1 MSX_V_NO_TC MSX_V_VRAM16"
 # the core's own RTL besides layer2_msx.v, read in this order by build.tcl (SystemVerilog files with -sv: tools/build_core.tcl)
 rtl          = [
   # the layer2's own files (register block, clock and gate, frame writer, raster, clock load, JTAG read)
@@ -37,6 +36,13 @@ rtl          = [
   "rtl/msx_ram.sv",
   # our own modules, which take a vendored module's place (rtl/own/, each with its header; the vendored original stays in the tree and is not compiled): keyboard.sv for peripheral/keyboard.sv (WP-R3)
   "rtl/own/keyboard.sv",
+  "rtl/stub/msx1/dev_kanji12.sv",
+  "rtl/stub/msx1/dev_matsushita.sv",
+  "rtl/stub/msx1/dev_msx2_ram.sv",
+  "rtl/stub/msx1/dev_rensha_turbo.sv",
+  "rtl/stub/msx1/dev_rtc.sv",
+  "rtl/stub/msx1/dev_s1985.sv",
+  "rtl/stub/msx1/dev_v99.sv",
   "rtl/stub/dev_YM2148.sv",
   "rtl/stub/dev_msx_midi.sv",
   "rtl/stub/dev_ocm.sv",
@@ -55,12 +61,10 @@ rtl          = [
   "rtl/patched/msx_system.sv",
   "rtl/patched/nvram.sv",
   "rtl/patched/receive.sv",
-  "rtl/patched/tc8566af.sv",
   "rtl/patched/transmit.sv",
   "rtl/patched/wd279x_demodulator.sv",
   "rtl/patched/wd279x_modulator.sv",
   "rtl/patched/dev_latch_port.sv",
-  "rtl/patched/dev_msx2_ram.sv",
   "rtl/own/msx_loader.sv",
   "rtl/patched/tv80.sv",
   "rtl/patched/tv80_mcode.sv",
@@ -76,19 +80,12 @@ rtl          = [
   "vendor/msx_mister/rtl/msx/devices.sv",
   "vendor/msx_mister/rtl/msx/devices/dac.sv",
   "vendor/msx_mister/rtl/msx/devices/kanji.sv",
-  "vendor/msx_mister/rtl/msx/devices/kanji12.sv",
-  "vendor/msx_mister/rtl/msx/devices/matsushita.sv",
   "vendor/msx_mister/rtl/msx/devices/opll.sv",
   "vendor/msx_mister/rtl/msx/devices/ppi.sv",
   "vendor/msx_mister/rtl/msx/devices/psg.sv",
-  "vendor/msx_mister/rtl/msx/devices/rensha_turbo.sv",
   "vendor/msx_mister/rtl/msx/devices/reset_status.sv",
-  "vendor/msx_mister/rtl/msx/devices/rtc.sv",
-  "vendor/msx_mister/rtl/msx/devices/s1985.sv",
   "vendor/msx_mister/rtl/msx/devices/scc.sv",
-  "vendor/msx_mister/rtl/msx/devices/tc8566af.sv",
   "vendor/msx_mister/rtl/msx/devices/tms.sv",
-  "vendor/msx_mister/rtl/msx/devices/v99.sv",
   "vendor/msx_mister/rtl/msx/devices/video_idle.sv",
   "vendor/msx_mister/rtl/msx/devices/wd2793.sv",
   "vendor/msx_mister/rtl/msx/msx_slots.sv",
@@ -129,13 +126,6 @@ rtl          = [
   "vendor/msx_mister/rtl/nvram_hps.sv",
   "vendor/msx_mister/rtl/peripheral/CPU/tv80_alu.sv",
   "vendor/msx_mister/rtl/peripheral/CPU/tv80a.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/digifilter.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/headseek.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/nrdet.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/seekcont.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftdiv.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/sftfrac.sv",
-  "vendor/msx_mister/rtl/peripheral/FDC/TC8566AF/signext.sv",
   "vendor/msx_mister/rtl/peripheral/FDC/WD279x/wd279x.sv",
   "vendor/msx_mister/rtl/peripheral/FDC/WD279x/wd279x_command_I.sv",
   "vendor/msx_mister/rtl/peripheral/FDC/WD279x/wd279x_command_II.sv",
@@ -166,20 +156,6 @@ rtl          = [
   "vendor/msx_mister/rtl/peripheral/SOUND/jt49/hdl/jt49_noise.v",
   "vendor/msx_mister/rtl/peripheral/SOUND/scc_wave.sv",
   "vendor/msx_mister/rtl/peripheral/UART/uart_rx.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_access_slots.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_colordec.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_command.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic123m.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_graphic4567.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_hvcounter.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_interrupt.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ntsc_pal.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ram.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_register.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_sprite.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_ssg.sv",
-  "vendor/msx_mister/rtl/peripheral/VIDEO/VDP/vdp_text12.sv",
   "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_addr_mux.sv",
   "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_clk_gen.sv",
   "vendor/msx_mister/rtl/peripheral/VIDEO/VDP18/vdp18_col_mux.sv",
@@ -193,7 +169,6 @@ rtl          = [
   "vendor/msx_mister/rtl/peripheral/flash.sv",
   "vendor/msx_mister/rtl/peripheral/jt8255.v",
   "vendor/msx_mister/rtl/peripheral/ps2mouse.sv",
-  "vendor/msx_mister/rtl/peripheral/rtc.sv",
   "vendor/msx_mister/rtl/peripheral/tape.sv",
   "vendor/msx_mister/rtl/system_memory.sv",
   # the shell

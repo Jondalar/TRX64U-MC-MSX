@@ -1,4 +1,4 @@
-// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; see msx_system.sv.diff
+// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): FDC_PKG users, nv_busy/upload_busy/nv_dirty ports, block_device_FDD passed whole (N_FDC = 1 only); msx_loader (the app's tables) in the place of memory_upload, which stays behind MSX_UPSTREAM_LOADER; the VRAM of MSX::VRAM_AW address bits (N7: 14 in MSX1, no vram_hi); see msx_system.sv.diff
 // msx_system
 //
 // Copyright (c) 2026 Molekula
@@ -449,23 +449,29 @@ always_ff @(posedge clock_bus.clk) mem_phase <= mem_phase_next;
 assign cpu_phase      = cpu_bus_phase || mem_phase;
 assign cpu_phase_next = cpu_bus_phase_next || mem_phase_next;
 
-// VDP video RAM
-spram #(.addr_width(16),.mem_name("VRA2")) vram_lo
+// VDP video RAM: MSX::VRAM_AW bits of address, 16 (vram_lo and vram_hi: the V99xx) or 14 (vram_lo alone: the TMS99xx, which writes we_lo and reads q_lo only)
+spram #(.addr_width(MSX::VRAM_AW),.mem_name("VRA2")) vram_lo
 (
    .clock(clock_bus.clk),
-   .address(vram_bus.addr),
+   .address(vram_bus.addr[MSX::VRAM_AW-1:0]),
    .wren(vram_bus.we_lo),
    .data(vram_bus.data),
    .q(vram_bus.q_lo)
 );
-spram #(.addr_width(16),.mem_name("VRA3")) vram_hi
-(
-   .clock(clock_bus.clk),
-   .address(vram_bus.addr),
-   .wren(vram_bus.we_hi),
-   .data(vram_bus.data),
-   .q(vram_bus.q_hi)
-);
+generate
+if (MSX::VRAM_AW == 16) begin : g_vram_hi
+   spram #(.addr_width(16),.mem_name("VRA3")) vram_hi
+   (
+      .clock(clock_bus.clk),
+      .address(vram_bus.addr),
+      .wren(vram_bus.we_hi),
+      .data(vram_bus.data),
+      .q(vram_bus.q_hi)
+   );
+end else begin : g_no_vram_hi
+   assign vram_bus.q_hi = 8'h00;
+end
+endgenerate
 
 /////////////////   SRAM SAVE   /////////////////
 // Images mounted by the HPS per owner (doc/ukladani-sram.md): 0 machine, 1 slot A, 2 slot B

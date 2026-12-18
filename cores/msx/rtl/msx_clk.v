@@ -25,6 +25,7 @@
 //                send a second request before the acknowledge: a commit in flight is merged there. Bits that are not the app's are forced here: 0 is
 //                CTRL b0, 27 the pause (our halt replaces it), 10 and 21 reset the machine directly (eject and reset are app actions), 38 starts the
 //                save of nvram (R2's); all but bit 0 read 0.
+//   RTC          as the status word: rt_x set a cpu_clk before rt_tgl moves, the pair onto msx_free, rtc[64] flips with the data (WP17).
 //   statistics   msx_free counts its own edges and those with the gate shut; msx_regs.v's window of FREQ_WIN cpu_clk (1 s) asks for a snapshot of both
 //                with a toggle; the snapshot goes back by a toggle: MSX_HZ = msx_free edges in that window (21,477,273 +- 1) and HELD = those with run low.
 //                The counter keeps the MMCM and its buffers in the design until msx_top is in the flat flow (WP-M1); the machine-side load counter
@@ -53,6 +54,9 @@ module msx_clk #(
     input  wire [127:0] sw_x,                       // the status word on its way
     input  wire         sw_tgl,
     output wire         sw_ack_tgl,
+    input  wire [63:0]  rt_x,                       // the RTC on its way (msx_regs.v)
+    input  wire         rt_tgl,
+    output wire         rt_ack_tgl,
     // ---- msx_free side
     input  wire         stall,                      // WP3b / WP7: lookup && miss, or the write queue full (combinational from the compare)
     input  wire         dev_win,                    // WP-R2: the device-RAM window
@@ -63,7 +67,8 @@ module msx_clk #(
     output wire         m_load_hold,                // upload_reset
     output wire         m_reset_hold,
     output reg  [10:0]  ps2_key = 11'd0,
-    output wire [127:0] status
+    output wire [127:0] status,
+    output wire [64:0]  rtc                         // hps_io's RTC word: [63:0] BCD, [64] flips with every set
 );
     // ---------------------------------------------------------------- the clock
     wire fb, mmcm_o, locked;
@@ -120,6 +125,20 @@ module msx_clk #(
         end
     end
     assign sw_ack_tgl = sack;
+    // the RTC: the same request / acknowledge pair as the status word, onto msx_free; rtc[64] flips with the data, which the machine reads on msx_clk
+    // (the same clock, gated), so the word changes between two machine edges (rtc.sv samples the toggle on its own clock enable)
+    reg  [2:0]   rs_s = 3'b000;
+    reg  [64:0]  rt_m = 65'd0;
+    reg          rack = 1'b0;
+    always @(posedge msx_free) begin
+        rs_s <= {rs_s[1:0], rt_tgl};
+        if (rs_s[2] != rs_s[1]) begin
+            rt_m <= {~rt_m[64], rt_x};              // set a cpu_clk clock before rt_tgl moved: stable here
+            rack <= rs_s[1];
+        end
+    end
+    assign rt_ack_tgl = rack;
+    assign rtc = rt_m;
     // 0 CTRL b0 (m_reset_hold, below), 10 and 21 reset directly, 27 the pause, 38 the save of nvram
     localparam [127:0] FORCE0 = (128'd1 << 0) | (128'd1 << 10) | (128'd1 << 21) | (128'd1 << 27) | (128'd1 << 38);
     assign status = (sw_m & ~FORCE0) | {127'd0, m_reset_hold};

@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# WP2 of the MSX core (docs/specs/msx-architecture.md 9): the RTL of cores/msx/ as `rtl` in core.toml lists it, elaborated by Verilator with msx_top as top.
+# WP2 of the MSX core (docs/specs/msx-architecture.md 9): the RTL of cores/msx/ as `rtl` in core.toml lists it (MSX1, core msx; core.toml's `defs` are the -D flags),
+# elaborated by Verilator with layer2_msx (the integrated top: layer2, the machine msx_top and every block) as top; and the same for the list of core msx2 (variant `msx2` of measure/variants.tcl, its defines), steps 4 and 5 and 6.
 #   1  every rtl/**/*.diff applied to the vendored file it names (the `--- a/<path under vendor/msx_mister/rtl>` line, patch -F0) gives exactly our copy
 #      (app/tests/test_vendor.cc S1.7 is the same check in CI, without `patch`)
 #   2  every rtl/gen/*.mem is what app/tools/mif2mem.py makes of its vendored .mif
-#   3  `verilator --lint-only -sv --top-module msx_top` over the list (the example's own layer2 files, the .v files straight under rtl/, are the layer2's:
-#      not in it): no error and no warning. Four classes are off because the vendored code has them (PINMISSING: unconnected outputs; WIDTHEXPAND,
+#   3  `verilator --lint-only -sv --top-module layer2_msx` over the list (the top is layer2_msx, the integrated design, with sim/l2/unisim.v for the primitives): no error and no warning. Four classes are off because the vendored code has them (PINMISSING: unconnected outputs; WIDTHEXPAND,
 #      WIDTHTRUNC: widths of constants and indices; MULTIDRIVEN: `initial` beside always_ff); rtl/ files of ours are also checked with -Wall -Wno-fatal
 #      and a count printed, none of those four classes may be in a file of ours
-#   4  every file of the list defines a module, package or interface that is elaborated under msx_top (Verilator --json-only), none is defined twice
-#   5  every stub is needed: the list without it does not elaborate and Verilator names the module it misses (so no vendored file defines it)
-#   6  the OOC measurement variants of measure/variants.tcl (build.tcl runs them in Vivado): each one, with its defines, entries left out and stubs added,
-#      elaborates under Verilator as msx_top; every entry it leaves out is in the list, every stub of measure/stub/ is used by a variant; controls: the same
-#      without its stubs (or lever copies) does not elaborate, the three defines reach the package; the lever copy of measure/lever/ (N4 TC + N5, WP-R4b's rule) has its .diff and dated
+#   4  every file of the list defines a module, package or interface that is elaborated under layer2_msx (Verilator --json-only), none is defined twice
+#   5  every stub is needed: the list without it does not elaborate and Verilator names the module it misses (so no vendored file defines it); rtl/stub/msx1/ against the
+#      msx list, rtl/stub/msx2/ against the msx2 list
+#   6  the variants of measure/variants.tcl (`msx2` is the second bitstream's list; build.tcl runs them in Vivado when its `msx_measure` is 1): each one, with its defines,
+#      entries left out and files added, elaborates under Verilator as layer2_msx; every entry it leaves out is in the list; the msx2 list passes step 4 (every file
+#      reached, each module once) and step 5 (its stubs needed); controls: the same
+#      without its stubs (or lever copies) does not elaborate, the four defines reach the package; the lever copy of measure/lever/ (N4 TC + N5, WP-R4b's rule) has its .diff and dated
 #      first line (step 1), as do the rtl/patched/*.sv and *.v copies (the no-loss levers N1-N4 WD are patched copies in the `rtl` list), XDC files named by a variant exist, nothing of measure/ is in the rtl list
 #   7  controls: a copy with one byte changed, a .mem with one byte changed, a diff that no longer applies, a list without msx_package.sv, a duplicate
 #      definition: each must turn its check red
@@ -32,14 +34,15 @@ ok()  { echo "pass  $*"; }
 bad() { echo "FAIL  $*"; fails=$((fails + 1)); }
 expect_fail() { echo "pass  control: $*"; }
 
-# the list, as tools/build_core.sh hands it to Vivado (cfg rtl), minus the layer2's own files
+# the integrated top: layer2_msx.v and the primitives it instantiates (sim/l2/unisim.v: MMCM, BUFG, BUFGCE), then the list as tools/build_core.sh hands it to Vivado (cfg rtl)
 python3 -I - "$ROOT" > "$W/list" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1] + "/tools")
 import trx64cfg
+print("layer2_msx.v")
+print("sim/l2/unisim.v")
 for f in trx64cfg.core("msx")["rtl"]:
-    if not (f.startswith("rtl/") and f.endswith(".v") and "/" not in f[len("rtl/"):]):
-        print(f)
+    print(f)
 PY
 [ -s "$W/list" ] || { echo "lint.sh: no rtl list"; exit 2; }
 sed "s|^|$CORE/|" "$W/list" > "$W/files"
@@ -79,15 +82,24 @@ for f in $(grep -rhoE 'mem_init_file *\( *"[^"]+"' "$V" | sed -E 's/.*"([^"]+)"/
 done
 
 # ---- 3: the elaboration
-VOPT=(--lint-only -sv --top-module msx_top -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN)
+# core.toml's `defs`: the MSX1 bitstream's package parameters (the variants below replace them with their own)
+DEFS=(); for d in $(python3 -I - "$ROOT" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/tools")
+import trx64cfg
+print(trx64cfg.core("msx").get("defs", ""))
+PY
+); do DEFS+=("-D$d"); done
+VBASE=(--lint-only -sv --top-module layer2_msx -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN)
+VOPT=("${VBASE[@]}" ${DEFS[@]+"${DEFS[@]}"})
 mapfile_files() { tr '\n' ' ' < "$W/files"; }
 # shellcheck disable=SC2046
-if verilator "${VOPT[@]}" $(mapfile_files) > "$W/v.log" 2>&1; then ok "verilator --lint-only, top msx_top: no error, no warning ($(wc -l < "$W/files" | tr -d ' ') files)"
-else head -40 "$W/v.log"; bad "verilator --lint-only, top msx_top"; fi
+if verilator "${VOPT[@]}" $(mapfile_files) > "$W/v.log" 2>&1; then ok "verilator --lint-only, top layer2_msx: no error, no warning ($(wc -l < "$W/files" | tr -d ' ') files)"
+else head -40 "$W/v.log"; bad "verilator --lint-only, top layer2_msx"; fi
 # shellcheck disable=SC2046
-verilator --lint-only -sv --top-module msx_top -Wall -Wno-fatal $(mapfile_files) > "$W/vall.log" 2>&1 || true
-ours="$(grep -E '^%Warning-(PINMISSING|WIDTHEXPAND|WIDTHTRUNC|MULTIDRIVEN|LATCH|UNOPT|COMBDLY|BLKSEQ|CASEINCOMPLETE|WIDTH)' "$W/vall.log" | grep -E "$CORE/rtl/(msx_top|msx_ram|stub)" || true)"
-if [ -z "$ours" ]; then ok "-Wall: no width, latch, multidriven or missing-pin warning in rtl/msx_top.sv, msx_ram.sv, stub/"
+verilator --lint-only -sv --top-module layer2_msx -Wall -Wno-fatal $(mapfile_files) > "$W/vall.log" 2>&1 || true
+ours="$(grep -E '^%Warning-(PINMISSING|WIDTHEXPAND|WIDTHTRUNC|MULTIDRIVEN|LATCH|UNOPT|COMBDLY|BLKSEQ|CASEINCOMPLETE|WIDTH)' "$W/vall.log" | grep -E "$CORE/(rtl/(msx_top|msx_ram|stub)|(layer2_msx\.v|rtl/(msx_regs|msx_clk)).*)" | grep -v -E "^%Warning-WIDTH(EXPAND|TRUNC):.*(layer2_msx\.v|rtl/(msx_regs|msx_clk)\.v)" || true)"
+if [ -z "$ours" ]; then ok "-Wall: no width, latch, multidriven or missing-pin warning in rtl/msx_top.sv, msx_ram.sv, stub/ (and, but for the widths of constants, layer2_msx.v, msx_regs.v, msx_clk.v)"
 else echo "$ours" | head; bad "-Wall warnings of a class that matters in a file of ours"; fi
 echo "      (-Wall counts, all files: $(grep -c '^%Warning' "$W/vall.log") warnings, of the vendored code; the classes off above: $(grep -cE '^%Warning-(PINMISSING|WIDTHEXPAND|WIDTHTRUNC|MULTIDRIVEN)' "$W/vall.log"))"
 
@@ -101,10 +113,7 @@ else head -20 "$W/up.log"; bad "verilator --lint-only with MSX_UPSTREAM_LOADER";
 if verilator "${VOPT[@]}" $(tr '\n' ' ' < "$W/files_up") > "$W/up2.log" 2>&1; then bad "control: the vendored-loader list elaborates without MSX_UPSTREAM_LOADER"; else expect_fail "the vendored-loader list does not elaborate without MSX_UPSTREAM_LOADER"; fi
 
 # ---- 4: reachable files, single definitions
-# shellcheck disable=SC2046
-verilator --json-only -sv --top-module msx_top -Wno-fatal -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN --Mdir "$W/j" $(mapfile_files) > "$W/j.log" 2>&1 \
-  || { tail -5 "$W/j.log"; bad "verilator --json-only"; }
-python3 -I - "$W/j/Vmsx_top.tree.json" "$W/files" <<'PY' || fails=$((fails + 1))
+cat > "$W/reach.py" <<'PY'
 import json, re, sys, collections
 tree = json.load(open(sys.argv[1]))
 used = set()
@@ -133,14 +142,18 @@ for f in files:
     if not mods:
         print("FAIL  %s defines no module" % f); bad = True
     elif not any(m in used for m in mods):
-        print("FAIL  %s: none of its modules (%s) is elaborated under msx_top" % (f, " ".join(mods))); bad = True
+        print("FAIL  %s: none of its modules (%s) is elaborated under layer2_msx" % (f, " ".join(mods))); bad = True
 if bad:
     sys.exit(1)
-print("pass  every file of the list defines a module, package or interface elaborated under msx_top, each defined once (%d elaborated)" % len(used))
+print("pass  every file of the list defines a module, package or interface elaborated under layer2_msx, each defined once (%d elaborated)" % len(used))
 PY
+# shellcheck disable=SC2046
+verilator --json-only -sv --top-module layer2_msx -Wno-fatal -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN ${DEFS[@]+"${DEFS[@]}"} --Mdir "$W/j" $(mapfile_files) > "$W/j.log" 2>&1 \
+  || { tail -5 "$W/j.log"; bad "verilator --json-only"; }
+python3 -I "$W/reach.py" "$W/j/Vlayer2_msx.tree.json" "$W/files" msx || fails=$((fails + 1))
 
 # ---- 5: every stub is needed
-for s in "$CORE"/rtl/stub/*.sv; do
+for s in "$CORE"/rtl/stub/*.sv "$CORE"/rtl/stub/msx1/*.sv; do
   m="$(basename "$s" .sv)"
   grep -v -x -F "$s" "$W/files" | tr '\n' ' ' > "$W/files_wo"
   # shellcheck disable=SC2046
@@ -148,7 +161,7 @@ for s in "$CORE"/rtl/stub/*.sv; do
   elif grep -q "Cannot find file containing module: '$m'" "$W/wo.log"; then :
   else head -5 "$W/wo.log"; bad "the list without stub/$m.sv fails, but not for the missing module $m"; fi
 done
-ok "each of $(ls "$CORE"/rtl/stub/*.sv | wc -l | tr -d ' ') stubs is the module Verilator misses without it"
+ok "each of $(ls "$CORE"/rtl/stub/*.sv "$CORE"/rtl/stub/msx1/*.sv | wc -l | tr -d ' ') stubs of the msx list is the module Verilator misses without it"
 
 # ---- 6: the measurement variants
 python3 -I - "$CORE" "$W/files" > "$W/variants" <<'PY' || bad "measure/variants.tcl cannot be read"
@@ -177,6 +190,22 @@ while IFS='|' read -r vn vdefs vdrop vadd vxdc; do
   # shellcheck disable=SC2046
   if verilator "${VOPT[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
   else head -20 "$W/var-$vn.log"; bad "variant $vn does not elaborate"; fi
+  if [ "$vn" = msx2 ]; then
+    # the second bitstream's list: its files all reached, each module once, its stubs needed
+    # shellcheck disable=SC2046
+    verilator --json-only -sv --top-module layer2_msx -Wno-fatal -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN ${dflags[@]+"${dflags[@]}"} --Mdir "$W/j2" $(tr '\n' ' ' < "$W/vfiles") > "$W/j2.log" 2>&1 \
+      || { tail -5 "$W/j2.log"; bad "verilator --json-only, list msx2"; }
+    python3 -I "$W/reach.py" "$W/j2/Vlayer2_msx.tree.json" "$W/vfiles" msx2 || fails=$((fails + 1))
+    for s in "$CORE"/rtl/stub/*.sv "$CORE"/rtl/stub/msx2/*.sv; do
+      m="$(basename "$s" .sv)"
+      grep -v -x -F "$s" "$W/vfiles" | tr '\n' ' ' > "$W/files_wo2"
+      # shellcheck disable=SC2046
+      if verilator "${VBASE[@]}" ${dflags[@]+"${dflags[@]}"} $(cat "$W/files_wo2") > "$W/wo2.log" 2>&1; then bad "msx2 list without stub/$m.sv elaborates: the stub replaces nothing"
+      elif grep -q "Cannot find file containing module: '$m'" "$W/wo2.log"; then :
+      else head -5 "$W/wo2.log"; bad "msx2 list without stub/$m.sv fails, but not for the missing module $m"; fi
+    done
+    ok "msx2 list: each stub (rtl/stub/*.sv, rtl/stub/msx2/*.sv) is the module Verilator misses without it"
+  fi
   if [ -n "$vadd" ]; then
     grep -v -F -x -f <(for f in $vadd; do echo "$CORE/$f"; done) "$W/vfiles" > "$W/vfiles_nostub"
     # shellcheck disable=SC2046
@@ -187,10 +216,9 @@ done < "$W/variants"
 xdc_ok measure/lever/not_there.xdc && bad "control: a missing XDC passes" || expect_fail "a variant naming a missing XDC is noticed"
 for x in "$CORE"/measure/lever/*.xdc; do case " $usedx " in *" measure/lever/$(basename "$x") "*) ;; *) bad "measure/lever/$(basename "$x") is used by no variant";; esac; done
 for s in "$CORE"/measure/lever/*.sv "$CORE"/measure/lever/*.v; do case " $used " in *" measure/lever/$(basename "$s") "*) ;; *) bad "measure/lever/$(basename "$s") is used by no variant";; esac; done
-for s in "$CORE"/measure/stub/*.sv; do case " $used " in *" measure/stub/$(basename "$s") "*) ;; *) bad "measure/stub/$(basename "$s") is used by no variant";; esac; done
 # the defines reach the package: preprocessed with them N_OPLL is 1, N_TC8566AF 0, N_SCC 1, without them 2, 1 and 2
-pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int N_(OPLL|SCC|TC8566AF) ' | sed -E 's/.*N_([A-Z0-9]+) *= *([0-9]+).*/\1=\2/' | tr '\n' ' '; }
-if [ "$(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC -DMSX_V_SCC1)" = "OPLL=1 SCC=1 TC8566AF=0 " ] && [ "$(pk)" = "OPLL=2 SCC=2 TC8566AF=1 " ]; then ok "MSX_V_OPLL1 sets N_OPLL 1, MSX_V_NO_TC N_TC8566AF 0, MSX_V_SCC1 N_SCC 1 (without them 2, 1 and 2)"
+pk() { verilator -E -sv "$@" "$CORE/rtl/msx_package.sv" 2> /dev/null | grep -E 'localparam int (N_(OPLL|SCC|TC8566AF)|VRAM_AW) ' | sed -E 's/.*(N_)?(VRAM_AW|OPLL|SCC|TC8566AF) *= *([0-9]+).*/\2=\3/' | tr '\n' ' '; }
+if [ "$(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC -DMSX_V_SCC1 -DMSX_V_VRAM16)" = "VRAM_AW=14 OPLL=1 SCC=1 TC8566AF=0 " ] && [ "$(pk)" = "VRAM_AW=16 OPLL=2 SCC=2 TC8566AF=1 " ]; then ok "MSX_V_OPLL1 sets N_OPLL 1, MSX_V_NO_TC N_TC8566AF 0, MSX_V_SCC1 N_SCC 1, MSX_V_VRAM16 VRAM_AW 14 (without them 2, 1, 2 and 16)"
 else bad "the variant defines do not set N_OPLL / N_SCC / N_TC8566AF in rtl/msx_package.sv ($(pk -DMSX_V_OPLL1 -DMSX_V_NO_TC -DMSX_V_SCC1) / $(pk))"; fi
 
 # ---- 7: controls

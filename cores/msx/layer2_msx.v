@@ -12,7 +12,7 @@
 // What this file fixes: a 352 x 200 picture, which stands in five places that change together: msx_pixw's COLS and LINES, msx_regs' PIX_W and
 // GEOM_LINES, msx_video's W and H, app/desc.toml [video] w and h, and W and H of app/lib/msx.cc. ID "MSXC", four buffers. VARIANT 1 (MSX1); the
 // generator of core msx2 (WP-V) writes ID "MSX2" and VARIANT 2 here.
-// msx_top (the machine) is in the file but out of the flat build while core.toml `defs` names MSX_V_MEASURE (WP-M1 takes it out).
+// msx_top (the machine) is in the flat build (WP-M1: the define MSX_V_MEASURE and the measuring of msx_top out of context are gone).
 // tools/build_core.sh renames the module to `layer2`, the module the host top instantiates, and builds host and core flat as one bitstream
 // (a large core). What the core does not use sits at the idle value of the host's decoupler: no drive, no IEC, no cartridge port, no sound.
 // Network, USB and SD are the host's (the app uses them through the base); the way back to the host menu is the ICAP loader of the host top.
@@ -286,6 +286,9 @@ module layer2_msx (
     wire        kx_tgl, kx_ack_tgl, sw_tgl, sw_ack_tgl;
     wire [127:0] sw_x, ms_status;
     wire [10:0] ps2_key;
+    wire [63:0] rt_x;
+    wire        rt_tgl, rt_ack_tgl;
+    wire [64:0] rtc;
     wire        held = halt_q & (ack_c | ~locked_c);
     msx_clk clk_i (
         .cpu_clk(cpu_clk), .cpu_rst(cpu_rst),
@@ -294,8 +297,10 @@ module layer2_msx (
         .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
         .stall(1'b0), .dev_win(1'b0),                  // WP3b / WP7: the cache's miss and the write queue; WP-R2: the device-RAM window
         .msx_free(msx_free), .msx_clk(msx_clk), .rst_core(rst_core),
-        .m_load_hold(m_load_hold), .m_reset_hold(m_reset_hold), .ps2_key(ps2_key), .status(ms_status)
+        .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
+        .m_load_hold(m_load_hold), .m_reset_hold(m_reset_hold), .ps2_key(ps2_key), .status(ms_status), .rtc(rtc)
     );
+    wire        led_kana, led_caps;                    // msx_top's LEDs (machine)
     (* ASYNC_REG = "TRUE" *) reg [1:0] kana_s = 2'b00, caps_s = 2'b00;      // the LEDs of the machine, on msx_clk: quasi-static
     always @(posedge cpu_clk) begin kana_s <= {kana_s[0], led_kana}; caps_s <= {caps_s[0], led_caps}; end
     wire [15:0] rgb565;
@@ -319,6 +324,13 @@ module layer2_msx (
     wire        j_re, j_ack, regs_ack;
     wire [16:0] j_addr;
     // the loader bus of 9.5 (cpu_clk; the byte map is WP-R1's) and INVAL (WP7)
+    // the forwarded ranges of 9.5 (msx_regs.v header): each block owns its registers on its bus, on cpu_clk. The read data of a block that is not merged yet
+    // is 0 (reserved offsets read 0); docs/handover/integrator-plan.md says where each bus lands.
+    wire        fw_pend;
+    wire [12:0] fw_addr;
+    wire [7:0]  fw_wdata;
+    wire        ms_we, ms_re, mm_we, mm_re, dk_we, dk_re, nv_we, nv_re;
+    wire [7:0]  ms_rdata = 8'd0, mm_rdata = 8'd0, dk_rdata = 8'd0, nv_rdata = 8'd0;
     wire        ld_we, inval;
     wire [11:0] ld_addr;
     wire [7:0]  ld_wdata;
@@ -329,31 +341,31 @@ module layer2_msx (
         .fb_latest(fb_latest), .fb_seq(fb_seq), .fb_over(fb_over), .fb_base(fb_base), .fb_stride(fb_stride),
         .inval(inval), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata),
         .kx_data(kx_data), .kx_tgl(kx_tgl), .kx_ack_tgl(kx_ack_tgl), .sw_x(sw_x), .sw_tgl(sw_tgl), .sw_ack_tgl(sw_ack_tgl),
-        .msx_hz(msx_hz), .held_clks(held_clks)
+        .msx_hz(msx_hz), .held_clks(held_clks),
+        .rt_x(rt_x), .rt_tgl(rt_tgl), .rt_ack_tgl(rt_ack_tgl),
+        .jtag_rd(j_re), .fw_pend(fw_pend), .fw_addr(fw_addr), .fw_wdata(fw_wdata),
+        .ms_we(ms_we), .ms_re(ms_re), .ms_rdata(ms_rdata), .mm_we(mm_we), .mm_re(mm_re), .mm_rdata(mm_rdata),
+        .dk_we(dk_we), .dk_re(dk_re), .dk_rdata(dk_rdata), .nv_we(nv_we), .nv_re(nv_re), .nv_rdata(nv_rdata)
     );
     assign cw_ack = regs_ack & ~j_ack;
     // trxdbg's `trx <off>` (MultiCore tools/trxdbg.sh): the window over JTAG, read only; out with the host's debug master (features without "jtag")
     msx_jrd jrd (
         .sys_clk(sys_clk), .dbg_addr(dbg_addr), .dbg_re(dbg_re), .dbg_we(dbg_we), .dbg_wdata(dbg_wdata), .dbg_trx_sel(dbg_trx_sel),
         .j_rdata(trx_j_rdata), .j_rvalid(trx_j_rvalid),
-        .cpu_clk(cpu_clk), .cw_re(cw_re), .cw_we(cw_we), .j_re(j_re), .j_addr(j_addr), .rdata(cw_rdata), .j_ack(j_ack)
+        .cpu_clk(cpu_clk), .cw_re(cw_re | fw_pend), .cw_we(cw_we), .j_re(j_re), .j_addr(j_addr), .rdata(cw_rdata), .j_ack(j_ack)
     );
 
     // ---------------------------------------------------------------- the machine (msx_top) and the bundle of 9.5
-    // msx_top is out of the flat flow while core.toml `defs` names MSX_V_MEASURE (WP-M1 takes the define out and the instance in with it): the machine is
-    // measured out of context by build.tcl, and the LEDs read 0. What is connected here is WP3a's bundle: the clock, the reset, the status word, the key
-    // event, the loader bus and the load hold, the LEDs. The ports of the other packages are tied idle (WP3b: the memory channels and the DDR2 staging;
-    // WP3c: video, audio, joysticks, mouse; WP13 the tape; WP17 the RTC; WP-R2 the NV port, the sector side WP-R4a) and are theirs to connect.
-`ifdef MSX_V_MEASURE
-    reg         led_kana = 1'b0, led_caps = 1'b0;      // nothing drives them: 0 on the board (the bench sets them to see STATUS b5 and b6)
-`else
-    wire        led_kana, led_caps;
+    // What is connected here is WP3a's bundle: the clock, the reset, the status word, the key event, the loader bus and the load hold, the LEDs, and the RTC.
+    // The ports of the other blocks are tied idle until the block is merged (docs/handover/integrator-plan.md: its instance point, clock and crossings):
+    // block 5 the memory channels and the DDR2 staging (ch1..3, DDRAM_*), block 6 video, audio, joysticks, mouse, block 7 the NV port, block 8/9 the sector
+    // side. A bitstream is pushed only when none of these ties is left.
     msx_top machine (
         .clk(msx_clk), .rst_core_async(rst_core), .reset(),
         .cpu_clk(cpu_clk), .ld_we(ld_we), .ld_addr(ld_addr), .ld_wdata(ld_wdata), .load_hold(m_load_hold),
         .status(ms_status), .status_menumask(), .info_req(), .info(),
         .ps2_key(ps2_key), .ps2_mouse(25'd0), .joy_a(6'd0), .joy_b(6'd0),
-        .ioctl_download(1'b0), .ioctl_index(16'd0), .ioctl_addr(27'd0), .rtc(65'd0), .osd_status(1'b0), .tape_adc(1'b0),
+        .ioctl_download(1'b0), .ioctl_index(16'd0), .ioctl_addr(27'd0), .rtc(rtc), .osd_status(1'b0), .tape_adc(1'b0),
         .hps_ext_din(16'd0), .hps_ext_strobe(1'b0), .hps_ext_enable(1'b0), .hps_ext_dout(), .hps_ext_dout_en(),
         .hps_sd_lba(), .hps_sd_blk_cnt(), .hps_sd_rd(), .hps_sd_wr(), .hps_sd_ack(6'd0), .hps_sd_buff_addr(14'd0), .hps_sd_buff_dout(8'd0),
         .hps_sd_buff_din(), .hps_sd_buff_wr(1'b0), .hps_img_mounted(6'd0), .hps_img_size(64'd0), .hps_img_readonly(1'b0),
@@ -367,7 +379,6 @@ module layer2_msx (
         .DDRAM_BUSY(1'b0), .DDRAM_BURSTCNT(), .DDRAM_ADDR(), .DDRAM_DOUT(64'd0), .DDRAM_DOUT_READY(1'b0), .DDRAM_RD(), .DDRAM_DIN(), .DDRAM_BE(), .DDRAM_WE(),
         .nv_busy(), .upload_busy(), .nv_dirty()
     );
-`endif
 
     // the drive and GCR windows: nothing behind them, they answer at once with 0 (a stray access is no bus timeout)
     reg drv_ack_r = 1'b0, gcr_ack_r = 1'b0;

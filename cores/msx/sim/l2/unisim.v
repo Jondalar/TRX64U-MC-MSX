@@ -71,7 +71,9 @@ endmodule
 
 module BUFGCE (input wire I, input wire CE, output wire O);
     reg en = 1'b0;
-    always @* if (!I) en = CE;
+    /* verilator lint_off LATCH */
+    always @* if (!I) en = CE;       // the BUFGCE's own latch
+    /* verilator lint_on LATCH */
     assign O = I & en;
 endmodule
 
