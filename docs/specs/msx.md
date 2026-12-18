@@ -1,6 +1,6 @@
 # Spec: MSX and Sony HitBit core (`cores/msx/`)
 
-**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3) and the cartridge types (2026-12-18, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; work follows its WP1–WP20, WP1 done (section 5, Progress). The decisions listed in section 5 are pending with Alex.
+**Status:** DECIDED for Q1–Q6 (answered 2026-12-17, section 3), the cartridge types, the licence conflict and the scope: option B (2026-12-18, section 3); D1–D4 stay proposals. Step 1 (fork path) is done (section 5, Progress). The design `docs/specs/msx-architecture.md` is committed; WP1 done. Next: the Architect re-plans the work packages for B. The decisions listed in section 5 are pending with Alex.
 
 **Origin:** Alex, 2026-12-17 (translated): "Note this down as a test project for the SDK:
 https://github.com/opengateware/computer-msx. Build the possible Sony HitBit and MSX computers as FPGA, not in the MultiCore folder but in
@@ -216,6 +216,11 @@ Background the answer rests on:
 **Licence conflict (decision 2, 2026-12-18).** Q1 was answered "A" without naming that the ESE terms forbid commercial use without permission while GPL-3.0 (section 10, section 12) forbids such further restrictions in a combined work; MiSTer distributes the same combination. Asked: a) distribute as MiSTer does, free and non-commercial, the conflict stated openly in `NOTICE`; b) as a, and ask the authors. Alex: "Ja, das machen wir mit den Cern Licence teile in MultiCore auch. Weiter. Wer was dagegen hat wird sich melden" [Yes, we do that with the CERN licence parts in MultiCore too. Go on. Whoever has something against it will speak up].
 - Decided: option a. No author is contacted; under D4 a part goes if its author objects. `NOTICE`, `LICENSING.md` and `PROVENANCE.md` state this.
 
+**Scope (decision 3, 2026-12-18).** Asked: which fit option of design 6.5.4 (A, G, B, C offered; D, E worse), with a two-step path (R1 + R3 first, then G or B). Alex: "ich kenne die Maschinen nicht .. würde aber zu B oder G tendieren, Tokens sind kein Thema" [I do not know the machines .. would lean to B or G, tokens are no issue]. B contains G as its first stage. Alex: "Ne mach einfach B, wir haben keinen Stress" [No, just do B, we are not in a hurry].
+- Decided: **option B.** All 252 machines as two bitstreams: MSX1 (131) and MSX2/2+ (121), both with both FDCs.
+- Our own implementations: R1 (a loader replaces `memory_upload`; the app builds the tables), R2 (NV/SRAM saves by the app), R3 (keyboard translation in the app), R4 (WD279x and TC8566AF register faces on a sector buffer). The no-loss levers.
+- Not decided (section 5): N6, the lossy levers B needs at the high end of the range (L3 NO_NET, L1 N_SCC=1), the core switch request to MultiCore.
+
 ## 4. Scenarios
 
 Test programs are ours, C-BIOS, or ones whose licence allows it (named per program, licence file beside it). Commercial software and
@@ -251,12 +256,13 @@ The work order is now the design's section 9, WP1–WP20 (`docs/specs/msx-archit
 
 ### Decisions open for Alex
 
-In the order the work needs them. None is decided.
+In the order the work needs them. None is decided; one question at a time.
 1. Before WP3a, how published bitstreams carry the licence notices.
-2. After the lever run (design 6.5.2), before WP3a's EXT port and save window and before WP3b (moved forward from "before WP5": the own implementations R1/R2 change what they build, design 6.5.3), one question at a time: the fit option A–G of design 6.5.4 (G = 244 machines in two bitstreams, the 8 TC8566AF machines left out), then inside it the lossy levers L1-L7 (N6, JTAG off in release builds, is asked with the option). No option dominates; none is recommended.
-3. Due now, one question at a time (design 8, decision 3): first whether to take it in two steps (R1 + R3 built and measured first, then the option; design 6.5.4 "The two-step path"), then the option, N6 and the lossy levers. Then, only if split, before WP5: one core per bitstream in the host menu, and a core switch requested from MultiCore.
-4. Before WP19, whether savestates (P14) stay in scope.
-5. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
+2. N6: JTAG debug master off in release builds.
+3. The lossy levers B needs at the high end of the range: L3 (NO_NET) and L1 (N_SCC=1).
+4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
+5. Before WP19, whether savestates (P14) stay in scope.
+6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
 
 ### Progress
 
