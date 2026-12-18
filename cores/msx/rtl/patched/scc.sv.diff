@@ -1,0 +1,79 @@
+--- a/msx/devices/scc.sv
++++ b/scc.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: state port, words 0x280 + 32 i .. +27 per instance (scc_wave and scc_mode / scc_plus here); see scc.sv.diff
+ // SCC device
+ //
+ // Copyright (c) 2024-2025 Molekula
+@@ -22,7 +23,12 @@
+     input  MSX::device_bus_t device_bus,
+     input MSX::io_device_t io_device[3],
+     output MSX::sound_t    sound,
+-    output           [7:0] data
++    output           [7:0] data,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     wire signed [14:0] sound_SCC[0:1];
+@@ -30,6 +36,11 @@
+     logic [1:0] scc_mode;
+     logic [1:0] scc_plus;
+ 
++    // WP19 state port. Instance i owns the words 0x280 + 32 i .. +27: +0..+6 the registers of scc_wave, +7 scc_mode[i] (bit 0) and
++    // scc_plus[i] (bit 1) of this module, +8..+27 the wave RAM; the index plan gives the SCC 0x280-0x2BF: two instances (MSX::N_SCC <= 2).
++    localparam [9:0] SS_IDX_SCC = 10'h280;
++    wire [63:0] ss_dout_scc[2];
++
+     always_comb begin
+         sound = '0;
+         for (int i = 0; i < 2; i++)
+@@ -37,6 +48,13 @@
+     end
+ 
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            for (int k = 0; k < 2; k++)
++                if (k < MSX::N_SCC && SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_SCC + 10'(32 * k) + 10'd7) begin
++                    scc_mode[k] <= SaveStateBus_Din[0];
++                    scc_plus[k] <= SaveStateBus_Din[1];
++                end
++        end else
+         if (cpu_bus.reset) begin
+             scc_mode    <= 2'b00;
+             scc_plus    <= 2'b00;
+@@ -55,7 +73,10 @@
+         for (i = 0; i < 2; i++) begin : SCC_INSTANCES
+             if (i < MSX::N_SCC) begin : inst
+                 wire cs_dev_bus   = (io_device[i].enable && io_device[i].device_ref == device_bus.device_ref && device_bus.en);
+-                scc_wave SCC_i (
++                localparam [9:0] SS_IDX_INST = SS_IDX_SCC + 10'(32 * i);
++                wire [63:0] ss_dout_wave;
++                assign ss_dout_scc[i] = ss_dout_wave | (SaveStateBus_Adr == SS_IDX_INST + 10'd7 ? {62'd0, scc_plus[i], scc_mode[i]} : 64'd0);
++                scc_wave #(.SS_BASE(SS_IDX_INST)) SCC_i (
+                     .clk(cpu_bus.clk),
+                     .clkena(clock_bus.ce_3m58_n),
+                     .reset(cpu_bus.reset),
+@@ -67,13 +88,18 @@
+                     .dbi(data_SCC[i]),
+                     .wave(sound_SCC[i]),
+                     .sccPlusChip(scc_plus[i]),
+-                    .sccPlusMode(scc_mode[i])
++                    .sccPlusMode(scc_mode[i]),
++                    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren),
++                    .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_wave)
+                 );
+             end else begin : none
+                 assign data_SCC[i]  = 8'hFF;
+                 assign sound_SCC[i] = '0;
++                assign ss_dout_scc[i] = 64'd0;
+             end
+         end
+     endgenerate
+ 
++    assign SaveStateBus_Dout = ss_dout_scc[0] | ss_dout_scc[1];
++
+ endmodule

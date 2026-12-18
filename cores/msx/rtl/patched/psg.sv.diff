@@ -1,0 +1,80 @@
+--- a/msx/devices/psg.sv
++++ b/psg.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: state port, words 0x040-0x04C (PSG 0: reg_sel here, jt49_bus and the jt49 children); see psg.sv.diff
+ // PSG device
+ //
+ // Copyright (c) 2024-2025 Molekula
+@@ -31,7 +32,12 @@
+     input                  rensha,          // Ren-Sha Turbo: trigger A reads as released
+     input                  psg_echo,        // Yamanooto ECHO: a cartridge PSG also on A0h-A1h
+     output                 kana_led,        // port B bit 7 = 0 (Japanese machines)
+-    output           [7:0] data
++    output           [7:0] data,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     wire [7:0] ioA, ioB;
+@@ -41,6 +47,11 @@
+     wire [7:0] psg_ioB[3];
+     wire       io_en;
+ 
++    // WP19 state port: instance 0 = words 0x040 (reg_sel, here) .. 0x04C (jt49_bus, jt49 and children, see jt49.v). The index plan
++    // gives the PSG 0x040-0x04F: one instance (MSX::N_PSG = 1 in msx_package.sv); a second one has no words and stops elaboration.
++    localparam [9:0] SS_IDX_PSG_SEL = 10'h040;
++    wire [63:0] ss_dout_psg[3];
++
+     // PS/2 mouse in the port chosen in the OSD: it holds that port (also without a mouse moving
+     // and over a joystick there), as a mouse plugged in; the other port is the joystick. Fixed,
+     // so the device a game detects at its start stays (no switching on mouse / joystick use).
+@@ -109,14 +120,22 @@
+                 // register 7 keeps port A input and port B output whatever is written.
+                 // ignorePortDirections="false" (bit 1 = 1, discrete AY-3-8910): register 7 decides.
+                 logic [3:0] reg_sel = '0;
++                if (i != 0) begin : ss_one_psg
++                    $error("dev_psg: the state port covers PSG instance 0 only (words 0x040-0x04C)");
++                end
+                 always_ff @(posedge cpu_bus.clk)
+-                    if (cpu_bus.reset) reg_sel <= '0;
++                    if (SaveStateBus_act) begin
++                        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_PSG_SEL) reg_sel <= SaveStateBus_Din[3:0];
++                    end
++                    else if (cpu_bus.reset) reg_sel <= '0;
+                     else if (cs_enable && cpu_bus.wr && cpu_bus.addr[1:0] == 2'b00) reg_sel <= cpu_bus.data[3:0];
++                wire [63:0] ss_dout_bus;
++                assign ss_dout_psg[i] = (SaveStateBus_Adr == SS_IDX_PSG_SEL ? {60'd0, reg_sel} : 64'd0) | ss_dout_bus;
+                 wire       fix_dir = io_device[i].param[0] && ~io_device[i].param[1];
+                 wire [7:0] din     = fix_dir && reg_sel == 4'd7 && cpu_bus.addr[1:0] == 2'b01 ?
+                                      {2'b10, cpu_bus.data[5:0]} : cpu_bus.data;
+ 
+-                jt49_bus psg_i (
++                jt49_bus #(.SS_BASE(SS_IDX_PSG_SEL)) psg_i (
+                         .rst_n(~cpu_bus.reset),
+                         .clk(cpu_bus.clk),
+                         .clk_en(clock_bus.ce_3m58_p),
+@@ -132,15 +151,20 @@
+                         .IOA_in(io_device[i].param[0] ? ioA : '1),
+                         .IOA_out(),
+                         .IOB_in('1),
+-                        .IOB_out(psg_ioB[i])
++                        .IOB_out(psg_ioB[i]),
++                        .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren),
++                        .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_bus)
+                 );
+             end else begin : none
+                 assign psg_data[i]  = 8'hFF;
+                 assign data_tmp[i]  = 8'hFF;
+                 assign audio_PSG[i] = '0;
+                 assign psg_ioB[i]   = 8'hFF;
++                assign ss_dout_psg[i] = 64'd0;
+             end
+         end
+     endgenerate
+ 
++    assign SaveStateBus_Dout = ss_dout_psg[0] | ss_dout_psg[1] | ss_dout_psg[2];
++
+ endmodule

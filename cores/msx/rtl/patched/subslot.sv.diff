@@ -1,0 +1,58 @@
+--- a/msx/msx_slots/subslot.sv
++++ b/subslot.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus state port (mapper_slot); see subslot.sv.diff
+ // subslot 
+ //
+ // Copyright (c) 2024 Molekula
+@@ -24,9 +25,16 @@
+     output            [7:0] data,           // Data output
+     output            [1:0] active_subslot, // Currently active subslot
+     output                  output_rq,     // Read of the register (data priority)
+-    output                  cs             // Any access to the register: hides the memory below
++    output                  cs, // Any access to the register: hides the memory below
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++    localparam [9:0] SS_IDX_SLOT = 10'h022;
++
+     // Array to store mapper slot data for 4 slots
+     logic [7:0] mapper_slot[3:0];
+ 
+@@ -41,6 +49,14 @@
+ 
+     // Sync reset: async reset loading a non-constant init was synthesized as latches
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_SLOT) begin
++                mapper_slot[0] <= SaveStateBus_Din[7:0];
++                mapper_slot[1] <= SaveStateBus_Din[15:8];
++                mapper_slot[2] <= SaveStateBus_Din[23:16];
++                mapper_slot[3] <= SaveStateBus_Din[31:24];
++            end
++        end else begin
+         if (cpu_bus.reset) begin
+             // Initialize mapper_slot array on reset
+             mapper_slot[0] <= slot_expander_conf[0].init;
+@@ -51,6 +67,7 @@
+             // Write to the currently active slot
+             mapper_slot[active_slot] <= cpu_bus.data;
+         end
++        end
+     end
+ 
+     // Block selection based on the address (2 bits representing blocks of memory)
+@@ -65,4 +82,9 @@
+     assign output_rq = mapper_rd;
+     assign cs        = mapper_cs;
+ 
++
++    // WP19: state words (spec docs/specs/msx-savestate.md)
++    wire [63:0] ss_slot = {32'd0, mapper_slot[3], mapper_slot[2], mapper_slot[1], mapper_slot[0]};
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_SLOT) ? ss_slot : 64'd0;
++
+ endmodule

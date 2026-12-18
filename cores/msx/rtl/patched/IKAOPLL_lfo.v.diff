@@ -1,0 +1,137 @@
+--- a/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_lfo.v
++++ b/IKAOPLL_lfo.v
+@@ -1,4 +1,5 @@
+-module IKAOPLL_lfo (
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): WP19: state port, word SS_BASE; see IKAOPLL_lfo.v.diff
++module IKAOPLL_lfo #(parameter [9:0] SS_BASE = 10'h247) (
+     //master clock
+     input   wire            i_EMUCLK, //emulator master clock
+ 
+@@ -15,7 +16,12 @@
+     input   wire    [3:0]   i_TEST,
+ 
+     output  wire    [2:0]   o_PMVAL,
+-    output  reg     [3:0]   o_AMVAL
++    output  reg     [3:0]   o_AMVAL,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+ 
+@@ -27,15 +33,21 @@
+ wire            phi1pcen_n = i_phi1_PCEN_n;
+ wire            phi1ncen_n = i_phi1_NCEN_n;
+ 
++// WP19 state port: one word, all registers of the module (bit map in docs/handover/m1-state-a1.md)
++    localparam [9:0] SS_IDX_L0 = SS_BASE + 10'd0;
++    wire             ss_hit_L0 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_L0;
+ 
+ 
++
+ ///////////////////////////////////////////////////////////
+ //////  Prescaler
+ ////
+ 
+ reg     [5:0]   prescaler;
+ wire            prescaler_co = (prescaler == 6'd63) & i_CYCLE_21;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) prescaler <= SaveStateBus_Din[5:0];
++end else if(!phi1ncen_n) begin
+     if(i_TEST[1] || ~i_RST_n) prescaler <= 6'd0;
+     else begin
+         if(i_CYCLE_21) prescaler <= prescaler + 6'd1;
+@@ -50,7 +62,9 @@
+ 
+ reg     [3:0]   pm_prescaler;
+ wire            pm_prescaler_co = (pm_prescaler == 4'd15) & prescaler_co;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) pm_prescaler <= SaveStateBus_Din[9:6];
++end else if(!phi1ncen_n) begin
+     if(i_TEST[1] || ~i_RST_n) pm_prescaler <= 4'd0;
+     else begin
+         if(prescaler_co) pm_prescaler <= pm_prescaler + 4'd1;
+@@ -58,7 +72,9 @@
+ end
+ 
+ reg     [2:0]   pm_cntr;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) pm_cntr <= SaveStateBus_Din[12:10];
++end else if(!phi1ncen_n) begin
+     if(i_TEST[1] || ~i_RST_n) pm_cntr <= 3'd0;
+     else begin
+         if(pm_prescaler_co || (i_CYCLE_21 && i_TEST[3])) pm_cntr <= pm_cntr + 3'd1;
+@@ -75,11 +91,15 @@
+ 
+ //D-latch, latches data @ CYCLE_21, should sample data at positive edge
+ reg             amval_cntup;
+-always @(posedge emuclk) if(!phi1pcen_n) if(i_CYCLE_21) amval_cntup <= prescaler_co;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) amval_cntup <= SaveStateBus_Din[13];
++end else if(!phi1pcen_n) if(i_CYCLE_21) amval_cntup <= prescaler_co;
+ 
+ //addend generator
+ reg             cycle_d3_zzz;
+-always @(posedge emuclk) if(!phi1ncen_n) cycle_d3_zzz <= i_CYCLE_D3_ZZ;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) cycle_d3_zzz <= SaveStateBus_Din[14];
++end else if(!phi1ncen_n) cycle_d3_zzz <= i_CYCLE_D3_ZZ;
+ 
+ wire            amval_addend_en0 = amval_cntup | i_TEST[3]; //de morgan
+ wire            amval_addend_en1 = ~(i_CYCLE_D4 | cycle_d3_zzz);
+@@ -94,7 +114,9 @@
+ wire            amval_addend_b = ((amval_addend_src0 & amval_addend_en0) | (amval_addend_src1 & amval_addend_en0)) & amval_addend_en1;
+ wire    [1:0]   sum = amval_addend_a + amval_addend_b + amval_addend_cin;
+ 
+-always @(posedge emuclk) if(!phi1ncen_n) amval_addend_co_z <= sum[1] & i_RST_n;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) amval_addend_co_z <= SaveStateBus_Din[15];
++end else if(!phi1ncen_n) amval_addend_co_z <= sum[1] & i_RST_n;
+ 
+ //TFF section
+ wire            amval_sr_000_000_0XX;
+@@ -102,7 +124,9 @@
+ 
+ reg             amval_tff;
+ assign  amval_addend_src0 = amval_tff;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) amval_tff <= SaveStateBus_Din[16];
++end else if(!phi1ncen_n) begin
+     if(i_TEST[1] || ~i_RST_n) amval_tff <= 1'b0;
+     else begin
+         if((amval_sr_000_000_0XX || amval_sr_1XX_1X1_1XX) && amval_cntup) amval_tff <= ~amval_tff;
+@@ -113,7 +137,9 @@
+ reg     [8:0]   amval_sr;
+ wire            amval_sr_d = ~(~i_RST_n | i_TEST[1] | ~sum[0]);
+ assign  amval_addend_a = amval_sr[0];
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) amval_sr <= SaveStateBus_Din[25:17];
++end else if(!phi1ncen_n) begin
+     amval_sr[8] <= amval_sr_d;
+     amval_sr[7:0] <= amval_sr[8:1];
+ end
+@@ -122,6 +148,15 @@
+ assign  amval_sr_1XX_1X1_1XX = ~|{~amval_sr[6:5], ~amval_sr[3], ~amval_sr[0], amval_tff, ~i_CYCLE_00};
+ 
+ //AM value D-latch, latches data @ CYCLE_00, should sample data at positive edge
+-always @(posedge emuclk) if(!phi1pcen_n) if(i_CYCLE_00) o_AMVAL <= amval_sr[6:3];
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_L0) o_AMVAL <= SaveStateBus_Din[29:26];
++end else if(!phi1pcen_n) if(i_CYCLE_00) o_AMVAL <= amval_sr[6:3];
+ 
++
++// WP19: read side
++    wire [63:0] ss_wL0 = {34'd0, o_AMVAL, amval_sr, amval_tff, amval_addend_co_z, cycle_d3_zzz, amval_cntup, pm_cntr, pm_prescaler, prescaler};
++    wire [63:0] ss_dout_L = (SaveStateBus_Adr == SS_IDX_L0) ? ss_wL0 :
++        64'd0;
++assign SaveStateBus_Dout = ss_dout_L;
++
+ endmodule
+\ No newline at end of file

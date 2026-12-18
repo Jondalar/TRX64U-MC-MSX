@@ -1,0 +1,398 @@
+--- a/peripheral/SOUND/ikaopll/src/IKAOPLL_modules/IKAOPLL_reg.v
++++ b/IKAOPLL_reg.v
+@@ -1,4 +1,5 @@
+-module IKAOPLL_reg #(parameter FULLY_SYNCHRONOUS = 1, parameter ALTPATCH_CONFIG_MODE = 0, parameter INSTROM_STYLE = 0) (
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, BSD-2-Clause licence of IKAOPLL): WP19: state port, words SS_BASE.. (FULLY_SYNCHRONOUS = 1 paths); see IKAOPLL_reg.v.diff
++module IKAOPLL_reg #(parameter FULLY_SYNCHRONOUS = 1, parameter ALTPATCH_CONFIG_MODE = 0, parameter INSTROM_STYLE = 0, parameter [9:0] SS_BASE = 10'h241) (
+     //master clock
+     input   wire            i_EMUCLK, //emulator master clock
+     input   wire            i_phiM_PCEN_n,
+@@ -45,7 +46,12 @@
+     output  wire            o_EG_ENVCNTR_TEST_DATA,
+     input   wire    [9:0]   i_REG_TEST_PHASE,
+     input   wire    [6:0]   i_REG_TEST_ATTNLV,
+-    input   wire    [8:0]   i_REG_TEST_SNDDATA
++    input   wire    [8:0]   i_REG_TEST_SNDDATA,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+ 
+@@ -61,20 +67,38 @@
+ 
+ assign  o_D_OE = |{i_CS_n, ~i_WR_n, i_A0, ~i_RST_n};
+ 
++// WP19 state port. Words SS_BASE.. : the registers of this module (bit map in docs/handover/m1-state-a1.md), then, from flat bit SS_END,
++// the seven d9reg shift registers (IKAOPLL_sr); the two request synchronisers sit in this module's first word(s) at SS_OFF_ADDR / SS_OFF_DATA.
++// Not covered: the test data serialiser d0_testreg / d1_testreg (feeds o_D, which nothing reads) and the instrument ROM (IKAOPLL_instrom).
++    localparam [9:0] SS_IDX_R0 = SS_BASE + 10'd0;
++    wire             ss_hit_R0 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_R0;
++    localparam [9:0] SS_IDX_R1 = SS_BASE + 10'd1;
++    wire             ss_hit_R1 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_R1;
++    localparam [9:0] SS_IDX_R2 = SS_BASE + 10'd2;
++    wire             ss_hit_R2 = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_R2;
++localparam SS_END = 158;
++localparam SS_OFF_ADDR = 24;
++localparam SS_OFF_DATA = 27;
++wire [7:0] ss_din0, ss_din1, ss_inl;
++wire [1:0] ss_csn, ss_wrn;
++wire [63:0] ss_dout_sa, ss_dout_sd, ss_dout_d9[0:6];
+ 
+ 
++
+ ///////////////////////////////////////////////////////////
+ //////  Write request synchronizer
+ ////
+ 
+ wire            addrreg_wrrq, datareg_wrrq;
+-IKAOPLL_rw_synchronizer #(.FULLY_SYNCHRONOUS(FULLY_SYNCHRONOUS)) u_sync_addrreg(
++IKAOPLL_rw_synchronizer #(.FULLY_SYNCHRONOUS(FULLY_SYNCHRONOUS), .SS_IDX(SS_BASE + 10'd2), .SS_OFF(SS_OFF_ADDR)) u_sync_addrreg(
+     .i_EMUCLK(emuclk), .i_phiM_PCEN_n(phiMpcen_n), .i_phi1_PCEN_n(phi1pcen_n), .i_phi1_NCEN_n(phi1ncen_n),
+-    .i_RST_n(i_RST_n), .i_IN(~|{i_CS_n, i_WR_n, i_A0}), .o_OUT(addrreg_wrrq)
++    .i_RST_n(i_RST_n), .i_IN(~|{i_CS_n, i_WR_n, i_A0}), .o_OUT(addrreg_wrrq),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_sa)
+ );
+-IKAOPLL_rw_synchronizer #(.FULLY_SYNCHRONOUS(FULLY_SYNCHRONOUS)) u_sync_datareg(
++IKAOPLL_rw_synchronizer #(.FULLY_SYNCHRONOUS(FULLY_SYNCHRONOUS), .SS_IDX(SS_BASE + 10'd2), .SS_OFF(SS_OFF_DATA)) u_sync_datareg(
+     .i_EMUCLK(emuclk), .i_phiM_PCEN_n(phiMpcen_n), .i_phi1_PCEN_n(phi1pcen_n), .i_phi1_NCEN_n(phi1ncen_n),
+-    .i_RST_n(i_RST_n), .i_IN(~|{i_CS_n, i_WR_n, ~i_A0}), .o_OUT(datareg_wrrq)
++    .i_RST_n(i_RST_n), .i_IN(~|{i_CS_n, i_WR_n, ~i_A0}), .o_OUT(datareg_wrrq),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_sd)
+ );
+ 
+ 
+@@ -95,7 +119,7 @@
+ );
+ 
+ assign  dbus_inlatch = dbus_inlatch_temp;
+-
++assign  ss_din0 = 8'd0, ss_din1 = 8'd0, ss_inl = 8'd0, ss_csn = 2'd0, ss_wrn = 2'd0;   // WP19: this arm is not covered (IKAOPLL.v stops elaboration)
+ end
+ else begin : FULLY_SYNCHRONOUS_1_inlatch
+ 
+@@ -108,16 +132,21 @@
+ wire            wr_n = wr_n_syncchain[1];
+ wire    [7:0]   din = din_syncchain[1];
+ 
+-always @(posedge emuclk) begin
++assign ss_din0 = din_syncchain[0], ss_din1 = din_syncchain[1], ss_inl = dbus_inlatch_temp, ss_csn = cs_n_syncchain, ss_wrn = wr_n_syncchain;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_R0) din_syncchain[0] <= SaveStateBus_Din[7:0];
++    if (ss_hit_R0) din_syncchain[1] <= SaveStateBus_Din[15:8];
++    if (ss_hit_R0) cs_n_syncchain <= SaveStateBus_Din[17:16];
++    if (ss_hit_R0) wr_n_syncchain <= SaveStateBus_Din[19:18];
++    if (ss_hit_R0) dbus_inlatch_temp <= SaveStateBus_Din[27:20];
++end
++else begin
+     din_syncchain[0] <= i_D;
+     din_syncchain[1] <= din_syncchain[0];
+-
+     cs_n_syncchain[0] <= i_CS_n;
+     cs_n_syncchain[1] <= cs_n_syncchain[0];
+-
+     wr_n_syncchain[0] <= i_WR_n;
+     wr_n_syncchain[1] <= wr_n_syncchain[0];
+-
+     if(~|{cs_n, wr_n}) dbus_inlatch_temp <= din;
+ end
+ 
+@@ -134,7 +163,9 @@
+ 
+ //latch D1REG address, the original chip latches "decoded" register select bits
+ reg     [7:0]   d1reg_addr;
+-always @(posedge emuclk) if(!phi1ncen_n) if(addrreg_wrrq) d1reg_addr <= dbus_inlatch;
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_R0) d1reg_addr <= SaveStateBus_Din[35:28];
++end else if(!phi1ncen_n) if(addrreg_wrrq) d1reg_addr <= dbus_inlatch;
+ 
+ //D1REG pair, 0=modulator 1=carrier
+ reg     [1:0]   am_reg, pm_reg, etyp_reg, ksr_reg;
+@@ -162,6 +193,31 @@
+ always @(posedge emuclk)
+ `endif
+ begin
++    if(SaveStateBus_act) begin
++        if (ss_hit_R0) am_reg <= SaveStateBus_Din[37:36];
++        if (ss_hit_R0) pm_reg <= SaveStateBus_Din[39:38];
++        if (ss_hit_R0) etyp_reg <= SaveStateBus_Din[41:40];
++        if (ss_hit_R0) ksr_reg <= SaveStateBus_Din[43:42];
++        if (ss_hit_R0) mul_reg[0] <= SaveStateBus_Din[47:44];
++        if (ss_hit_R0) mul_reg[1] <= SaveStateBus_Din[51:48];
++        if (ss_hit_R0) ksl_reg[0] <= SaveStateBus_Din[53:52];
++        if (ss_hit_R0) ksl_reg[1] <= SaveStateBus_Din[55:54];
++        if (ss_hit_R0) ar_reg[0] <= SaveStateBus_Din[59:56];
++        if (ss_hit_R0) ar_reg[1] <= SaveStateBus_Din[63:60];
++        if (ss_hit_R1) dr_reg[0] <= SaveStateBus_Din[3:0];
++        if (ss_hit_R1) dr_reg[1] <= SaveStateBus_Din[7:4];
++        if (ss_hit_R1) sl_reg[0] <= SaveStateBus_Din[11:8];
++        if (ss_hit_R1) sl_reg[1] <= SaveStateBus_Din[15:12];
++        if (ss_hit_R1) rr_reg[0] <= SaveStateBus_Din[19:16];
++        if (ss_hit_R1) rr_reg[1] <= SaveStateBus_Din[23:20];
++        if (ss_hit_R1) tl_reg <= SaveStateBus_Din[29:24];
++        if (ss_hit_R1) dc_reg <= SaveStateBus_Din[30];
++        if (ss_hit_R1) dm_reg <= SaveStateBus_Din[31];
++        if (ss_hit_R1) fb_reg <= SaveStateBus_Din[34:32];
++        if (ss_hit_R1) test_reg <= SaveStateBus_Din[38:35];
++        if (ss_hit_R1) rhythm_reg <= SaveStateBus_Din[44:39];
++        if (ss_hit_R1) altpatch_en_reg <= SaveStateBus_Din[45];
++    end else 
+     if(!i_RST_n) begin
+         am_reg <= 2'b00; pm_reg <= 2'b00; etyp_reg <= 2'b00; ksr_reg <= 2'b00;
+         mul_reg[0] <= 4'd0; mul_reg[1] <= 4'd0;
+@@ -201,11 +257,16 @@
+ 
+ //latch D9REG address
+ reg     [5:0]   d9reg_addr;
+-always @(posedge emuclk) if(!phi1ncen_n) if(addrreg_wrrq && dbus_inlatch[7:6] == 2'b00) d9reg_addr <= dbus_inlatch[5:0];
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_R1) d9reg_addr <= SaveStateBus_Din[51:46];
++end else if(!phi1ncen_n) if(addrreg_wrrq && dbus_inlatch[7:6] == 2'b00) d9reg_addr <= dbus_inlatch[5:0];
+ 
+ //D9REG enable
+ reg             d9reg_en;
+ always @(posedge emuclk) begin
++    if(SaveStateBus_act) begin
++        if (ss_hit_R1) d9reg_en <= SaveStateBus_Din[52];
++    end else 
+     if(!i_RST_n) d9reg_en <= 1'b0;
+     else begin if(!phi1ncen_n) begin
+         if(addrreg_wrrq) d9reg_en <= dbus_inlatch[7:6] == 2'b00;
+@@ -215,6 +276,9 @@
+ //latch D9REG data
+ reg     [7:0]   d9reg_data;
+ always @(posedge emuclk) begin
++    if(SaveStateBus_act) begin
++        if (ss_hit_R1) d9reg_data <= SaveStateBus_Din[60:53];
++    end else 
+     if(!i_RST_n) d9reg_data <= 8'h00;
+     else begin if(!phi1ncen_n) begin
+         if(d9reg_en && datareg_wrrq) d9reg_data <= dbus_inlatch;
+@@ -223,7 +287,9 @@
+ 
+ //D9REG address counter
+ reg     [4:0]   d9reg_addrcntr;
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_R2) d9reg_addrcntr <= SaveStateBus_Din[4:0];
++end else if(!phi1ncen_n) begin
+     if(i_CYCLE_21) d9reg_addrcntr <= 5'd0;
+     else d9reg_addrcntr <= d9reg_addrcntr + 5'd1;
+ end
+@@ -231,7 +297,9 @@
+ //D9REG write data queued flag
+ reg             d9reg_wrdata_queued_n; // = 1'b1;
+ wire            trace_d9reg_addrcntr = ~|{~i_RST_n, addrreg_wrrq, d9reg_wrdata_queued_n};
+-always @(posedge emuclk) if(!phi1ncen_n) begin
++always @(posedge emuclk) if(SaveStateBus_act) begin
++    if (ss_hit_R2) d9reg_wrdata_queued_n <= SaveStateBus_Din[5];
++end else if(!phi1ncen_n) begin
+     d9reg_wrdata_queued_n <= ~(trace_d9reg_addrcntr | (d9reg_en && datareg_wrrq));
+ end
+ 
+@@ -247,26 +315,33 @@
+ wire            kon_reg;
+ wire    [3:0]   vol_reg, inst_reg;
+ 
+-IKAOPLL_d9reg #(8) u_fnum_lsbs (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg10_18_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data : 8'd0), .o_Q(o_FNUM[7:0]));
++IKAOPLL_d9reg #(8, SS_BASE, SS_END + 0) u_fnum_lsbs (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg10_18_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data : 8'd0), .o_Q(o_FNUM[7:0]),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[0]));
+ 
+-IKAOPLL_d9reg #(1) u_fnum_msb  (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[0]: 1'b0), .o_Q(o_FNUM[8]));
++IKAOPLL_d9reg #(1, SS_BASE, SS_END + 72) u_fnum_msb (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[0]: 1'b0), .o_Q(o_FNUM[8]),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[1]));
+ 
+-IKAOPLL_d9reg #(3) u_block     (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[3:1] : 3'd0), .o_Q(o_BLOCK));
++IKAOPLL_d9reg #(3, SS_BASE, SS_END + 81) u_block (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[3:1] : 3'd0), .o_Q(o_BLOCK),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[2]));
+ 
+-IKAOPLL_d9reg #(1) u_kon       (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[4] : 1'b0), .o_Q(kon_reg));
++IKAOPLL_d9reg #(1, SS_BASE, SS_END + 108) u_kon (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[4] : 1'b0), .o_Q(kon_reg),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[3]));
+ 
+-IKAOPLL_d9reg #(1) u_susen     (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[5] : 1'b0), .o_Q(o_SUSEN));
++IKAOPLL_d9reg #(1, SS_BASE, SS_END + 117) u_susen (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg20_28_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[5] : 1'b0), .o_Q(o_SUSEN),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[4]));
+ 
+-IKAOPLL_d9reg #(4) u_vol       (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg30_38_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[3:0] : 4'd0), .o_Q(vol_reg));
++IKAOPLL_d9reg #(4, SS_BASE, SS_END + 126) u_vol (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg30_38_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[3:0] : 4'd0), .o_Q(vol_reg),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[5]));
+ 
+-IKAOPLL_d9reg #(4) u_inst      (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
+-                                .i_EN(reg30_38_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[7:4] : 4'd0), .o_Q(inst_reg));
++IKAOPLL_d9reg #(4, SS_BASE, SS_END + 162) u_inst (.i_EMUCLK(emuclk), .i_phi1_NCEN_n(phi1ncen_n), 
++                                .i_EN(reg30_38_en), .i_TAPSEL({i_CYCLE_D4_ZZ, i_CYCLE_D3_ZZ}), .i_D(i_RST_n ? d9reg_data[7:4] : 4'd0), .o_Q(inst_reg),
++    .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(ss_dout_d9[6]));
+ 
+ 
+ 
+@@ -276,11 +351,15 @@
+ 
+ //percussion process sequencer
+ reg             cyc13;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) cyc13 <= i_CYCLE_12;
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) cyc13 <= SaveStateBus_Din[6];
++end else if(!phi1ncen_n) cyc13 <= i_CYCLE_12;
+ 
+ wire            perc_proc_d = rhythm_reg[5] & cyc13;
+ reg     [4:0]   perc_proc;
+-always @(posedge i_EMUCLK) if(!phi1ncen_n) begin
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) perc_proc <= SaveStateBus_Din[11:7];
++end else if(!phi1ncen_n) begin
+     perc_proc[0] <= perc_proc_d;
+     perc_proc[4:1] <= perc_proc[3:0];
+ end
+@@ -353,7 +432,10 @@
+ wire            cust_inst_sel = ~|{perc_proc_d, perc_proc[0], perc_proc[1], perc_proc[2], perc_proc[3], perc_proc[4]} & inst_reg == 4'h0;
+ 
+ reg             m_nc_sel_z, cust_inst_sel_z;
+-always @(posedge i_EMUCLK) if(!phi1pcen_n) begin //positive!!!
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) m_nc_sel_z <= SaveStateBus_Din[12];
++    if (ss_hit_R2) cust_inst_sel_z <= SaveStateBus_Din[13];
++end else if(!phi1pcen_n) begin //positive!!!
+     m_nc_sel_z <= i_MnC_SEL;
+     cust_inst_sel_z <= cust_inst_sel;
+ end
+@@ -366,7 +448,9 @@
+ //channel instrument/volume register(d9reg) output latch enables, for percussion volume processing
+ wire            vol_latch_oe = ~m_nc_sel_z; //volume register outlatch OE
+ reg             inst_latch_oe;
+-always @(posedge i_EMUCLK) if(!phi1pcen_n) inst_latch_oe <= perc_proc[0] | perc_proc[1];
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) inst_latch_oe <= SaveStateBus_Din[14];
++end else if(!phi1pcen_n) inst_latch_oe <= perc_proc[0] | perc_proc[1];
+ 
+ //built-in instrument parameter ROM output enables
+ wire            rom_general_oe = ~cust_inst_sel_z;
+@@ -374,12 +458,18 @@
+ 
+ //percussion level latch
+ reg     [3:0]   vol_reg_latch, inst_reg_latch;
+-always @(posedge i_EMUCLK) if(!phi1pcen_n) vol_reg_latch <= vol_reg;
+-always @(posedge i_EMUCLK) if(!phi1pcen_n) inst_reg_latch <= inst_reg;
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) vol_reg_latch <= SaveStateBus_Din[18:15];
++end else if(!phi1pcen_n) vol_reg_latch <= vol_reg;
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) inst_reg_latch <= SaveStateBus_Din[22:19];
++end else if(!phi1pcen_n) inst_reg_latch <= inst_reg;
+ 
+ //EG parameter mask bit
+ reg             kon_z;
+-always @(posedge i_EMUCLK) if(!phi1pcen_n) begin
++always @(posedge i_EMUCLK) if(SaveStateBus_act) begin
++    if (ss_hit_R2) kon_z <= SaveStateBus_Din[23];
++end else if(!phi1pcen_n) begin
+     kon_z <= o_KON;
+ end
+ wire            force_egparam_zero = ~inst_latch_oe & m_nc_sel_z & ~kon_z;
+@@ -462,9 +552,19 @@
+  
+ 
+ 
++// WP19: read side
++    wire [63:0] ss_wR0 = {ar_reg[1], ar_reg[0], ksl_reg[1], ksl_reg[0], mul_reg[1], mul_reg[0], ksr_reg, etyp_reg, pm_reg, am_reg, d1reg_addr, ss_inl, ss_wrn, ss_csn, ss_din1, ss_din0};
++    wire [63:0] ss_wR1 = {3'd0, d9reg_data, d9reg_en, d9reg_addr, altpatch_en_reg, rhythm_reg, test_reg, fb_reg, dm_reg, dc_reg, tl_reg, rr_reg[1], rr_reg[0], sl_reg[1], sl_reg[0], dr_reg[1], dr_reg[0]};
++    wire [63:0] ss_wR2 = {34'd0, 3'd0, 3'd0, kon_z, inst_reg_latch, vol_reg_latch, inst_latch_oe, cust_inst_sel_z, m_nc_sel_z, perc_proc, cyc13, d9reg_wrdata_queued_n, d9reg_addrcntr};
++    wire [63:0] ss_dout_R = (SaveStateBus_Adr == SS_IDX_R0) ? ss_wR0 :
++        (SaveStateBus_Adr == SS_IDX_R1) ? ss_wR1 :
++        (SaveStateBus_Adr == SS_IDX_R2) ? ss_wR2 :
++        64'd0;
++assign SaveStateBus_Dout = ss_dout_R | ss_dout_sa | ss_dout_sd | ss_dout_d9[0] | ss_dout_d9[1] | ss_dout_d9[2] | ss_dout_d9[3] | ss_dout_d9[4] | ss_dout_d9[5] | ss_dout_d9[6];
++
+ endmodule
+ 
+-module IKAOPLL_rw_synchronizer #(parameter FULLY_SYNCHRONOUS = 1) (
++module IKAOPLL_rw_synchronizer #(parameter FULLY_SYNCHRONOUS = 1, parameter [9:0] SS_IDX = 10'h000, parameter SS_OFF = 0) (
+     //chip clock
+     input   wire            i_EMUCLK,
+     input   wire            i_phiM_PCEN_n,
+@@ -474,9 +574,18 @@
+     input   wire            i_RST_n,
+ 
+     input   wire            i_IN,
+-    output  wire            o_OUT
++    output  wire            o_OUT,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++// WP19: inreg is state: bits SS_OFF+2:SS_OFF of word SS_IDX (the rest of the word belongs to IKAOPLL_reg)
++wire            ss_hit = SaveStateBus_wren && SaveStateBus_Adr == SS_IDX;
++wire    [2:0]   ss_inreg;
++assign  SaveStateBus_Dout = SaveStateBus_Adr == SS_IDX ? ({61'd0, ss_inreg} << SS_OFF) : 64'd0;
+ generate
+ if(FULLY_SYNCHRONOUS == 0) begin : FULLY_SYNCHRONOUS_0_busrq
+ 
+@@ -487,6 +596,7 @@
+ 
+ reg     [2:0]   inreg;
+ assign          o_OUT = inreg[2];
++assign          ss_inreg = 3'd0;   // WP19: this arm is not covered (IKAOPLL.v stops elaboration)
+ always @(posedge i_EMUCLK) begin
+     if(!i_RST_n) inreg <= 3'b000;
+     else begin
+@@ -501,7 +611,12 @@
+ 
+ reg     [2:0]   inreg;
+ assign          o_OUT = inreg[2];
++assign          ss_inreg = inreg;
+ always @(posedge i_EMUCLK) begin
++    if(SaveStateBus_act) begin
++        if(ss_hit) inreg <= SaveStateBus_Din[SS_OFF +: 3];
++    end
++    else
+     if(!i_RST_n) inreg <= 3'b000;
+     else begin
+         if(!i_phiM_PCEN_n) begin
+@@ -522,7 +637,7 @@
+ 
+ endmodule
+ 
+-module IKAOPLL_d9reg #(parameter WIDTH = 1) (
++module IKAOPLL_d9reg #(parameter WIDTH = 1, parameter [9:0] SS_IDX = 10'h000, parameter SS_OFF = 0) (
+     //chip clock
+     input   wire                    i_EMUCLK,
+     input   wire                    i_phi1_NCEN_n,
+@@ -531,12 +646,18 @@
+     input   wire    [1:0]           i_TAPSEL,
+ 
+     input   wire    [WIDTH-1:0]     i_D,
+-    output  reg     [WIDTH-1:0]     o_Q
++    output  reg     [WIDTH-1:0]     o_Q,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+ wire    [WIDTH-1:0]     d, q_0, q_1, q_2, q_last;
+-IKAOPLL_sr #(.WIDTH(WIDTH), .LENGTH(9), .TAP0(2), .TAP1(5), .TAP2(8)) u_d9reg 
+-(.i_EMUCLK(i_EMUCLK), .i_CEN_n(i_phi1_NCEN_n), .i_D(d), .o_Q_TAP0(q_0), .o_Q_TAP1(q_1), .o_Q_TAP2(q_2), .o_Q_LAST(q_last));
++IKAOPLL_sr #(.WIDTH(WIDTH), .LENGTH(9), .TAP0(2), .TAP1(5), .TAP2(8), .SS_IDX(SS_IDX), .SS_OFF(SS_OFF)) u_d9reg 
++(.i_EMUCLK(i_EMUCLK), .i_CEN_n(i_phi1_NCEN_n), .i_D(d), .o_Q_TAP0(q_0), .o_Q_TAP1(q_1), .o_Q_TAP2(q_2), .o_Q_LAST(q_last),
++ .SaveStateBus_Din(SaveStateBus_Din), .SaveStateBus_Adr(SaveStateBus_Adr), .SaveStateBus_wren(SaveStateBus_wren), .SaveStateBus_act(SaveStateBus_act), .SaveStateBus_Dout(SaveStateBus_Dout));
+ 
+ assign  d = i_EN ? i_D : q_last;
+ 

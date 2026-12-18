@@ -1,0 +1,335 @@
+--- a/msx/msx_slots/mappers.sv
++++ b/mappers.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus ports passed to the mappers with state, their Dout ORed; see mappers.sv.diff
+ // mappers
+ //
+ // Copyright (c) 2024-2025 Molekula
+@@ -37,7 +38,12 @@
+     input                       firmware_sw,        // firmware switch (OSD)
+     output                      ocm_mmc_on,         // MegaSD window of the ESE-RAM mapped
+     output                      psg_echo,           // Yamanooto: its PSG also on A0h-A1h
+-    output                      sd_wait             // CPU wait: SD SPI busy (MegaSD, MFRSD)
++    output                      sd_wait, // CPU wait: SD SPI busy (MegaSD, MFRSD)
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     // One entry per mapper instance. New mapper: add its name before M_COUNT
+@@ -59,6 +65,9 @@
+     MSX::mapper_out_t mapper_out[M_COUNT];
+     MSX::device_bus_t device_out[D_COUNT];
+ 
++    // WP19: Dout of the mappers with state (the others have none: offset, mirror, msx2_ram, yamaha_sfg, frael, zemina90; the six stubs hold none)
++    wire [63:0] ss_ascii8, ss_ascii16, ss_generic8k, ss_generic16k, ss_neo, ss_fm_pac, ss_konami, ss_konami_scc, ss_gm2, ss_crossBlaim, ss_national, ss_harryFox, ss_zemina80, ss_msxdos2, ss_panasonic, ss_halnote, ss_msxmusic_wx, ss_bunsetsu, ss_tcx200x, ss_skw01, ss_fsa1fm, ss_ascii16x, ss_kuc, ss_mega_ram;
++
+     mapper_offset offset (
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+@@ -79,30 +88,55 @@
+     );
+ 
+     mapper_ascii8 ascii8 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_ascii8),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_ASCII8])
+     );
+ 
+     mapper_ascii16 ascii16 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_ascii16),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_ASCII16])
+     );
+ 
+     mapper_generic8k mapper_generic8k (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_generic8k),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_GENERIC8K])
+     );
+ 
+     mapper_neo neo (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_neo),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_NEO])
+     );
+ 
+     mapper_generic16k mapper_generic16k (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_generic16k),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_GENERIC16K])
+@@ -115,18 +149,33 @@
+     );
+ 
+     mapper_msxdos2 msxdos2 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_msxdos2),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_MSXDOS2])
+     );
+ 
+     mapper_panasonic panasonic (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_panasonic),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_PANASONIC])
+     );
+ 
+     mapper_halnote halnote (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_halnote),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_HALNOTE])
+@@ -140,30 +189,55 @@
+     );
+ 
+     mapper_msxmusic_wx msxmusic_wx (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_msxmusic_wx),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_MSXMUSIC_WX])
+     );
+ 
+     mapper_bunsetsu bunsetsu (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_bunsetsu),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_BUNSETSU])
+     );
+ 
+     mapper_tcx200x tcx200x (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_tcx200x),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_TCX200X])
+     );
+ 
+     mapper_skw01 skw01 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_skw01),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_SKW01])
+     );
+ 
+     mapper_fsa1fm fsa1fm (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_fsa1fm),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .firmware_sw(firmware_sw),
+@@ -177,6 +251,11 @@
+     );
+ 
+     mapper_fm_pac fm_pac (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_fm_pac),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_FM_PAC]),
+@@ -191,12 +270,22 @@
+     );
+ 
+     mapper_konami konami (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_konami),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_KONAMI])
+     );
+ 
+     mapper_konami_scc konami_scc (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_konami_scc),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_KONAMI_SCC]),
+@@ -204,30 +293,55 @@
+     );
+ 
+     mapper_gamemaster2 gm2 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_gm2),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_GM2])
+     );
+ 
+     mapper_crossBlaim mapper_crossBlaim (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_crossBlaim),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_CROSS_BLAIM])
+     );
+ 
+     mapper_national national (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_national),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_NATIONAL])
+     );
+ 
+     mapper_harryFox mapper_harryFox (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_harryFox),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_HARRY_FOX])
+     );
+ 
+     mapper_zemina80 mapper_zemina80 (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_zemina80),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_ZEMINA80])
+@@ -266,6 +380,11 @@
+     assign flash_yama.data_valid          = flash_bus.data_valid;
+ 
+     mapper_kuc kuc (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_kuc),
+         .cpu_bus(cpu_bus),
+         .flash_bus(flash_kuc),
+         .block_info(block_info),
+@@ -283,6 +402,11 @@
+     );
+ 
+     mapper_ascii16x ascii16x (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_ascii16x),
+         .cpu_bus(cpu_bus),
+         .flash_bus(flash_ascii16x),
+         .block_info(block_info),
+@@ -317,6 +441,11 @@
+     assign sd_wait = ese_sd_wait | mfrsd_sd_wait;
+ 
+     mapper_megaram mega_ram (
++        .SaveStateBus_Din(SaveStateBus_Din),
++        .SaveStateBus_Adr(SaveStateBus_Adr),
++        .SaveStateBus_wren(SaveStateBus_wren),
++        .SaveStateBus_act(SaveStateBus_act),
++        .SaveStateBus_Dout(ss_mega_ram),
+         .cpu_bus(cpu_bus),
+         .block_info(block_info),
+         .out(mapper_out[M_MEGA_RAM]),
+@@ -372,4 +501,30 @@
+     assign ext_SD_card_mfrsd.busy         = ext_SD_card_bus.busy;
+     assign ext_SD_card_ese.busy           = ext_SD_card_bus.busy;
+ 
++    // WP19: every mapper has its own words; inactive mappers read their registers too
++    assign SaveStateBus_Dout = ss_ascii8
++                               | ss_ascii16
++                               | ss_generic8k
++                               | ss_generic16k
++                               | ss_neo
++                               | ss_fm_pac
++                               | ss_konami
++                               | ss_konami_scc
++                               | ss_gm2
++                               | ss_crossBlaim
++                               | ss_national
++                               | ss_harryFox
++                               | ss_zemina80
++                               | ss_msxdos2
++                               | ss_panasonic
++                               | ss_halnote
++                               | ss_msxmusic_wx
++                               | ss_bunsetsu
++                               | ss_tcx200x
++                               | ss_skw01
++                               | ss_fsa1fm
++                               | ss_ascii16x
++                               | ss_kuc
++                               | ss_mega_ram;
++
+ endmodule

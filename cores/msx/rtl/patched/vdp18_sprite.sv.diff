@@ -1,0 +1,88 @@
+--- a/peripheral/VIDEO/VDP18/vdp18_sprite.sv
++++ b/vdp18_sprite.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, Arnim Laeuger's licence): WP19: state port (SaveStateBus_*), covered state held while act is high; see vdp18_sprite.sv.diff
+ //-------------------------------------------------------------------------------
+ //
+ // Synthesizable model of TI's TMS9918A, TMS9928A, TMS9929A.
+@@ -65,7 +66,12 @@
+   output logic [3:0]  spr0_col_o,
+   output logic [3:0]  spr1_col_o,
+   output logic [3:0]  spr2_col_o,
+-  output logic [3:0]  spr3_col_o
++  output logic [3:0]  spr3_col_o,
++  input  wire [63:0] SaveStateBus_Din,
++  input  wire  [9:0] SaveStateBus_Adr,
++  input  wire        SaveStateBus_wren,
++  input  wire        SaveStateBus_act,
++  output wire [63:0] SaveStateBus_Dout
+ );
+ 
+   typedef logic [4:0] sprite_number_t;
+@@ -101,6 +107,10 @@
+   logic signed [8:0] sprite_line_v; // Ensure correct usage of signed keyword here
+   logic [2:0] num_spr_pix_v;  // Changed unsigned to normal logic
+ 
++  localparam [9:0] SS_IDX_SPR_A = 10'hC6;
++  localparam [9:0] SS_IDX_SPR_PAT = 10'hC7;
++  localparam [9:0] SS_IDX_SPR_B = 10'hC8;
++
+   always_ff @(posedge clk_i or posedge reset_i) begin
+     if (reset_i) begin
+       sprite_numbers_q <= '{default: '0};
+@@ -114,6 +124,26 @@
+       sprite_ec_q      <= '{default: '0};
+       sprite_xtog_q    <= '{default: '0};
+       sprite_pats_q    <= '{default: '0};
++    end else if (SaveStateBus_act) begin
++      if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_SPR_A) begin
++        for (int i = 0; i < 4; i++) begin
++          sprite_xpos_q[i] <= SaveStateBus_Din[8*i +: 8];
++          sprite_cols_q[i] <= SaveStateBus_Din[32 + 4*i +: 4];
++          sprite_ec_q[i]   <= SaveStateBus_Din[48 + i];
++          sprite_xtog_q[i] <= SaveStateBus_Din[52 + i];
++        end
++        sprite_idx_q <= SaveStateBus_Din[58:56];
++        sprite_num_q <= SaveStateBus_Din[63:59];
++      end
++      if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_SPR_PAT) begin
++        for (int i = 0; i < 4; i++) sprite_pats_q[i] <= SaveStateBus_Din[16*i +: 16];
++      end
++      if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_SPR_B) begin
++        for (int i = 0; i < 4; i++) sprite_numbers_q[i] <= SaveStateBus_Din[5*i +: 5];
++        stat_num_q    <= SaveStateBus_Din[24:20];
++        sprite_name_q <= SaveStateBus_Din[32:25];
++        sprite_line_q <= SaveStateBus_Din[36:33];
++      end
+     end else begin
+       if (clk_en_5m37_i) begin
+         if (num_pix_i == hv_sprite_start_c && sprite_idx_q > 0) begin
+@@ -259,6 +289,28 @@
+     spr_coll_o = (num_spr_pix_v > 1);
+   end
+ 
++  logic [63:0] ss_a_s, ss_pat_s, ss_b_s;
++  always_comb begin
++    for (int i = 0; i < 4; i++) begin
++      ss_a_s[8*i +: 8]      = sprite_xpos_q[i];
++      ss_a_s[32 + 4*i +: 4] = sprite_cols_q[i];
++      ss_a_s[48 + i]        = sprite_ec_q[i];
++      ss_a_s[52 + i]        = sprite_xtog_q[i];
++      ss_pat_s[16*i +: 16]  = sprite_pats_q[i];
++      ss_b_s[5*i +: 5]      = sprite_numbers_q[i];
++    end
++    ss_a_s[58:56] = sprite_idx_q;
++    ss_a_s[63:59] = sprite_num_q;
++    ss_b_s[24:20] = stat_num_q;
++    ss_b_s[32:25] = sprite_name_q;
++    ss_b_s[36:33] = sprite_line_q;
++    ss_b_s[63:37] = '0;
++  end
++
++  assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_SPR_A)   ? ss_a_s   :
++                             (SaveStateBus_Adr == SS_IDX_SPR_PAT) ? ss_pat_s :
++                             (SaveStateBus_Adr == SS_IDX_SPR_B)   ? ss_b_s   : 64'd0;
++
+   assign spr_num_o = (access_type_i == AC_STST) ? sprite_num_q : sprite_numbers_q[sprite_idx_q[1:0]];
+   assign spr_line_o = sprite_line_q;
+   assign spr_name_o = sprite_name_q;

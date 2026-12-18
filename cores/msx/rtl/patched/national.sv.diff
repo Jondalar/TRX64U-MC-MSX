@@ -1,0 +1,66 @@
+--- a/msx/msx_slots/mappers/national.sv
++++ b/national.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus state port (bank, control, sram_addr, sram_acc_q); see national.sv.diff
+ // National mapper
+ //
+ // Copyright (c) 2024 Molekula
+@@ -19,9 +20,17 @@
+ module mapper_national (
+     cpu_bus_if.device_mp    cpu_bus,                // Interface for CPU communication
+     input  MSX::block_info_t block_info,             // Active block (slot layout entry)
+-    output MSX::mapper_out_t out                     // Mapper output, merged in mappers.sv
++    output MSX::mapper_out_t out, // Mapper output, merged in mappers.sv
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++    localparam [9:0] SS_IDX_STATE = 10'h08F;
++    localparam [9:0] SS_IDX_ACC = 10'h090;
++
+     
+     // Memory mapping control signals
+     wire cs, mapper_en;
+@@ -40,6 +49,19 @@
+     logic sram_acc_q = 1'b0;
+ 
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_STATE) begin
++                bank[0] <= SaveStateBus_Din[7:0];
++                bank[1] <= SaveStateBus_Din[15:8];
++                bank[2] <= SaveStateBus_Din[23:16];
++                bank[3] <= SaveStateBus_Din[31:24];
++                control <= SaveStateBus_Din[39:32];
++                sram_addr <= SaveStateBus_Din[63:40];
++            end
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_ACC) begin
++                sram_acc_q <= SaveStateBus_Din[0];
++            end
++        end else begin
+         sram_acc_q <= sram_acc;
+         if (cpu_bus.reset) begin
+             bank      <= '{'0, '0, '0, '0};
+@@ -66,6 +88,7 @@
+             if (sram_acc_q && !sram_acc)
+                 sram_addr <= sram_addr + 1'b1;
+         end
++        end
+     end
+ 
+     // Bank select read back (openMSX RomNational): (address & 7FF9h) == 7FF0h, own slot only
+@@ -86,4 +109,11 @@
+ 
+     assign out.addr    = sram_acc ? {15'b0, sram_addr[11:0]} : cs && ~bank_rd ? ram_addr : {27{1'b1}};
+ 
++
++    // WP19: state words (spec docs/specs/msx-savestate.md)
++    wire [63:0] ss_state = {sram_addr, control, bank[3], bank[2], bank[1], bank[0]};
++    wire [63:0] ss_acc = {63'd0, sram_acc_q};
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_STATE) ? ss_state :
++                               (SaveStateBus_Adr == SS_IDX_ACC) ? ss_acc : 64'd0;
++
+ endmodule

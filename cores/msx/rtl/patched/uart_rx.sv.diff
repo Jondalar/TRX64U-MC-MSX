@@ -1,0 +1,97 @@
+--- a/peripheral/UART/uart_rx.sv
++++ b/uart_rx.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus port, word 0x2C0; see uart_rx.sv.diff
+ // Simple UART RX
+ //
+ // Copyright (c) 2025 Molekula
+@@ -24,10 +25,18 @@
+     input [31:0]       uart_speed,
+     output logic       data_rx,
+     output logic       framing_err,
+-    output logic [7:0] data
++    output logic [7:0] data,
++
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++localparam [9:0] SS_IDX_UART_RX = 10'h2C0;
+ 
++
+ // Bit period = baudrate cycles (counter runs 1..baudrate), so no "- 1".
+ // Only speeds offered by CONF_STR; anything else falls back to 115200.
+ function automatic [13:0] baud_calc(input [31:0] spd);
+@@ -49,6 +58,9 @@
+ uart_state_t state;
+ 
+ always_ff @(posedge clk) begin
++    if (SaveStateBus_act) begin
++        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_UART_RX) baudrate_q <= SaveStateBus_Din[13:0];
++    end else
+     if (reset) begin
+         baudrate_q <= baud_calc(32'd115200);
+     end else if (state == UART_IDLE) begin
+@@ -57,6 +69,9 @@
+ end
+ 
+ always_ff @(posedge clk) begin
++    if (SaveStateBus_act) begin
++        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_UART_RX) {rx_s, rx_reg} <= SaveStateBus_Din[18:14];
++    end else
+     if (reset) begin
+         rx_reg <= 4'b1111;
+         rx_s   <= 1'b1;
+@@ -68,6 +83,9 @@
+ end
+ 
+ always_ff @(posedge clk) begin
++    if (SaveStateBus_act) begin
++        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_UART_RX) {clk_rx, counter} <= SaveStateBus_Din[33:19];
++    end else
+     if (reset) begin
+         clk_rx  <= 1'b0;
+         counter <= 14'd1;
+@@ -91,6 +109,9 @@
+ end
+ 
+ always_ff @(posedge clk) begin
++    if (SaveStateBus_act) begin
++        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_UART_RX) {old_rx_s, clk_en} <= SaveStateBus_Din[35:34];
++    end else
+     if (reset) begin
+         clk_en   <= 1'b0;
+         old_rx_s <= 1'b1;
+@@ -109,6 +130,16 @@
+ end
+ 
+ always_ff @(posedge clk) begin
++    if (SaveStateBus_act) begin
++        if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_UART_RX) begin
++            data_rx     <= SaveStateBus_Din[36];
++            state       <= uart_state_t'(SaveStateBus_Din[38:37]);
++            data        <= SaveStateBus_Din[46:39];
++            tmp_data    <= SaveStateBus_Din[54:47];
++            data_count  <= SaveStateBus_Din[57:55];
++            framing_err <= SaveStateBus_Din[58];
++        end
++    end else begin
+     data_rx <= 0;
+     if (reset) begin
+         state   <= UART_IDLE;
+@@ -142,6 +173,12 @@
+             endcase
+         end
+     end
++    end
+ end
+ 
++// SaveStateBus word 0x2C0: [13:0] baudrate_q, [17:14] rx_reg, [18] rx_s, [32:19] counter, [33] clk_rx, [34] clk_en, [35] old_rx_s, [36] data_rx,
++// [38:37] state, [46:39] data, [54:47] tmp_data, [57:55] data_count, [58] framing_err
++assign SaveStateBus_Dout = SaveStateBus_Adr == SS_IDX_UART_RX
++    ? {5'd0, framing_err, data_count, tmp_data, data, 2'(state), data_rx, old_rx_s, clk_en, clk_rx, counter, rx_s, rx_reg, baudrate_q} : 64'd0;
++
+ endmodule

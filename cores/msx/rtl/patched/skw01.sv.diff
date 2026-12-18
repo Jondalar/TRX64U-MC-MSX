@@ -1,0 +1,54 @@
+--- a/msx/msx_slots/mappers/skw01.sv
++++ b/skw01.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (GPL-3.0 section 5(a)): WP19: SaveStateBus state port (data_addr); see skw01.sv.diff
+ // Yamaha SKW-01 mapper (word processor of the Yamaha YIS-805/256)
+ //
+ // Copyright (c) 2026 Molekula
+@@ -25,9 +26,16 @@
+ module mapper_skw01 (
+     cpu_bus_if.device_mp     cpu_bus,
+     input  MSX::block_info_t block_info,
+-    output MSX::mapper_out_t out
++    output MSX::mapper_out_t out,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
++    localparam [9:0] SS_IDX_DATA_ADDR = 10'h09C;
++
+     wire cs      = block_info.typ == MAPPER_SKW01 && cpu_bus.mreq;
+     wire is_reg  = cpu_bus.addr[15:4] == 12'h7FC;
+     wire [3:0] r = cpu_bus.addr[3:0];
+@@ -36,12 +44,18 @@
+     logic [15:0] data_addr;
+ 
+     always_ff @(posedge cpu_bus.clk) begin
++        if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_DATA_ADDR) begin
++                data_addr <= SaveStateBus_Din[15:0];
++            end
++        end else begin
+         if (cpu_bus.reset)
+             data_addr <= '0;
+         else if (cs && cpu_bus.wr && cpu_bus.req && is_reg) begin
+             if (r == 4'h8) data_addr[7:0]  <= cpu_bus.data;
+             if (r == 4'h9) data_addr[15:8] <= cpu_bus.data;
+         end
++        end
+     end
+ 
+     wire in_rom  = cpu_bus.addr[15:14] != 2'b11;
+@@ -60,4 +74,9 @@
+                                    {11'd0, cpu_bus.addr};
+     assign out.data    = 8'hFF;
+ 
++
++    // WP19: state words (spec docs/specs/msx-savestate.md)
++    wire [63:0] ss_data_addr = {48'd0, data_addr};
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_DATA_ADDR) ? ss_data_addr : 64'd0;
++
+ endmodule

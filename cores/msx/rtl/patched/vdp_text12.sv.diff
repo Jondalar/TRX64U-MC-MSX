@@ -1,0 +1,85 @@
+--- a/peripheral/VIDEO/VDP/vdp_text12.sv
++++ b/vdp_text12.sv
+@@ -1,3 +1,4 @@
++// Modified 2026-12-18 for TRX64U-MC-MSX (modification notice, ESE licence): WP19: state port (SaveStateBus_*), covered state held while act is high; see vdp_text12.sv.diff
+ //
+ //  vdp_text12.vhd
+ //    Imprementation of Text Mode 1,2.
+@@ -116,7 +117,12 @@
+     input logic [7:0]     PRAMDAT,
+     output logic [16:0]   PRAMADR,
+     output logic          TXVRAMREADEN,
+-    output logic [3:0]    PCOLORCODE
++    output logic [3:0]    PCOLORCODE,
++    input  wire [63:0] SaveStateBus_Din,
++    input  wire  [9:0] SaveStateBus_Adr,
++    input  wire        SaveStateBus_wren,
++    input  wire        SaveStateBus_act,
++    output wire [63:0] SaveStateBus_Dout
+ );
+ 
+     logic [4:0]           DOTCOUNTER24;
+@@ -133,6 +139,8 @@
+     logic                 W_BLINK_SYNC;
+     logic                 ITXVRAMREADEN, ITXVRAMREADEN2;
+ 
++    localparam [9:0] SS_IDX_TEXT = 10'h140;
++
+     // JP: RAMは DOTSTATEが"10","00"の時にアドレスを出して"01"でアクセスする。
+     // JP: EIGHTDOTSTATEで見ると、
+     // JP:  0-1     READ PATTERN NUM.
+@@ -140,6 +148,9 @@
+     // JP: となる。
+ 
+ 
++    assign SaveStateBus_Dout = (SaveStateBus_Adr == SS_IDX_TEXT) ?
++        {29'd0, FF_BLINK_PERIOD_CNT, FF_BLINK_STATE, FF_BLINK_CLK_CNT, TXCHARCOUNTERSTARTOFLINE, TXCHARCOUNTERX, TXWINDOWX, TXPREWINDOWX, DOTCOUNTER24} : 64'd0;
++
+     assign TXCHARCOUNTER = TXCHARCOUNTERSTARTOFLINE + {5'd0, TXCHARCOUNTERX};
+ 
+     assign LOGICALVRAMADDRNAM = (VDPMODETEXT1 || VDPMODETEXT1Q) ? 
+@@ -166,6 +177,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             DOTCOUNTER24 <= '0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_TEXT) DOTCOUNTER24 <= SaveStateBus_Din[4:0];
+         end else if (DOTSTATE == 2'b10) begin
+             if (DOTCOUNTERX == 12) begin
+                 // JP: DOTCOUNTERは"10"のタイミングでは既にカウントアップしているので注意
+@@ -186,6 +199,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             TXPREWINDOWX <= 0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_TEXT) TXPREWINDOWX <= SaveStateBus_Din[5:5];
+         end else if (DOTSTATE == 2'b10) begin
+             if (DOTCOUNTERX == 12) begin
+                 TXPREWINDOWX <= 1;
+@@ -198,6 +213,8 @@
+     always_ff @(posedge CLK21M or posedge RESET) begin
+         if (RESET) begin
+             TXWINDOWX <= 0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_TEXT) TXWINDOWX <= SaveStateBus_Din[6:6];
+         end else if (DOTSTATE == 2'b01) begin
+             if (DOTCOUNTERX == 16) begin
+                 TXWINDOWX <= 1;
+@@ -217,6 +234,8 @@
+             TXCHARCOUNTERX <= 7'b0;
+             PREBLINK <= 8'b0;
+             TXCHARCOUNTERSTARTOFLINE <= 12'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_TEXT) {TXCHARCOUNTERSTARTOFLINE, TXCHARCOUNTERX} <= SaveStateBus_Din[25:7];
+         end else begin
+             case (DOTSTATE)
+                 2'b11: begin
+@@ -343,6 +362,8 @@
+             FF_BLINK_CLK_CNT <= 4'b0;
+             FF_BLINK_STATE <= 1'b0;
+             FF_BLINK_PERIOD_CNT <= 4'b0;
++        end else if (SaveStateBus_act) begin
++            if (SaveStateBus_wren && SaveStateBus_Adr == SS_IDX_TEXT) {FF_BLINK_PERIOD_CNT, FF_BLINK_STATE, FF_BLINK_CLK_CNT} <= SaveStateBus_Din[34:26];
+         end else if (W_BLINK_SYNC) begin
+             if (FF_BLINK_CLK_CNT == 4'b1001) begin
+                 FF_BLINK_CLK_CNT <= 4'b0;
