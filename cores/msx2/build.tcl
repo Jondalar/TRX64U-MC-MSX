@@ -23,7 +23,7 @@
 #     JTAG debug master; NO_NET; both; NO_C64VIDEO, option F: the host without the C64 video path) and the pass's defines appended to the core's own (core.toml `defs`):
 #     the host top with the machine in it, synthesized only. Core.toml is not touched: the published bitstream is the one of the flat flow above.
 #     The synthesis summaries and hierarchical reports of those and of the base are appended to utilization.rpt, a `=== HOSTSWITCH` line each.
-#  5. `msx_passes` (below, 1 for the turn that measures where the LUTs are): after the flat flow, whether it passed or failed (the first full builds fail at the placer),
+#  5. `msx_passes` (below; 1 for a turn that measures where the LUTs are, 0 otherwise; run 50341373962 had it 1): after the flat flow, whether it passed or failed (the first full builds fail at the placer),
 #     synthesis-only passes of the whole design with another TRX_BUILD, each written to $bdir/utilization_pass_<name>.rpt (a `=== PASS` line each in vivado.log):
 #       rebuilt         the core as built, as the flat flow synthesizes it, with every LUT cell under l2/clk_i and l2/regs listed by name (what the logic is called)
 #       none            the core as built, `-flatten_hierarchy none`: the LUT of each module is its own (the flat flow's `rebuilt` attributes logic across module boundaries)
@@ -108,7 +108,7 @@ proc msx_probe {top files} {
 }
 
 # the passes of item 5: 1 for the turn that measures, else 0
-set msx_passes 1
+set msx_passes 0
 
 # synth_design with extra arguments for a pass (the flat flow's own call stays as it is: msx_synth_extra is empty then)
 set msx_synth_extra {}
