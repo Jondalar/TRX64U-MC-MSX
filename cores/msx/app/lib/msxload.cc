@@ -140,11 +140,24 @@ struct Walk {
         if (a >= DDR3_FW_PACK) {
             const uint32_t off = a - DDR3_FW_PACK;
             if (off < fw_len) return fw_buf[off];
-            if (off < src->firmware.size) buf_err = true;
-            return 0;
+            return 0;                                                   // ROM data of the firmware pack: copied by flush_copies, never read here
         }
         mp_at(a, &b);
         return b;
+    }
+
+    // one byte of the firmware pack from its stream (the stray byte of an empty ROM fill; not a fast path)
+    void fw_byte_at(uint32_t off, uint8_t *b)
+    {
+        const Pack &f = src->firmware;
+        if (!f.rewind || !f.rewind(f.ctx)) { io_err = true; return; }
+        uint32_t pos = 0;
+        while (pos <= off) {
+            const uint32_t got = f.read(f.ctx, chunk, PACK_WIN);
+            if (!got) { io_err = true; return; }
+            if (off < pos + got) { *b = chunk[off - pos]; return; }
+            pos += got;
+        }
     }
 
     // ---- the memory
@@ -269,6 +282,7 @@ void Walk::fill_ram(Regs &r, Regs &n)
     if (count == 0) {                                           // the module starts one byte, then sees the count at zero: the byte is written
         if (!no_room(r.ram_addr)) {
             uint8_t b = r.fill_ddr ? r.dout : pattern(r, r.ram_addr);
+            if (r.fill_ddr && (r.ddr3_addr - 1 - DDR3_FW_PACK) < (DDR3_DB - DDR3_FW_PACK)) fw_byte_at(r.ddr3_addr - 1 - DDR3_FW_PACK, &b);
             put(r.ram_addr, &b, 1);
             n.ram_addr = (r.ram_addr + 1) & MASK27;
         }
@@ -507,6 +521,7 @@ bool Walk::step()
     case ST_READ_CONF: {
         const bool in_range = r.fw_space ? src->firmware.size > ((r.ddr3_addr - DDR3_FW_PACK) & MASK27) : src->machine.size > (r.ddr3_addr & MASK27);
         if (in_range) {
+            if (r.fw_space && ((r.ddr3_addr - 1 - DDR3_FW_PACK) & MASK27) >= fw_len) buf_err = true;          // a table of the firmware pack behind the buffer
             n.conf[r.head_addr & 7] = r.dout;
             n.ddr3_rd = true;
             if (r.head_addr == r.read_cnt) {

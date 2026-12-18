@@ -91,6 +91,15 @@ if [ -z "$ours" ]; then ok "-Wall: no width, latch, multidriven or missing-pin w
 else echo "$ours" | head; bad "-Wall warnings of a class that matters in a file of ours"; fi
 echo "      (-Wall counts, all files: $(grep -c '^%Warning' "$W/vall.log") warnings, of the vendored code; the classes off above: $(grep -cE '^%Warning-(PINMISSING|WIDTHEXPAND|WIDTHTRUNC|MULTIDRIVEN)' "$W/vall.log"))"
 
+# ---- 3b: the vendored loader behind MSX_UPSTREAM_LOADER (WP6's second mode, the loader bench): the list with msx_loader out and memory_upload and crc32 in elaborates too
+{ grep -v -F -x "$CORE/rtl/own/msx_loader.sv" "$W/files"; echo "$CORE/rtl/patched/memory_upload.sv"; echo "$V/lib/crc32.sv"; } > "$W/files_up"
+# shellcheck disable=SC2046
+if verilator "${VOPT[@]}" -DMSX_UPSTREAM_LOADER $(tr '\n' ' ' < "$W/files_up") > "$W/up.log" 2>&1; then ok "verilator --lint-only with MSX_UPSTREAM_LOADER (memory_upload, crc32 in, msx_loader out)"
+else head -20 "$W/up.log"; bad "verilator --lint-only with MSX_UPSTREAM_LOADER"; fi
+# control: without the define the same list (memory_upload in, msx_loader out) has no loader, so it must not elaborate
+# shellcheck disable=SC2046
+if verilator "${VOPT[@]}" $(tr '\n' ' ' < "$W/files_up") > "$W/up2.log" 2>&1; then bad "control: the vendored-loader list elaborates without MSX_UPSTREAM_LOADER"; else expect_fail "the vendored-loader list does not elaborate without MSX_UPSTREAM_LOADER"; fi
+
 # ---- 4: reachable files, single definitions
 # shellcheck disable=SC2046
 verilator --json-only -sv --top-module msx_top -Wno-fatal -Wno-PINMISSING -Wno-WIDTHEXPAND -Wno-WIDTHTRUNC -Wno-MULTIDRIVEN --Mdir "$W/j" $(mapfile_files) > "$W/j.log" 2>&1 \

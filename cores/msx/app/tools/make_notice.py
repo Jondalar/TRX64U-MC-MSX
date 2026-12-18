@@ -250,6 +250,16 @@ def changed_copies():
         lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "Wallner's T80 licence" if "Daniel Wallner" in txt else "BSD-2-Clause (IKAOPLL)" if "IKAOPLL" in os.path.basename(c) else "GPL-3.0-or-later"
         out.append("%s  <-  vendor rtl/%s" % (os.path.relpath(c, CORE), orig[len("--- a/"):]))
         out.append("    %s, %s, %s; diff: %s.diff" % (m.group(2), m.group(1), lic, os.path.relpath(c, CORE)))
+    own = sorted(glob.glob(os.path.join(rtl, "own", "*.sv")), key=lambda p: os.path.basename(p))
+    if own:
+        out += ["", "%d files of ours replace a vendored module. The vendored file stays unchanged in vendor/ and is not compiled; the file of ours has its own header and licence:" % len(own), ""]
+        for c in own:
+            txt = open(c, encoding="utf-8").read()
+            m2 = re.search(r"^// Replaces vendor rtl/(\S+) ", txt, re.M)
+            if not m2:
+                raise SystemExit("make_notice: %s has no '// Replaces vendor rtl/<file> ' line" % c)
+            lic = "GPL-3.0-only" if "SPDX-License-Identifier: GPL-3.0-only" in txt else "GPL-3.0-or-later"
+            out.append("%s  replaces  vendor rtl/%s  (%s)" % (os.path.relpath(c, CORE), m2.group(1), lic))
     return "\n".join(out) + "\n"
 
 def main():

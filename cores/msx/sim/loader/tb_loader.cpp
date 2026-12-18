@@ -357,7 +357,8 @@ struct World {
                 if (d && !bad++) first = a;
             }
             CHECK(bad == 0, "%s: system memory differs in %u of %u bytes, first at %08x (memory_upload %d:%02x, app %d:%02x)", what.c_str(), bad, end, first, sim.up_flag[first], sim.up_data[first], app.flag[first], app.data[first]);
-            CHECK(end == res.ram_end || bad, "%s: the image ends at %x, the app's ram_end is %x", what.c_str(), end, res.ram_end);
+            // a load that restarts without cartridge A leaves what its first pass wrote behind its end: both sides leave the same bytes (checked above)
+            CHECK(end >= res.ram_end, "%s: the image ends at %x, below the app's ram_end %x", what.c_str(), end, res.ram_end);
         }
     }
 
@@ -435,6 +436,11 @@ struct World {
         typ[slot] = t;
         if (slot) sim.m->cart_b = t; else sim.m->cart_a = t;
     }
+    void no_machine_event()
+    {
+        mp_kind = 0; mp_bytes.clear();
+        event("no machine pack", true, [&] { sim.download(1, 0); });
+    }
     void ev_reload(const char *tag, bool cmp = true) { event(tag, cmp, [&] { sim.pulse_reload(); }); }
     void ev_eject(const char *tag, bool cmp = true)
     {
@@ -495,6 +501,7 @@ static std::vector<int> fw_ids(const Bytes &fw)
 }
 
 static bool g_quick;
+static const uint8_t CART_ROM_TYP = 11;
 
 // the machines: every machine of the table with the ROMs of a variant, firmware pack and DB as the app has them
 static void group_machines(const std::string &dir, const char *name, int region)
@@ -516,6 +523,246 @@ static void group_machines(const std::string &dir, const char *name, int region)
         if (g_control == 9) w->app_machine_shift = 1;
     }
     P("%s: %d machines loaded, %d without a pack\n", w->label.c_str(), done, skipped);
+    delete w;
+}
+
+
+static uint32_t find_machine(const char *id)
+{
+    for (uint32_t i = 0; i < machine_count(); i++) {
+        MachineInfo mi;
+        machine_info(i, &mi);
+        if (!strcmp(mi.id, id)) return i;
+    }
+    return 0;
+}
+
+// the records of a machine pack: offsets of each 8 byte record (header excluded), and what is inline behind it
+struct Rec { uint32_t at; };
+static std::vector<Rec> records(const Bytes &p)
+{
+    std::vector<Rec> r;
+    uint32_t at = 8;
+    while (at + 8 <= p.size()) {
+        r.push_back({at});
+        const uint8_t *c = &p[at];
+        uint32_t data = 0;
+        switch (c[0] & 7) {
+        case 0: if ((c[2] & 15) == 1) data = ((uint32_t)(c[4] & 7) << 8 | c[3]) << 14; break;
+        case 1: if (c[5] != 0 && !(c[6] & 0x80)) data = (uint32_t)c[5] << 14; break;
+        case 2: data = 512; break;
+        case 7: return r;
+        default: break;
+        }
+        at += 8 + data;
+    }
+    return r;
+}
+
+static const char *TYPN[16] = {"SCC", "SCC2", "FM-PAC", "MFRSD", "GM2", "FDC", "MEGASCC1", "MEGASCC2", "MEGA8", "MEGA16", "UNUSED10", "ROM", "EMPTY", "MOONSOUND", "MIDI", "T15"};
+
+static void new_world(World *&w, Files &files, const char *label)
+{
+    delete w;
+    w = new World;
+    w->set_files(&files);
+    w->label = label;
+}
+
+// every machine with an FDC cartridge in slot A, and the cartridge matrix of two slots on small machines
+static void group_cart(const std::string &dir)
+{
+    Files files;
+    if (!files.load(dir)) { P("no index.txt in %s\n", dir.c_str()); fails++; return; }
+    World *w = nullptr;
+    new_world(w, files, "cart/EN");
+    w->ev_firmware("firmware", 0);
+    w->set_db(read_file(getenv("MSX_DB")));
+    const char *small[] = {"C-BIOS/MSX - C-BIOS", "C-BIOS/MSX2 - C-BIOS", "C-BIOS/MSX2+ - C-BIOS", "C-BIOS/MSX - C-BIOS Disk", "C-BIOS/MSX2 - C-BIOS Disk"};
+    for (const char *name : small) {
+        const uint32_t mi = find_machine(name);
+        w->set_typ(0, 12); w->set_typ(1, 12);
+        if (!w->ev_machine(name, mi)) { P("no pack for %s\n", name); continue; }
+        for (int a = 0; a < 16; a++)
+            for (int b = 0; b < 16; b++) {
+                if (g_quick && ((a + b) % 5)) continue;
+                w->set_typ(0, (uint8_t)a); w->set_typ(1, (uint8_t)b);
+                std::string tag = std::string(name) + " A=" + TYPN[a] + " B=" + TYPN[b];
+                w->ev_reload(tag.c_str());
+            }
+    }
+    // an FDC cartridge in every machine
+    w->set_typ(0, 5); w->set_typ(1, 12);
+    int n = 0;
+    for (uint32_t i = 0; i < machine_count(); i++) {
+        if (g_quick && i % 7) continue;
+        MachineInfo mi;
+        machine_info(i, &mi);
+        std::string tag = std::string(mi.id) + " A=FDC";
+        if (w->ev_machine(tag.c_str(), i)) n++;
+    }
+    P("cart: %d machines with an FDC cartridge\n", n);
+    delete w;
+}
+
+// ROM cartridges: by CRC in the DB (every firmware configuration), plain ROMs by their header, without a DB, without a firmware pack, too big, no memory
+static void group_rom(const std::string &dir)
+{
+    Files files;
+    if (!files.load(dir)) { P("no index.txt in %s\n", dir.c_str()); fails++; return; }
+    World *w = nullptr;
+    new_world(w, files, "rom/EN");
+    w->ev_firmware("firmware", 0);
+    const Bytes realdb = read_file(getenv("MSX_DB"));
+    const std::vector<int> ids = fw_ids(w->fw_bytes);
+    P("rom: %zu distinct firmware configurations\n", ids.size());
+    const uint32_t sizes[] = {8192, 16384, 32768, 49152, 65536, 131072, 262144, 524288, 1048576, 4096, 100, 12345};
+    struct R { Bytes b; int id; };
+    std::vector<R> roms;
+    std::vector<std::pair<uint32_t, uint8_t>> ents;
+    for (size_t k = 0; k < ids.size(); k++) {
+        R r;
+        r.b = make_rom(sizes[k % 12], (int)(k % 6));
+        r.id = ids[k];
+        ents.push_back({crc32_of(r.b), (uint8_t)ids[k]});
+        roms.push_back(r);
+    }
+    // a second entry with the same CRC and another id: the first one wins
+    if (!roms.empty()) ents.push_back({ents[0].first, (uint8_t)ids.back()});
+    const Bytes mydb = db_entry_set(ents);
+    const char *small[] = {"C-BIOS/MSX - C-BIOS", "C-BIOS/MSX2 - C-BIOS", "C-BIOS/MSX - C-BIOS Disk"};
+    for (const char *name : small) {
+        const uint32_t mi = find_machine(name);
+        w->set_typ(0, 12); w->set_typ(1, 12);
+        w->ev_rom("clear A", 0, Bytes(), false); w->ev_rom("clear B", 1, Bytes(), false);
+        w->set_db(mydb);
+        if (!w->ev_machine(name, mi)) continue;
+        for (int slot = 0; slot < 2; slot++) {
+            w->set_typ(slot, CART_ROM_TYP);
+            for (size_t k = 0; k < roms.size(); k++) {
+                if (g_quick && k % 4) continue;
+                std::string tag = std::string(name) + " ROM in " + (slot ? "B" : "A") + " id " + std::to_string(roms[k].id) + " size " + std::to_string(roms[k].b.size());
+                w->ev_rom(tag.c_str(), slot, roms[k].b);
+            }
+            // both slots, then ejected
+            w->set_typ(0, CART_ROM_TYP); w->set_typ(1, CART_ROM_TYP);
+            w->ev_rom("both A", 0, roms[0].b);
+            w->ev_rom("both B", 1, roms[roms.size() > 1 ? 1 : 0].b);
+            w->ev_eject("eject");
+            w->ev_reload("reload after eject");
+            w->set_typ(0, 12); w->set_typ(1, 12);
+        }
+        // plain ROMs: no entry in this DB; sizes and headers
+        w->set_db(realdb);
+        w->set_typ(0, CART_ROM_TYP);
+        const uint32_t psz[] = {1, 2, 3, 4, 5, 100, 4096, 8192, 16384, 16385, 0x4002, 0x4004, 32768, 49152, 65536, 65537, 131072, 524288};
+        for (uint32_t sz : psz)
+            for (int h = 0; h < 6; h++) {
+                if (g_quick && (sz + h) % 3) continue;
+                std::string tag = std::string(name) + " plain ROM size " + std::to_string(sz) + " header " + std::to_string(h);
+                w->ev_rom(tag.c_str(), 0, make_rom(sz, h));
+            }
+        // no DB at all
+        w->set_db(Bytes());
+        for (uint32_t sz : {8192u, 65536u, 65537u, 262144u}) {
+            std::string tag = std::string(name) + " no DB, ROM size " + std::to_string(sz);
+            w->ev_rom(tag.c_str(), 0, make_rom(sz, 1));
+        }
+        // no firmware pack
+        w->set_db(mydb);
+        w->ev_nofirmware("no firmware", false);
+        w->ev_rom("ROM without firmware pack (in DB)", 0, roms[0].b);
+        w->ev_rom("ROM without firmware pack (plain)", 0, make_rom(16384, 1));
+        w->set_typ(0, 2);
+        w->ev_reload("FM-PAC without a firmware pack");
+        w->ev_firmware("firmware", 0);
+        w->set_typ(0, 12);
+        w->ev_rom("clear A", 0, Bytes(), false);
+    }
+    // too big
+    w->set_typ(0, CART_ROM_TYP);
+    w->set_db(mydb);
+    w->ev_machine("C-BIOS MSX again", find_machine("C-BIOS/MSX - C-BIOS"));
+    w->ev_rom("ROM of 16 MiB", 0, make_rom(0x1000000, 1));
+    w->ev_rom("ROM of 16 MiB + 1", 0, make_rom(0x1000001, 1));
+    if (!g_quick) {
+        w->set_typ(1, CART_ROM_TYP);
+        w->ev_rom("ROM A 16 MiB again", 0, make_rom(0x1000000, 2));
+        w->ev_rom("ROM B 16 MiB: no memory", 1, make_rom(0x1000000, 3));
+    }
+    delete w;
+}
+
+// events: firmware pack replaced, machines changed under a cartridge, the pack of a newer core, damaged packs
+static void group_events(const std::string &dir)
+{
+    Files files;
+    if (!files.load(dir)) { P("no index.txt in %s\n", dir.c_str()); fails++; return; }
+    World *w = nullptr;
+    new_world(w, files, "events");
+    w->ev_firmware("firmware EN", 0);
+    w->set_db(read_file(getenv("MSX_DB")));
+    const uint32_t m1 = find_machine("C-BIOS/MSX - C-BIOS"), m2 = find_machine("C-BIOS/MSX2 - C-BIOS"), mdisk = find_machine("C-BIOS/MSX - C-BIOS Disk");
+    w->set_typ(0, 2);                                              // FM-PAC
+    w->ev_machine("FM-PAC in MSX", m1);
+    w->ev_firmware("firmware JP", 1, true);
+    w->ev_nofirmware("firmware gone", true);
+    w->ev_firmware("firmware EN again", 0, true);
+    w->ev_machine("FM-PAC in MSX2", m2);
+    w->ev_machine("FM-PAC in MSX with FDC", mdisk);
+    w->set_typ(0, 5);                                              // FDC cartridge into a machine with an FDC: restart without cartridge A
+    w->ev_machine("FDC cartridge in a machine with an FDC", mdisk);
+    w->ev_reload("FDC cartridge reload");
+    w->ev_machine("FDC cartridge in MSX", m1);
+    w->set_typ(0, 12);
+    w->no_machine_event();
+    // damaged and synthetic packs
+    w->ev_machine("MSX", m1);
+    Bytes good = w->mp_bytes;
+    {
+        Bytes b = good; b[0] = 'X';
+        w->ev_machine_bytes("bad header", b);
+        b = good; b[5] = 1;
+        w->ev_machine_bytes("a pack of a newer core", b);
+        b = good; b[8] = 3;                                         // an unknown kind of record
+        w->ev_machine_bytes("unknown record kind", b);
+        b = good; b.insert(b.begin() + 8, {0x00, 0x00, 0x0C, 0, 0, 0, 0, 0});
+        w->ev_machine_bytes("unknown block kind", b);
+        for (int t = 0; t < 16; t += 3) {
+            b = good; b.insert(b.begin() + 8, {0x00, (uint8_t)(t << 2), 0x00, 0, 0, 0, 0, 0});
+            w->ev_machine_bytes(("RAM block " + std::to_string(t)).c_str(), b);
+        }
+        b = good;
+        for (int k = 0; k < 9; k++) b.insert(b.begin() + 8, {0x00, 0x00, 0x00, 0x00, 0, 0, 0, 0});          // nine times 4 MiB of RAM
+        w->ev_machine_bytes("9 x 4 MiB of RAM: no memory", b);
+        b = good; b.resize(b.size() - 3);
+        w->ev_machine_bytes("a pack that ends in a record", b);
+        b = good; b.resize(20);
+        w->ev_machine_bytes("a pack of two records", b);
+    }
+    // a second FDC block in a machine that has one
+    w->ev_machine("MSX with FDC", mdisk);
+    {
+        const auto recs = records(w->mp_bytes);
+        for (const Rec &r : recs) {
+            const uint8_t *c = &w->mp_bytes[r.at];
+            if ((c[0] & 7) == 0 && (c[2] & 15) == 3 && (c[3] == 3 || c[3] == 14)) {
+                Bytes b = w->mp_bytes;
+                b.insert(b.begin() + r.at + 8, c, c + 8);
+                w->ev_machine_bytes("a second FDC block: ERR_FDC_PRESENT", b);
+                break;
+            }
+        }
+    }
+    // damaged firmware packs
+    w->ev_machine("MSX", m1);
+    {
+        Bytes f = w->fw_bytes;
+        f[0] = 'X';
+        w->ev_firmware_bytes("firmware header damaged", f, true);
+        f = w->fw_bytes; f[0] = 'X'; f[5] = 7;
+        w->ev_firmware("firmware EN", 0);
+    }
     delete w;
 }
 
@@ -544,6 +791,10 @@ int main(int argc, char **argv)
         group_machines(roms_dir + "/s1", "s1", 0);
         group_machines(roms_dir + "/s2", "s2", 0);
     }
+    if (group == "smoke") group_machines(roms_dir + "/cbios", "cbios", 0);
+    if (group == "all" || group == "cart") group_cart(roms_dir + "/s0");
+    if (group == "all" || group == "rom") group_rom(roms_dir + "/s0");
+    if (group == "all" || group == "events") group_events(roms_dir + "/s0");
     P("%d loads, %d checks, %d failed\n", g_loads, checks, fails);
     for (auto &e : g_errs) P("  error %d: %d loads\n", e.first, e.second);
     return fails ? 1 : 0;
