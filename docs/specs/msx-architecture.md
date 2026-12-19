@@ -603,8 +603,8 @@ part of B. Figures in k LUT against the 87 % line, low / middle [the rewrites' o
 - **First picture** (`msx`, turn 1 of milestone 1, 9.1): the whole MSX1 design as a dev build with the JTAG debug master, R1-R3,
   R4a's WD face and the cache: -4.5 / -3.1 / -1.7 (MSX1 without N6, above), the WD face's 0.7k-1.1k not counted. If it does not route,
   the turn's reports name where it pinches; no lossy lever.
-- **Open, asked only when a measurement needs them** (section 8): N6 and then L3 and L1, all with `msx2`'s first measured turn (WP-F2, 9.1),
-  the first flat build of MSX2/2+ with R1-R4. None of them changes a block: N6 and L3 are `core.toml` values, L1 a define.
+- **N6 and L3 decided 2026-12-19 for `msx2`** (section 8): `features = "none"` and `NO_NET` in its `core.toml` (`make_variant.py`'s table);
+  `msx` keeps the JTAG debug master and Ethernet. **L1 open** (a define): first a routing trial of `msx2` with two SCCs (turn 4).
 
 The measured basis, as before the decision:
 
@@ -892,7 +892,11 @@ sees the same constants, so the figure carries over.
   `msx2_tc_nl` and `full_nl` are low by that much. FORMAT A TRACK with MF = 0 then writes MFM: a `.DSK` holds no density. So an FM
   read of a track the program has just formatted in FM is refused, where a real drive reads it: rare, a known difference recorded in the
   TC bench.
-- N6: `features` non-empty without `jtag` in release builds (`"none"`); Alex's, with the option (decision 3).
+- N6: `features` non-empty without `jtag` (`"none"`); decided 2026-12-19 for `msx2`, `msx` keeps `jtag` (section 8). Without the
+  debug master `pins.xdc:180` finds no `dbg/bscan/TCK`, so `jtag_tck` does not exist and the `set_clock_groups` naming it (`:181-190`) is
+  dropped whole (three critical warnings `[Vivado 12-4739]` a synthesis; MultiCore T164 run 1119: one empty group, every crossing timed,
+  WNS -6.155 ns). `cores/msx/build.tcl` (`msx_clock_groups`) reads the same command again without the `jtag_tck` line before such a
+  synthesis: the warnings are expected, the groups hold.
 
 **Lossy levers, realistic.** What each measured figure stands for, in OOC LUT on `msx2_wd`; in the flat design x f, except L3.
 
@@ -1051,7 +1055,7 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 
 | # | Risk | Resolved by |
 |---|---|---|
-| 1 | **Fit (measured, 6.5; B decided):** MSX2/2+ with R1-R4 lies at -0.7k [-1.6k..+0.3k] against the 87 % line at the middle and +0.9k at the high end, above the 80 % line everywhere (+0.2k / +1.7k / +3.2k). R1-R4 have no code yet; single estimates of this design missed by a factor of 2-3 (N1, L5, N6). MSX1 is not at risk (-4.1k at the middle) | milestone 1's flat builds (9.1): each rewrite's LUT from the per-hierarchy report of its first turn; `msx2` on branch `m1`; N6, then L3 and L1, asked only with that measurement (8) |
+| 1 | **Fit (measured, 6.5; B decided):** MSX2/2+ with R1-R4 lies at -0.7k [-1.6k..+0.3k] against the 87 % line at the middle and +0.9k at the high end, above the 80 % line everywhere (+0.2k / +1.7k / +3.2k). R1-R4 have no code yet; single estimates of this design missed by a factor of 2-3 (N1, L5, N6). MSX1 is not at risk (-4.1k at the middle) | milestone 1's flat builds (9.1): each rewrite's LUT from the per-hierarchy report of its first turn; `msx2` on branch `m1`; N6 and L3 decided for `msx2` (2026-12-19), L1 after its routing trial with two SCCs (8) |
 | 2 | Vivado 2024.1 refuses MSX_MiSTer's SystemVerilog (interface arrays, struct-array ports `memory_upload.sv:43`, `'{default:...}` `:76`, casts `msx_system.sv:163`, block-local `logic` in `always_ff` `memory_upload.sv:85`) | `:558` patched up front (1.3); Verilator lint in WP2; the OOC entry of `build.tcl` pushed with WP2 is the first Vivado elaboration, before WP3 builds on the shell (2.5); a refused construct becomes a patched copy. **Found by Vivado in WP2:** `package FDC` collides with the unisim primitive (Synth 8-11475), a package may not name `$unit` (Synth 8-10854), a bare `output` driven in an `always` block is refused (five copies). **Open, not closed by synthesis:** 47 Synth 8-7137 warnings ("set and reset with same priority") in vendored files: `VDP/` (vdp_register 7, vdp_sprite 7, vdp_ssg 3, vdp_text12, vdp_command), `VDP18/vdp18_col_mux` 3, the FDC (seekcont 4, fmdem/mfmdem 2 each, ...), jt49 (3). Example `vdp_register.sv:463` loads `FF_SPVDPS0RESETREQ <= ~SPVDPS0RESETACK` in the asynchronous reset branch (not a constant: a flip-flop with PRE and CLR driven by logic); it can differ from Quartus only while reset is active, and the Verilator bench runs the source, not the netlist. A board fault in the VDP sprite collision, the FDC seek or the PSG envelope looks here first |
 | 3 | **Saves by the app (R2; the NV protocol and save window of 4.5 are not built):** the app reads system memory behind a write-through cache whose queue may still hold writes; the device RAMs run on the gated clock, so with the gate shut they cannot be read (3.3); a dirty image is found by comparison; the file formats must stay those of `nvram.sv` | WP7's invalidate and STATUS b7; the reserved gate term `dev_win` and WP-R2's choice of (a) window or (b) port B (4.5); WP-R2's bench: byte-equal images against the vendored `nvram`, a control that reads before the queue is empty and must fail; S6/S12/S15 on the board |
 | 4 | Block RAM: measured 59 RAMB36 + 33 RAMB18 with host and shell = at least 76 tiles of 75 (2.4); MSX2/2+ 49 tiles against 43 certain (6.5.1); with N3 47, against 47 certain with N6 (no tile spare) | under B: `N_OPLL = 1` (L2), N3 as the rtl attribute (WP5), R2-R4 take `pc_rom`, `chr_ram`, `kbd_ram`, `nvram`'s buffer and the track buffer: 42 tiles against 43 certain without N6, 47 with it (6.5.3); MSX1 28 |
@@ -1103,6 +1107,13 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
   patched copies stay in git history: branch `m1`, merge `a58053e` of branch `m1-state` (head `f1114f8`), with `docs/specs/msx-savestate.md`
   there. Milestone 1 is blocks 1-10. The review rows below that mention Q-P14 are history.
 
+- **N6 and L3 for `msx2` — DECIDED 2026-12-19 (Alex).** N6: no JTAG debug master in `msx2`'s bitstream, `features = "none"` (empty would be
+  the default `jtag`, `build_core.tcl:36-37`). L3: `NO_NET` in `msx2`'s `defs`, no wired Ethernet while it runs (the WiFi UART stays,
+  `top.v:126-134`). Both in `make_variant.py`'s table, `cores/msx2/core.toml` is generated; `msx` keeps JTAG and Ethernet. *Measured* in
+  turn 3 (run 50374832426, `msx2`, LUT after `opt_design`): base 31,886; N6 30,552 (-1,334); L3 31,178 (-708); L1 31,329 (-557); all three
+  29,356 (-2,530). Each N6 synthesis prints three critical warnings (`pins.xdc`: no `dbg/bscan/TCK`, so no `jtag_tck`; six in a turn-4 log:
+  the flat flow and the L1 pass): expected, because `cores/msx/build.tcl` reads the clock groups they drop again (6.5.2).
+
 **Open, one question at a time, each by the point named** (earlier is fine; section 9 is planned so that no answer causes rework):
 4. **Notices with the bitstream entries** (the rest of the old decision 2). Alex: every release carries GitHub's source archive of its
    tag, with the notices (`msx.md`). Left: on the builder host the `bit-msx-<key>` release is created by trx64mc-builder
@@ -1118,12 +1129,11 @@ A dev build with the master is 1.0k LUT and 4 RAMB18 larger (43 certain tiles):
 7. **A firmware cartridge whose ROM file is missing** (`msx.md` open point): its mapper maps the machine's first memory, with no error
    (4.1); the review proposes refusing that cartridge type and naming the file. It is the app's policy above R1 (R1 reproduces
    `memory_upload` either way). **By WP11.**
-8. **N6, the JTAG debug master off in release builds.** Every fit figure of 6.5 assumes it; MSX1 fits without it (6.1); dev builds
-   keep it either way (6.5.4 "Debugging after N6"). **With `msx2`'s first measured turn** (WP-F2, 9.1), before any lossy lever. A
-   `core.toml` value (`features = "none"`).
-9. **The lossy levers at the high end: L3 (`NO_NET`: no wired network while an MSX core runs), then L1 (`N_SCC = 1`: no two SCC-class
-   cartridges sounding at once).** **Only if `msx2`'s flat build with N6 does not route or misses timing**, one at a time, L3 first. A
-   `defs` value and a define.
+8. ~~N6, the JTAG debug master off in release builds~~: decided 2026-12-19 for `msx2` (above); `msx` keeps it.
+9. **L1 (`N_SCC = 1`: no two SCC-class cartridges sounding at once).** L3 decided 2026-12-19 for `msx2` (above). Alex wants to see first
+   whether `msx2` routes with two SCCs: turn 4 builds it with N6 + L3 and `N_SCC = 2`, and measures L1 beside it as a pass (`build.tcl`
+   `lever_l1`). Under consideration, Alex's idea (as in reDIP-SID): one SCC clocked twice per sample, offset, playing both slots: two SCCs'
+   state, one datapath, so two SCCs for less LUT. Not designed or measured. **After turn 4's run.**
 
 Outward requests that need Alex's OK (12), not design decisions: the licence of
 `vdp_access_slots.sv` and the header-less files (before the release text is final), the wanted core-example features.
@@ -1182,8 +1192,8 @@ Expected two coder sessions in parallel after WP3a lands (the memory block and t
 **Turns.** After each run the integrator reads the reports (utilization per hierarchy, failing paths to their cells, congestion, DRC,
 methodology and CDC), writes every cause with its file and owner into `msx.md`, the owners fix in their paths, and the next push carries
 every fix at once (skill §1a.3; read first, no lotto, skill §1). `build.tcl`'s OOC variant loop and host-switch passes are off for turns
-(they measured before a flat design existed); a lever question turns them on for one run. Decisions 8 and 9 are asked with `msx2`'s measured
-turn.
+(they measured before a flat design existed); a lever question turns them on for one run. N6 and L3 are decided for `msx2` (2026-12-19);
+L1 waits for its routing trial with two SCCs (decision 9).
 
 **The board.** The first picture is `msx` at its first turn with WNS >= 0, **expected turn 1** (MSX1 as a dev build: -3.1k at the middle
 [-4.5..-1.7], 6.1, the WD face's saving not counted). Its app (9.3) is written in parallel and lies outside the key (`app/`, 9.4), so it

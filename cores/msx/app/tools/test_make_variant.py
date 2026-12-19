@@ -2,12 +2,14 @@
 """Test of make_variant.py on temporary copies of the core (the real tree is never touched; vendor/ is linked, not copied).
   python3 -I cores/msx/app/tools/test_make_variant.py
   T1  the master's `rtl` list is exactly the set the parser reaches from msx_top and the layer2 (the generator's closure is only as good as this)
-  T2  msx2 from the tree as it is (every device real): identity (layer2, core.toml, the app's TOMLs), defs, rtl (tms.sv and the VDP18 chain out,
+  T2  msx2 from the tree as it is (every device real): identity (layer2, core.toml, the app's TOMLs), defs (NO_NET, L3) and features ("none", N6) while
+      the master keeps jtag and the network, rtl (tms.sv and the VDP18 chain out,
       the stub of dev_tms and the TC face in), every listed file is in the output, no `../cores/msx/` left, files outside the list are not there
   T3  msx2 from an MSX1-shaped master (the devices of MSX1's stubs out of its list, rtl/stub/msx1/* in): the same list as T2, as a set
   T4  a file another block adds to the master's list reaches msx2; a file the generator knows nothing of (rtl/own/x.sv, instantiated by msx_top) too
   T5  --check: green on a fresh tree; red on a changed byte, on a missing file, on a file that is not generated, on an absent folder
-  T6  failures: no stub for dev_tms, no TC face, an unmapped stub of MSX1, an app TOML that changed shape
+  T6  failures: no stub for dev_tms, no TC face, an unmapped stub of MSX1, an app TOML that changed shape, an empty `features` in the table (build_core.tcl
+      would build the default jtag); a table without `features` takes the master's
   T7  --rtl and --defs print what --write puts into core.toml
 """
 import os
@@ -102,7 +104,12 @@ try:
           "module layer2_msx2 (" in t and ".ID(32'h3258534D)" in t and re.search(r"VARIANT = 8'd2;", t) and not re.search(r"\blayer2_msx\b", t.replace("cores/msx/layer2_msx.v", "")) and "4358534D" not in t)
     c2 = mv.toml_load(os.path.join(o, "core.toml"))
     check("T2 core.toml: id msx2, name MSX2, short MSX2, no template, defs", c2["id"] == "msx2" and c2["name"] == "MSX2" and c2["short"] == "MSX2" and "template" not in c2
-          and c2["defs"].split() == ["MSX_V_OPLL1"], c2.get("defs"))
+          and c2["defs"].split() == ["MSX_V_OPLL1", "NO_NET"], c2.get("defs"))
+    # N6 and L3 (Alex 2026-12-19) in msx2 only: features non-empty without jtag (build_core.tcl: empty = the default jtag), NO_NET in defs; msx keeps both
+    f2 = c2.get("features", "")
+    check("T2 core.toml: features 'none' (N6: no JTAG debug master), the master keeps jtag and has no NO_NET",
+          f2 == "none" and f2.split() and "jtag" not in re.split(r"[ ,]+", f2) and "jtag" in re.split(r"[ ,]+", core.get("features", ""))
+          and "NO_NET" not in core["defs"].split(), (f2, core.get("features"), core["defs"]))
     check("T2 core.toml rtl == --rtl", c2["rtl"] == rtl2)
     d = open(os.path.join(o, "app", "desc.toml")).read()
     g = open(os.path.join(o, "app", "gateware.toml")).read()
@@ -212,10 +219,27 @@ try:
     open(p, "w").write(re.sub(r"VARIANT\s*=\s*8'd1", "VARIANT = 8'd1 + 0", txt))
     code, out, err = run(r6, "--write")
     check("T6 layer2 whose VARIANT changed shape: refused", code == 2 and "VARIANT" in err, err)
+    r6, d6 = make_root(tmp, "t6f")
+    saved = dict(mv.VARIANTS["msx2"])
+    try:
+        mv.VARIANTS["msx2"]["features"] = ""
+        try:
+            mv.build_tree(r6, "cores/msx", "msx2")
+            refused = ""
+        except mv.Fail as e:
+            refused = str(e)
+        check("T6 an empty features in the table: refused (it would build the default jtag)", "features" in refused, refused)
+        del mv.VARIANTS["msx2"]["features"]
+        files, _, _ = mv.build_tree(r6, "cores/msx", "msx2")
+        c6 = mv.toml_load_text(files["core.toml"])
+        check("T6 a table without features: the master's (%s)" % c6.get("features"), c6.get("features") == core.get("features"), c6.get("features"))
+    finally:
+        mv.VARIANTS["msx2"].clear()
+        mv.VARIANTS["msx2"].update(saved)
 
     # ---- T7
     code, out, err = run(root, "--defs")
-    check("T7 --defs", code == 0 and out.split() == ["MSX_V_OPLL1"], out + err)
+    check("T7 --defs", code == 0 and out.split() == ["MSX_V_OPLL1", "NO_NET"], out + err)
     code, out, err = run(root, "--table")
     check("T7 --table is JSON naming msx2 with VARIANT 2", code == 0 and '"variant": 2' in out)
 finally:

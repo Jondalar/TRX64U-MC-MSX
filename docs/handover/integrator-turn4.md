@@ -2,7 +2,7 @@
 
 Input: turn 3, run 50374832426 (m1 `8f682c7`). `msx` routed: 26,513 LUT (81.3 %), WNS +0.127 ns, 0 routing errors. `msx2`: DRC REQP-1962 (16 errors, every RAMB36 pair of
 `vram_lo` and `g_vram_hi.vram_hi`), placer not run; LUT after `opt_design` 31,886 (97.8 %), levers N6 30,552, L3 31,178, L1 31,329, all three 29,356. The levers stay Alex's
-decision: nothing here switches one (flat flow, `core.toml` unchanged). The push waits for that decision (orchestrator).
+decision: nothing here switches one (flat flow, `core.toml` unchanged). The push waits for that decision (orchestrator). Alex decided 2026-12-19: section 7.
 
 ## 1. REQP-1962 in `msx2`: each 64K plane as two 32K banks
 
@@ -56,7 +56,7 @@ distributed RAM (`lay`, `ram`: the 70 LUTRAM). The other 1,190 LUT the `rebuilt`
   exist yet (grep `app/lib`: no writer of 0040-007F) and must keep that property. The flash engine holds `sdram_req` until `sdram_done` and drops it for at least one clock
   between writes (`flash.sv:221-232`).
 - **Not proven yet:** `sim/nv` (arm B = this module against the vendored `nvram.sv`, flash areas with marks, save images compared) is a Verilator model build and did not
-  run (day rule). It must be green before the push.
+  run (day rule). Planned green before the push; for turn 4's fit trial it is accepted unproven (section 7), `sim/nv` stays on the night list.
 
 **`msx_tcface`, `msx_wdface`: no cone to take.** The widest coarse cells (yosys, before techmap) are small: the command decode (5 x 20 pmux), `seclen` (8 x 7 pmux, twice),
 the stream byte `sb_b` (8 x 6), 15-bit counters. The two CRC16 units cost nothing measurable (cut out: 1,639 LUT against 1,634). The LUTs are the controllers themselves
@@ -78,7 +78,7 @@ tick (`hms_cnt`, 14 bit) from `msx_secbuf` beside `t_ms`.
   `ai2c/park_cnt_reg`, +0.178). Ours: `mmcm_o` (the machine) +12.823 (Z80 address -> `l2/mem/collide_q`, 29 levels), `l2/regs` / `l2/mem` only in hold (+0.052, met). Nothing of
   ours to fix; a host path near 0 can move either way with any change of placement.
 - **Critical warnings:** `msx` none. `msx2` six, all inside the lever passes with `TRX_FEATURES none` (N6): `pins.xdc` names `dbg/bscan/TCK` and `jtag_tck`, which a build
-  without the JTAG master does not have. If N6 goes into `core.toml`, the flat flow prints them too (expected, not a fault).
+  without the JTAG master does not have. Not harmless as such: they drop `pins.xdc`'s whole `set_clock_groups` (section 7).
 - **`msx2` errors:** only the 16 REQP-1962.
 - **`msx2` fit:** without a lever it places now but will not route: 31,886 - devram's ~0.5-0.8k = ~31.1-31.4k after `opt_design` (95-96 %). N6+L3+L1: 29,356 -> ~28.6-28.9k
   (~88 %), still above the ~87 % line (28,362). That figure is Alex's.
@@ -103,3 +103,46 @@ tick (`hms_cnt`, 14 bit) from `msx_secbuf` beside `t_ms`.
 
 `cores/msx/rtl/patched/msx_system.sv` (+ `.diff`), `cores/msx/rtl/own/msx_devram.sv`, `cores/msx/app/data/NOTICE`, `cores/msx2/` (generated), `docs/specs/msx.md` (progress line).
 Measurement copies (not committed): `/private/tmp/claude-501/s/735930973863/scratchpad/t4ys/`.
+
+## 7. Turn 4 pushed (2026-12-19): `msx2` with N6 + L3, two SCCs
+
+Alex decided 2026-12-19 for `msx2` only: **N6** (no JTAG debug master) and **L3** (`NO_NET`, wired Ethernet; the WiFi UART stays). **L1 is open**: he wants to see
+whether `msx2` routes with two SCCs first (his idea under consideration: one SCC clocked twice, offset, for both slots). `msx` keeps JTAG and Ethernet.
+
+**What this push carries** (on top of sections 1-2):
+- `make_variant.py` table `msx2`: `"features": "none"` (new key: written into `core.toml` instead of the master's; an empty value is refused, as `build_core.tcl:36-37`
+  would read it as the default `jtag`; a table without the key takes the master's) and `NO_NET` in `defs_add`. The generated `core.toml` says so in its header.
+  `cores/msx2/core.toml`: `features = "none"`, `defs = "MSX_V_OPLL1 NO_NET"`. `cores/msx/core.toml` unchanged (`jtag`, no `NO_NET`).
+- `test_make_variant.py`: T2 checks msx2's `features`/`defs` and that the master keeps `jtag` and no `NO_NET`; T6 an empty `features` refused, a table without it
+  takes the master's; T7 `--defs`.
+- **Clock groups without JTAG** (`build.tcl`, `msx_clock_groups`, called from the `synth_design` wrapper for `-top top` only). Turn 3's N6 passes logged, per synthesis,
+  `[Vivado 12-4739]` for `create_clock jtag_tck` (`pins.xdc:180`, no `dbg/bscan/TCK`), for `-group [get_clocks jtag_tck]` and for the empty group (`:181`): Vivado drops
+  that `set_clock_groups` whole. MultiCore measured exactly this for one empty group (T164 run 1119: every crossing timed, WNS -6.155 ns) and names the JTAG case
+  (`docs/specs/done/T164-host-package-2.md:1060`). In the flat flow that would have timed every host crossing, and a negative WNS runs `build_core.tcl`'s three extra
+  place-and-route passes. Now, before a synthesis whose `TRX_FEATURES` lack `jtag`, the same command is taken from `pins.xdc` (lines 181-190 without 182) into
+  `$TRX_BUILD/msx_clock_groups.xdc` and read after the host's XDC files. Builds with `jtag` (`msx`): nothing. If `pins.xdc` changes shape, the build stops at once
+  (better than routing for hours). Checked with `tclsh` and mocked `read_xdc`/`synth_design` (features `jtag`, empty, `none`, `uci,streams`, `jtag streams`; the OOC
+  call untouched).
+- Lever passes: `lever_base` (= `msx2` with N6 + L3, the flat flow's `opt.dcp`) and **`lever_l1`** only (`msx_lever_set`); n6, l3, n6_l3_l1 are in the base now.
+- `measure/variants.tcl` variant `msx2`: defines `MSX_V_OPLL1 NO_NET NO_JTAG_DBG`, what core `msx2` builds with, so `sim/lint.sh` lints `msx_jrd.v`'s `NO_JTAG_DBG` branch.
+- `sim/lint.sh` step 6: a variant's `--lint-only` (and its no-stub control) ran with `VOPT`, i.e. with `msx`'s `MSX_V_NO_TC MSX_V_VRAM16` added, so the "msx2 elaborates,
+  no warning" check saw MSX1's package parameters (no TC face, `g_vram16`); section 5's "elaborates with `g_vram64`" held only for the `--json-only` step. Now `VBASE` +
+  the variant's own defines; checked first by hand: the msx2 list with `MSX_V_OPLL1 NO_NET NO_JTAG_DBG` only, no error, no warning.
+- Specs: `msx-architecture.md` 6.1, 6.5.2 (N6 line), 8 (decided N6 + L3 with the turn-3 figures; decision 9 = L1 with the trial and Alex's idea), 9.1, risk 1;
+  `msx.md` decisions 2 and 3, section 3's "not decided", progress line.
+
+**Not proven:** `msx_devram`'s slimming (802b137) without `sim/nv` (a Verilator model build, night only). Accepted for this fit trial; `sim/nv` stays on the night list
+with `sim/fdc`, `sim/l2`, `sim/machine`.
+
+**Checks** (day rule: `nice -n 20`, one at a time, no model builds): `sim/lint.sh` green (both lists; variant `msx2` with its own defines); `make_variant.py --check`
+green under 3.10 and 3.12; `test_make_variant.py` all green under 3.10 (inside `ci/lint.sh core:msx`) and 3.12; `make_notice.py --check` ok; `ci/lint.sh core:msx` and
+`core:msx2` with python3 = 3.10 and no verilator on the PATH: green (machine and l2 benches did not run). Not run: `sim/nv`, `sim/fdc`, `sim/l2`, `sim/machine`.
+
+**What to read in the run** (`bitlog-msx2-*`, `bit-msx2-*` if it routes):
+- `vivado.log`: `grep '12-4739'`: only the three `pins.xdc` lines per synthesis (six: flat flow + `lever_l1`), none naming `msx_clock_groups.xdc`; the line
+  `=== msx: features {none} without jtag: ...` twice; `=== core msx2: defines` with `NO_JTAG_DBG NO_NET`.
+- `msx2` flat: placer and router (`route_status.rpt`), `timing.rpt` WNS and the clocks of the worst paths (an inter-clock path between host domains would mean the groups
+  did not hold), `utilization.rpt` LUT (turn 3: N6 + L3 + L1 29,356, so N6 + L3 ~29.9k after `opt_design`; with the devram slimming ~29.1-29.4k, 89-90 % of 32,600: above
+  the ~87 % line, so routing is the question).
+- `=== PASS lever_base` and `=== PASS lever_l1`: the L1 figure for Alex (turn 3: -557).
+- `msx`: routed again, `msx_devram` ~450-700 LUT in `utilization_hier_synth.rpt` (section 6).

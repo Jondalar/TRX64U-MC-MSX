@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The MSX core's own Vivado flow (docs/specs/msx-architecture.md 2.5; tools/build_core.sh takes cores/<id>/build.tcl before tools/build_core.tcl).
 # Vivado runs in the stage's host/ (so ../cores/msx/ is this folder), with the same environment as tools/build_core.tcl: TRX_CORE, TRX_BUILD,
-# TRX_RTL (the core's `rtl` list), TRX_DEFS, TRX_STOP.
+# TRX_RTL (the core's `rtl` list), TRX_FEATURES, TRX_DEFS, TRX_STOP. A build without jtag in TRX_FEATURES keeps the host's clock groups (msx_clock_groups below).
 #
 #  0. `msx_measure` (below) is 0 for the turns of milestone 1: the flat design (host + layer2_msx with msx_top inside it) is the only thing built, plus the
 #     post-route hierarchical utilization of it (item 4, first part) in utilization.rpt. A lever question sets it to 1 for one run: items 1 and 4 then run as
@@ -29,13 +29,12 @@
 #       none            the core as built, `-flatten_hierarchy none`: the LUT of each module is its own (the flat flow's `rebuilt` attributes logic across module boundaries)
 #     The published result is still the flat flow's: a failed pass is printed and ignored, a failed flat flow is returned at the end.
 #  6. `msx_levers` (below: the core ids that measure the levers; empty otherwise): after the flat flow and item 5, the flat flow's LUT after opt_design (its opt.dcp) as
-#     `lever_base`, then one pass per lever setting through the same msx_pass, synthesis plus the flat flow's two opt_design calls, LUT after opt_design on the `=== PASS` line:
-#       lever_n6        N6, no JTAG debug master: TRX_FEATURES `none` (build_core.tcl: every feature off; the core's own `jtag` is the only one it has, so only NO_JTAG_DBG changes)
-#       lever_l3        L3, the define NO_NET (blocks/host/top.v: no Ethernet in the host)
+#     `lever_base`, then one pass per lever in `msx_lever_set` through the same msx_pass, synthesis plus the flat flow's two opt_design calls, LUT after opt_design
+#     on the `=== PASS` line. A pass keeps the flat flow's features and defines and adds its own:
 #       lever_l1        L1, the define MSX_V_SCC1 (rtl/msx_package.sv: N_SCC = 1, one SCC instance in devices/scc.sv)
-#       lever_n6_l3_l1  the three together
-#     The levers are Alex's open decision (docs/specs/msx-architecture.md 6.5.2): core.toml, the flat flow and the bitstream stay without them.
-# Nothing here changes what the flat flow builds; this file is not a key field of ci/keys.py but it is part of cores/msx/ outside app/, sim/, logo/,
+#     N6 and L3 are decided for msx2 (Alex 2026-12-19, docs/specs/msx-architecture.md 8): its core.toml has `features = "none"` and NO_NET in `defs`
+#     (make_variant.py), so lever_base is msx2 with both. L1 is open: the flat flow keeps two SCCs, the pass gives the figure with one.
+# Nothing here changes what the flat flow builds, but for the clock groups of a build without jtag (msx_clock_groups); this file is not a key field of ci/keys.py but it is part of cores/msx/ outside app/, sim/, logo/,
 # so a change here moves the key.
 set msx_part  xc7a50tfgg484-1
 set msx_id    $::env(TRX_CORE)
@@ -114,15 +113,56 @@ proc msx_probe {top files} {
 
 # the passes of item 5: 1 for the turn that measures, else 0
 set msx_passes 0
-# the lever passes of item 6: the core ids that run them (turn 3 of milestone 1: msx2, the bitstream the levers are asked for), else empty
+# the lever passes of item 6: the core ids that run them (msx2, the bitstream the levers are asked for), else empty; and the passes: name, TRX_FEATURES
+# (empty: the flat flow's), defines added to the flat flow's
 set msx_levers {msx2}
+set msx_lever_set {l1 {} MSX_V_SCC1}
 
-# synth_design with extra arguments for a pass (the flat flow's own call stays as it is: msx_synth_extra is empty then)
+# N6 keeps the host's clock groups. A build whose `features` leave jtag out (msx2: "none") has no dbg/bscan, so pins.xdc's create_clock jtag_tck
+# finds no pin, and its set_clock_groups, one of whose -group options names jtag_tck, is dropped as a whole ([Vivado 12-4739] three times: the
+# create_clock, the jtag_tck group, the empty group): every crossing between the host's clock domains would then be timed, and a negative WNS
+# sends build_core.tcl through three more place-and-route passes. MultiCore saw the same command dropped for one empty group (T164, run 1119,
+# WNS -6.155 ns) and names this case ("without JTAG debug the shared XDC's jtag_tck group would be empty and drop all clock groups again").
+# So before such a synthesis the same command, taken from pins.xdc, is written without its jtag_tck line to $TRX_BUILD/msx_clock_groups.xdc
+# and read after the host's XDC files. The three critical warnings stay in the log (per synthesis); the groups hold. A build with jtag: nothing.
+proc msx_clock_groups {} {
+  set feat [expr {[info exists ::env(TRX_FEATURES)] ? $::env(TRX_FEATURES) : {}}]
+  if {$feat eq "" || "jtag" in [split $feat ", "]} { return }
+  set fh [open pins.xdc]; set lines [split [read $fh] "\n"]; close $fh
+  set k [lsearch -all -regexp $lines {^\s*-group \[get_clocks jtag_tck\]\s*\\$}]
+  if {[llength $k] != 1} { error "cores/msx/build.tcl: pins.xdc has [llength $k] lines '-group \[get_clocks jtag_tck\] \\' (expected one): the clock groups of a build without jtag cannot be kept" }
+  set s $k
+  while {$s > 0 && ![regexp {^set_clock_groups -asynchronous\s*\\$} [lindex $lines $s]]} { incr s -1 }
+  set e $s
+  while {$e < [llength $lines] - 1 && [regexp {\\\s*$} [lindex $lines $e]]} { incr e }
+  if {![regexp {^set_clock_groups -asynchronous} [lindex $lines $s]] || $k <= $s || $k >= $e} {
+    error "cores/msx/build.tcl: the jtag_tck group of pins.xdc (line [expr {$k + 1}]) is not inside one set_clock_groups command it can be taken out of"
+  }
+  set out [concat [lrange $lines $s [expr {$k - 1}]] [lrange $lines [expr {$k + 1}] $e]]
+  set f $::env(TRX_BUILD)/msx_clock_groups.xdc
+  set fh [open $f w]
+  puts $fh "# written by cores/msx/build.tcl (features {$feat}, no jtag): pins.xdc lines [expr {$s + 1}]-[expr {$e + 1}] without line [expr {$k + 1}] (jtag_tck)"
+  puts $fh [join $out "\n"]
+  close $fh
+  read_xdc $f
+  puts "=== msx: features {$feat} without jtag: pins.xdc's set_clock_groups (lines [expr {$s + 1}]-[expr {$e + 1}]) read again without its jtag_tck group, from $f"
+}
+
+# synth_design with extra arguments for a pass (the flat flow's own call stays as it is: msx_synth_extra is empty then), and with the clock groups above
 set msx_synth_extra {}
 set msx_wrap_ok [expr {![catch {
   rename synth_design msx_synth_design_orig
-  proc synth_design {args} { global msx_synth_extra; return [uplevel 1 [list msx_synth_design_orig {*}$args {*}$msx_synth_extra]] }
+  proc synth_design {args} {
+    global msx_synth_extra
+    # the host top only (build_core.tcl: -top top), not the OOC synthesis or the probes of msx_top (item 1)
+    set i [lsearch -exact $args -top]
+    if {$i >= 0 && [lindex $args [expr {$i + 1}]] eq "top"} { msx_clock_groups }
+    return [uplevel 1 [list msx_synth_design_orig {*}$args {*}$msx_synth_extra]]
+  }
 }]}]
+if {!$msx_wrap_ok && [info exists ::env(TRX_FEATURES)] && $::env(TRX_FEATURES) ne "" && "jtag" ni [split $::env(TRX_FEATURES) ", "]} {
+  error "cores/msx/build.tcl: synth_design could not be wrapped, so a build without jtag would lose the host's clock groups (msx_clock_groups)"
+}
 
 set msx_ooc_text ""
 set msx_ooc_failed 0
@@ -288,7 +328,7 @@ if {[lsearch -exact $msx_levers $msx_id] >= 0} {
     lappend msx_pass_failed "lever_base: no opt.dcp"
   }
   catch {close_design}; catch {close_project}
-  foreach {lname lfeat ldefs} {n6 none {} l3 {} NO_NET l1 {} MSX_V_SCC1 n6_l3_l1 none {NO_NET MSX_V_SCC1}} {
+  foreach {lname lfeat ldefs} $msx_lever_set {
     msx_pass lever_$lname $msx_id $cur_rtl [concat $cur_defs $ldefs] {} {} $lfeat 1
   }
 }

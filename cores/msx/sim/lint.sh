@@ -186,9 +186,10 @@ while IFS='|' read -r vn vdefs vdrop vadd vxdc; do
   done < "$W/files"
   for f in $vadd; do [ -f "$CORE/$f" ] && echo "$CORE/$f" >> "$W/vfiles" || bad "variant $vn adds $f, which is not there"; used="$used $f"; done
   for x in $vxdc; do xdc_ok "$x" && usedx="$usedx $x" || bad "variant $vn names the XDC $x, which is not there or sets no property"; done
+  # the variant's own defines only (VBASE, not VOPT: msx's MSX_V_NO_TC / MSX_V_VRAM16 would elaborate msx2 with MSX1's package parameters)
   dflags=(); for d in $vdefs; do dflags+=("-D$d"); done
   # shellcheck disable=SC2046
-  if verilator "${VOPT[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
+  if verilator "${VBASE[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles") > "$W/var-$vn.log" 2>&1; then ok "variant $vn elaborates (defines: ${vdefs:-none}; $(echo $vdrop | wc -w | tr -d ' ') left out, $(echo $vadd | wc -w | tr -d ' ') stubs)"
   else head -20 "$W/var-$vn.log"; bad "variant $vn does not elaborate"; fi
   if [ "$vn" = msx2 ]; then
     # the second bitstream's list: its files all reached, each module once, its stubs needed
@@ -209,7 +210,7 @@ while IFS='|' read -r vn vdefs vdrop vadd vxdc; do
   if [ -n "$vadd" ]; then
     grep -v -F -x -f <(for f in $vadd; do echo "$CORE/$f"; done) "$W/vfiles" > "$W/vfiles_nostub"
     # shellcheck disable=SC2046
-    if verilator "${VOPT[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles_nostub") > "$W/varns-$vn.log" 2>&1; then bad "control: variant $vn without its stubs elaborates"
+    if verilator "${VBASE[@]}" ${dflags[@]+"${dflags[@]}"} $(tr '\n' ' ' < "$W/vfiles_nostub") > "$W/varns-$vn.log" 2>&1; then bad "control: variant $vn without its stubs elaborates"
     else expect_fail "variant $vn without its stubs does not elaborate"; fi
   fi
 done < "$W/variants"

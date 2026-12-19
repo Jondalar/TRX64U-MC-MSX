@@ -10,6 +10,7 @@
 # reaches the published bitstream.
 #
 # Defines (rtl/msx_package.sv, a patched copy: its .diff carries them): MSX_V_OPLL1 N_OPLL = 1, MSX_V_NO_TC N_TC8566AF = 0, MSX_V_SCC1 N_SCC = 1.
+# The host's: NO_NET (blocks/host/top.v; nothing of the core reads it) and NO_JTAG_DBG (tools/build_core.tcl sets it for a `features` without jtag; rtl/msx_jrd.v).
 # An added file replaces the module of the same name that the entry left out (rtl/stub/msx1/ and rtl/stub/msx2/ are the idle versions of the devices outside a bitstream's
 # set, in the `rtl` list of the bitstream that needs them). Glue that a removed device leaves in `devices` and `msx` stays (it is not subtracted by hand).
 # The base of every variant is the `rtl` list of core.toml as built: MSX1 (core msx; WP-M1). The measuring is off for turns (build.tcl `msx_measure`).
@@ -17,8 +18,9 @@ proc variant {name defs drop add {xdc {}}} { lappend ::msx_variants [list $name 
 set ::msx_variants {}
 
 # (a) MSX2/2+ as core msx2 builds it (WP-F2): both faces, one OPLL; the V99xx, RTC, S1985, Matsushita, Kanji12, rensha, mapper RAM and the TC8566AF in, the TMS99xx out
-# (its idle stub in). This is the list `cores/msx2/` is generated from (WP-V) and the second list of sim/lint.sh.
-variant msx2 {MSX_V_OPLL1} {
+# (its idle stub in). This is the list `cores/msx2/` is generated from (WP-V) and the second list of sim/lint.sh. Its defines are core msx2's: `defs` (MSX_V_OPLL1, NO_NET:
+# L3) and NO_JTAG_DBG of its `features = "none"` (N6; both decided 2026-12-19, docs/specs/msx-architecture.md 8).
+variant msx2 {MSX_V_OPLL1 NO_NET NO_JTAG_DBG} {
   rtl/stub/msx1/dev_kanji12.sv
   rtl/stub/msx1/dev_matsushita.sv
   rtl/stub/msx1/dev_msx2_ram.sv

@@ -219,7 +219,7 @@ Background the answer rests on:
 **Scope (decision 3, 2026-12-18).** Asked: which fit option of design 6.5.4 (A, G, B, C offered; D, E worse), with a two-step path (R1 + R3 first, then G or B). Alex: "ich kenne die Maschinen nicht .. würde aber zu B oder G tendieren, Tokens sind kein Thema" [I do not know the machines .. would lean to B or G, tokens are no issue]. B contains G as its first stage. Alex: "Ne mach einfach B, wir haben keinen Stress" [No, just do B, we are not in a hurry].
 - Decided: **option B.** All 252 machines as two bitstreams: MSX1 (131) and MSX2/2+ (121), both with both FDCs.
 - Our own implementations: R1 (a loader replaces `memory_upload`; the app builds the tables), R2 (NV/SRAM saves by the app), R3 (keyboard translation in the app), R4 (WD279x and TC8566AF register faces on a sector buffer). The no-loss levers.
-- Not decided (section 5): N6, the lossy levers B needs at the high end of the range (L3 NO_NET, L1 N_SCC=1), the core switch request to MultiCore.
+- Not decided (section 5): L1 (N_SCC=1), the core switch request to MultiCore. N6 and L3: decided 2026-12-19 for `msx2` (section 5).
 
 ## 4. Scenarios
 
@@ -260,8 +260,8 @@ In the order the work needs them, one question at a time; decided ones say so in
 1. Before WP3a, how published bitstreams carry the licence notices. Alex, 2026-12-18: every GitHub release carries GitHub's automatic source archive of its tag, with `NOTICE`, `ESE-NOTICE`, `CBIOS-LICENSE`, `PROVENANCE.md` and `LICENSING.md`. Checked: pre-release `msx-<sha8>` tags point at the built commit, so that requirement is met there. Still open:
    - `bit-msx-<key>` releases are tagged at "main at upload time" (`target_commitish` "main", `ci/bits.py`), not at the built commit (e.g. `bit-msx-a52f6a4a052852f6` was built from `6c9b889`); their source archive may show a later tree. Possibly report to MultiCore.
    - Optional: a credits page inside the core, for `.cor` files passed on without their release.
-2. N6: JTAG debug master off in release builds.
-3. The lossy levers B needs at the high end of the range: L3 (NO_NET) and L1 (N_SCC=1).
+2. ~~N6~~: decided 2026-12-19 (Alex): `msx2` without the JTAG debug master (`features = "none"`); `msx` keeps it. The three critical warnings per synthesis (no `jtag_tck`) are expected; `cores/msx/build.tcl` keeps the clock groups they drop (design 6.5.2).
+3. Lossy levers. L3 decided 2026-12-19 (Alex): `NO_NET` in `msx2` (wired Ethernet only, WiFi stays); `msx` keeps it. L1 (N_SCC=1) open: Alex wants `msx2` routed with two SCCs first (turn 4). Under consideration, his idea (as in reDIP-SID): one SCC clocked twice, offset, playing both slots, two SCCs for less LUT.
 4. The core switch request to MultiCore for two bitstreams; with it, one core per bitstream in the host menu (before WP5).
 5. ~~Savestates (P14) in scope~~: decided 2026-12-18, out (Alex, "Dann raus."), after the first build measured the state ports (Q-P14 in `msx-architecture.md`).
 6. Open with the cartridge types (decided 2026-12-18): a firmware cartridge whose ROM file is missing is not a cartridge "without ROM" (design 4.1): its mapper maps the machine's first memory (usually its BIOS), with no error. What the app does with the writer's list of missing files (review proposal: do not start that cartridge type and name the file) is still open.
@@ -376,4 +376,4 @@ Each line moves into scope only by a decision with Alex.
 
 **Milestone 1, integrator, turn 3 (branch `m1`, 2026-12-18).** Block 11 reverted (`2ca5a57`, merge `a58053e`; history keeps them); R4a/R4b faces without state words; `msx_vram` gone (N7 is `msx_system.sv`'s `spram` pair again). `build.tcl` measures N6, L3, L1 for `msx2` (each alone and together, LUT after `opt_design`); the flat flow has no lever. Details: `docs/handover/integrator-turn3.md`.
 
-**Milestone 1, integrator, turn 4 prepared (branch `m1`, 2026-12-18, not pushed).** `msx2`'s REQP-1962: each 64K VRAM plane is two 32K banks (`msx_system.sv`); `msx_devram` keeps FLMAP and the FLASH readback in distributed RAM (estimate -0.5..0.8k LUT, both cores; `sim/nv` still to run at night). Loader and the FDC faces unchanged (no cone to take without a contract change). The push waits for Alex's lever decision. Details: `docs/handover/integrator-turn4.md`.
+**Milestone 1, integrator, turn 4 (branch `m1`, prepared 2026-12-18, pushed 2026-12-19).** `msx2`'s REQP-1962: each 64K VRAM plane is two 32K banks (`msx_system.sv`); `msx_devram` keeps FLMAP and the FLASH readback in distributed RAM (estimate -0.5..0.8k LUT, both cores; `sim/nv` not run yet, night). Loader and the FDC faces unchanged (no cone to take without a contract change). `msx2` with N6 + L3 (decided 2026-12-19) and two SCCs: the routing trial; `build.tcl` measures L1 beside it and keeps the host's clock groups without `jtag_tck`. Details: `docs/handover/integrator-turn4.md`.
